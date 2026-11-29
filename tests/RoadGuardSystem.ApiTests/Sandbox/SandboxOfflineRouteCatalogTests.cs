@@ -51,10 +51,11 @@ public sealed class SandboxOfflineRouteCatalogTests
             ("GET", "/api/v1/cases/{caseId}/routing-decisions"),
             ("POST", "/api/v1/cases/{caseId}/routing-decisions")
         }) Assert.Contains(route, expected);
-        // Other source-verified additions below predate this task and remain outside that snapshot.
+        // Source-verified additions below remain outside the historical snapshot.
         var additions = new HashSet<(string, string)>
         {
             ("GET", "/api/v1/projects/{projectId}/repair-packages/eligibility"),
+            ("GET", "/api/v1/projects/{projectId}/reports/{reportId}/possible-matches"),
             ("GET", "/api/v1/projects/{projectId}/reports/{reportId}/matching-location"),
             ("POST", "/api/v1/projects/{projectId}/reports/{reportId}/matching-location"),
             ("GET", "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/source-evidence/{evidenceId}/content"),

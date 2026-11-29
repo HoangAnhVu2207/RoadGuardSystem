@@ -178,3 +178,9 @@ Cùng body đã được so sánh hai đường đọc. UUID là của DB test, 
 47/47 API tập trung; sau sửa boundary status rỗng, 4/4 ca liên quan đạt. 27/27 unit (gồm wire/canonical legacy). Các lượt có trùng, không cộng thành tổng mới. Discovery 247 class và 1.809 identity khớp manifest; TRX gate, build Release/analyzer, format, hai script tài liệu và diff check đạt. GPS/FT dùng SQL/MinIO test cô lập; storage coverage là mock. Chưa chạy full suites hoặc kiểm app/runtime.
 
 Sau push, GitHub CI tự chạy; kết quả CI không được theo dõi/xác nhận trong nhiệm vụ này.
+
+### Sửa mô tả Swagger sau CI 4c1f72c
+
+CI phát hiện operation description quá dài ở SWG-041/042/193. Bản sửa chỉ rút gọn mô tả hiển thị và cập nhật đúng ba chuỗi trong OpenAPI; hướng dẫn chi tiết phía trên và trong instructions giữ nguyên. Không đổi API, field, request/response/schema, filter, status, quyền, ETag hoặc lifecycle; FE không cần nối thêm field/API. Kết quả 47 ca trước đó chạy trước phần mô tả cuối, không phải bằng chứng test concise-description đã đạt trên commit 4c1f72c. Kết quả kiểm lại toàn class Swagger trên bản sửa được ghi trong spec thực hiện.
+
+Kiểm lại bản sửa CI: toàn class ManualSwaggerContractTests **40 PASS / 0 FAIL / 0 SKIP**, gồm test giới hạn mô tả, ETag triage và source-evidence/contract. Ba mô tả còn 179/220/177 ký tự và khớp snapshot runtime. Toàn bộ 238 operation thuộc gate đạt giới hạn 320; 989 parameter description đạt giới hạn 250. Có 18 mô tả ngoài catalog Manual đã dài từ base, không thay đổi và không thuộc bản sửa FIELD này. Build Release/analyzer, TRX gate, kiểm tài liệu/JSON và diff check đạt. Không chạy SQL/MinIO hoặc full suite cho thay đổi mô tả. FE không cần tích hợp bổ sung.

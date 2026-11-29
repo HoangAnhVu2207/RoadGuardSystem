@@ -1,6 +1,9 @@
 > Current package: [BE-AI-SERVER-DEMO-20261123](../../planning/development/BE-AI-SERVER-DEMO-20261123.md). The LAN bootstrap instructions below are historical setup guidance, not the configuration of the recovered server. Preserve its existing `server.env`, loopback binding, TLS files and public `https://roadguardsystem.tail79aea8.ts.net` Funnel. `manage.sh status/start/activate` checks TLS at localhost through 127.0.0.1; it no longer derives the API address from MinIO's public endpoint. Do not rerun setup.py on the recovered installation. Only `update-reviewed.sh EXPECTED_ACTIVE_SHA TARGET_SHA` may update a reviewed release; the legacy branch-tip `manage.sh update` fails closed. AI deployment and populated-schema rollback remain gated by the current package rehearsal and release manifest.
 # RoadGuard trên Ubuntu Server
 
+Sự cố signed multipart URL public: [chẩn đoán, template có điều kiện và recovery receipt](PUBLIC-MULTIPART-UPLOAD.md). Template chưa áp runtime; không coi endpoint LAN 9443 trong hướng dẫn lịch sử là public endpoint đã kiểm.
+
+
 Trước khi thao tác, đọc [quy tắc vận hành server](SERVER-RULES.md). Các lệnh dưới đây mô tả cách dùng; quyết định quan trọng được duyệt một lần theo cả gói công việc. Kiểm tra thường lệ, các bước đã duyệt và dọn file tạm hợp lệ của chính tác vụ không cần hỏi riêng; hỏi lại khi thay đổi đáng kể phạm vi hoặc rủi ro.
 
 Bộ cài dành cho một server LAN riêng, triển khai BE + SQL Server + MinIO thật. Chạy ASP.NET Core ở `Production`, không bật Sandbox/Handoff/AI mock, không nhập dữ liệu demo. SQL Server Developer chỉ dùng cho phát triển, kiểm thử và demo dự án; cần giấy phép phù hợp trước khi dùng thương mại.

@@ -1,0 +1,32 @@
+# PROPOSED: not installed. Fill every __TOKEN__ after observing actual runtime.
+# Dedicated storage public origin, not an /s3 prefix on the existing API origin.
+# Include inside nginx http {}; public TLS terminates at the verified existing edge.
+log_format rg_upload_safe '$time_iso8601 $request_method $status $body_bytes_sent $request_time';
+upstream rg_upload_private_s3 {
+    server __VERIFIED_STORAGE_UPSTREAM_HOST_PORT__;
+}
+server {
+    listen 127.0.0.1:__UNUSED_LOCAL_PROXY_PORT__;
+    server_name __VERIFIED_PUBLIC_STORAGE_HOST__;
+    access_log /var/log/nginx/rg-upload-access.log rg_upload_safe;
+    # nginx error logs can include signed request/query. Use HTTP status + safe access log.
+    error_log /dev/null;
+    client_max_body_size __VERIFIED_MAX_PART_BYTES__;
+    location /minio/ { return 404; }
+    location / {
+        limit_except PUT OPTIONS { deny all; }
+        # No URI suffix, rewrite, redirect or query substitution.
+        proxy_pass https://rg_upload_private_s3;
+        # Preserve the externally signed host AND any non-default public port.
+        proxy_set_header Host $http_host;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_ssl_verify on;
+        proxy_ssl_server_name on;
+        proxy_ssl_name __VERIFIED_STORAGE_CERTIFICATE_SAN__;
+        proxy_ssl_trusted_certificate __VERIFIED_STORAGE_CA_FILE__;
+        # CORS belongs to MinIO here: no duplicate add_header directives.
+        # Do not override Origin, query, Content-Type or signed headers.
+    }
+}

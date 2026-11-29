@@ -7,11 +7,16 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using RoadGuardSystem.API.Workers;
 using RoadGuardSystem.ApiTests.Infrastructure;
+using RoadGuardSystem.ApiTests.Reports;
+using RoadGuardSystem.BusinessObjects.Cases;
 using RoadGuardSystem.BusinessObjects.Repairs;
 using RoadGuardSystem.BusinessObjects.Projects;
 using RoadGuardSystem.BusinessObjects.Files;
+using RoadGuardSystem.BusinessObjects.Reports;
 using RoadGuardSystem.BusinessObjects.Clocks;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.Repositories.Models.Huy01;
+using RoadGuardSystem.DTOs.Defects;
 using RoadGuardSystem.Services.Exports;
 using Xunit;
 
@@ -318,6 +323,51 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
         Assert.Equal("ACCEPT", acceptedRead.GetProperty("currentRepair").GetProperty("reviewDecision").GetString());
         Assert.Equal(JsonValueKind.Null, acceptedRead.GetProperty("currentRepair").GetProperty("finalDecisionId").ValueKind);
         Assert.Equal(atIntake.GetProperty("missingReasons").GetRawText(), acceptedRead.GetProperty("missingReasons").GetRawText());
+        var candidateRoot = $"/api/v1/projects/{source.Project}";
+        var candidatePath = candidateRoot + "/candidate-decisions";
+        await using var candidateDb = sql.CreateDbContext();
+        var candidateProject = await candidateDb.Projects.SingleAsync(x => x.Id == source.Project);
+        candidateProject.EngineeringUtmSrid = 32648;
+        await candidateDb.SaveChangesAsync();
+        var pmName = await candidateDb.Users.Where(x => x.Id == source.Pm).Select(x => x.UserName).SingleAsync();
+        var supervisorName = await candidateDb.Users.Where(x => x.Id == source.Supervisor).Select(x => x.UserName).SingleAsync();
+        using var geometryClient = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        var candidateGeometry = await Huy01ReporterReportsApiTests.CreatePublishedGeometryAsync(
+            geometryClient, pmName!, supervisorName!, source.Project);
+        var originalReportId = await candidateDb.Set<HuyDefectSourceLink>().Where(x => x.DefectId == source.Defect)
+            .Select(x => x.ReportSourceId).SingleAsync();
+        var original = await candidateDb.Reports.SingleAsync(x => x.Id == originalReportId);
+        var photo = Assert.Single(original.OriginalEvidence);
+
+        async Task<CandidateDecisionRequestDto> ReportLinkRequest(string description)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var report = Report.Create(Guid.NewGuid(), original.ReporterUserId, description, now,
+                [VerifiedEvidenceReference.Create(Guid.NewGuid(), photo.FileId, photo.FileVersion, photo.OwnerUserId)]);
+            var incident = IncidentCase.CreateUnassigned(Guid.NewGuid(), report.Id, now);
+            incident.Triage(source.Project, CaseVerificationMethod.ExistingEvidence, "Retained report evidence", now);
+            candidateDb.AddRange(report, incident, new HuyCaseReportLink
+            {
+                Id = Guid.NewGuid(),
+                CaseId = incident.Id,
+                ReportId = report.Id,
+                StartedAt = now
+            });
+            candidateDb.Entry(incident).Property<Guid?>("GeometryRouteVersionId").CurrentValue = candidateGeometry.Route;
+            candidateDb.Entry(incident).Property<Guid?>("GeometrySegmentSetId").CurrentValue = candidateGeometry.Set;
+            await candidateDb.SaveChangesAsync();
+            var page = await pm.GetFromJsonAsync<CandidateMatchPageDto>(
+                candidateRoot + $"/candidates?sourceKind=REPORT&sourceId={report.Id}&expand=true");
+            var target = Assert.Single(page!.Items, row => row.DefectId == source.Defect);
+            return new("REPORT", report.Id, page.Source.Version, page.GeometryVersion, "LINK_EXISTING",
+                target.DefectId, target.Version, null, description, null, null);
+        }
+
+        var activeRepairLink = await ReportLinkRequest("Report during active repair");
+        var activeRepairKey = Guid.NewGuid().ToString();
+        using var activeLinked = await Send(pm, candidatePath, activeRepairLink, activeRepairKey);
+        Assert.True(activeLinked.StatusCode == HttpStatusCode.Created, await activeLinked.Content.ReadAsStringAsync());
+
         var finalKey = Guid.NewGuid().ToString(); var finalVersion = await Version(pm, itemPath);
         Assert.Equal(HttpStatusCode.Forbidden, (await Send(pm, itemPath + "/final-confirmation", new { reason = "wrong role" },
             Guid.NewGuid().ToString(), finalVersion)).StatusCode);
@@ -336,6 +386,21 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
         using var completedDuplicate = await Send(pm, root, new { defectId = source.Defect, defectVersion = defectEtag.Trim('"'), obligations = new[] { new { kind = "FORMAL_REPAIR", mandatory = true, scope = duplicateScope, reason = "must not reserve completed scope again" } }, reason = "completed duplicate" }, Guid.NewGuid().ToString(), defectEtag);
         Assert.Equal(HttpStatusCode.Conflict, completedDuplicate.StatusCode);
         Assert.Equal("completed_scope_conflict", (await completedDuplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        using var replayedLink = await Send(pm, candidatePath, activeRepairLink, activeRepairKey);
+        Assert.Equal(HttpStatusCode.Created, replayedLink.StatusCode);
+        Assert.Equal(activeLinked.Headers.Location, replayedLink.Headers.Location);
+        Assert.Equal(await activeLinked.Content.ReadAsStringAsync(), await replayedLink.Content.ReadAsStringAsync());
+        var recurrence = await ReportLinkRequest("Possible recurrence after repair");
+        using var staleTarget = await Send(pm, candidatePath,
+            recurrence with { TargetVersion = Convert.ToBase64String(new byte[8]) }, Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.PreconditionFailed, staleTarget.StatusCode);
+        using var blocked = await Send(pm, candidatePath, recurrence, Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Equal("repaired_defect_requires_recurrence_review",
+            (await blocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.False(await candidateDb.SourceDecisions.AnyAsync(x => EF.Property<Guid?>(x, "ReportSourceId") == recurrence.SourceId));
+        Assert.False(await candidateDb.Set<HuyDefectSourceLink>().AnyAsync(x => x.ReportSourceId == recurrence.SourceId));
 
         Assert.Equal(HttpStatusCode.OK, (await Send(supervisor, itemPath + "/final-confirmation", new { reason = "verified Normal final" }, finalKey, finalVersion)).StatusCode);
         await using (var persisted = sql.CreateDbContext())
@@ -487,11 +552,11 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
         Assert.Equal(legacy.Attempt!.Review!.ReviewId, restored.Attempt.Review.ReviewId);
     }
 
-    private static Task<HttpResponseMessage> Send(HttpClient client, string path, object input, string key, string etag)
+    private static Task<HttpResponseMessage> Send(HttpClient client, string path, object input, string key, string? etag = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(input) };
         request.Headers.Add("Idempotency-Key", key);
-        request.Headers.TryAddWithoutValidation("If-Match", etag);
+        if (etag is not null) request.Headers.TryAddWithoutValidation("If-Match", etag);
         return client.SendAsync(request);
     }
 

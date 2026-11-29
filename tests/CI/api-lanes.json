@@ -1497,6 +1497,7 @@
         "RoadGuardSystem.ApiTests.Cases.CaseReadRevisionAcceptanceTests.UnassignedAndAbsentCaseReadsPreserveSourceAndExactErrors(web: False)",
         "RoadGuardSystem.ApiTests.Cases.CaseReadRevisionAcceptanceTests.UnassignedAndAbsentCaseReadsPreserveSourceAndExactErrors(web: True)",
         "RoadGuardSystem.ApiTests.Cases.CaseReportDetailsHttpTests.CurrentReporterContactEvidenceAndCaseAuthorityFollowActiveLinks",
+        "RoadGuardSystem.ApiTests.Cases.CaseReportDetailsHttpTests.PossibleMatchesUsesScopedEvidenceDistanceAndRejectsStaleCursorAfterGrouping",
         "RoadGuardSystem.ApiTests.Cases.CaseReportDetailsHttpTests.RuntimeOpenApiListsCaseReportDetailAndPrivateContentRoutes",
         "RoadGuardSystem.ApiTests.Cases.Huy01CaseSqlTests.CaseMutation_PrecommitRollsBack_PostcommitRecoversExactly(action: \"conclude\", afterCommit: False)",
         "RoadGuardSystem.ApiTests.Cases.Huy01CaseSqlTests.CaseMutation_PrecommitRollsBack_PostcommitRecoversExactly(action: \"conclude\", afterCommit: True)",

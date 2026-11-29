@@ -1205,7 +1205,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         }
     }
 
-    private static async Task<(Guid Route, Guid Set, string Version)> CreatePublishedGeometryAsync(HttpClient client, string pm, string supervisor, Guid project, int sourceCrs = 32648)
+    internal static async Task<(Guid Route, Guid Set, string Version)> CreatePublishedGeometryAsync(HttpClient client, string pm, string supervisor, Guid project, int sourceCrs = 32648)
     {
         var prefix = $"/api/v1/projects/{project}";
         await LoginAsync(client, pm);

@@ -31,6 +31,14 @@ internal static class ReporterRepairProgress
                 row.Status == DefectStatus.Closed), ct) != defects.Length)
             return null;
 
+        return await ResolveObligationsAsync(db, project, defects, ct);
+    }
+
+    internal static async Task<bool> HasAcceptedRepairAsync(RoadGuardDbContext db, Guid project, Guid defect, CancellationToken ct)
+        => (await ResolveObligationsAsync(db, project, [defect], ct))?.Status == "ACCEPTED";
+
+    private static async Task<Progress?> ResolveObligationsAsync(RoadGuardDbContext db, Guid project, Guid[] defects, CancellationToken ct)
+    {
         var obligations = await db.Set<RepairObligation>().AsNoTracking()
             .Where(row => defects.Contains(row.DefectId) && row.Kind == RepairObligationKind.FormalRepair && row.Mandatory)
             .Select(row => new

@@ -9,6 +9,7 @@ using RoadGuardSystem.BusinessObjects.Reports;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Defects;
 using RoadGuardSystem.Repositories.Cases;
 using RoadGuardSystem.Repositories.Defects;
+using RoadGuardSystem.Repositories.Implementations.Cases;
 using RoadGuardSystem.Repositories.Models.Huy01;
 
 namespace RoadGuardSystem.Repositories.Implementations.Defects;
@@ -207,6 +208,9 @@ public sealed class CandidateDecisionRepository(RoadGuardDbContext db) : ICandid
                 throw new CaseWorkflowException(404, "not_found");
             if (Convert.ToBase64String(persisted.Version) != targetVersion)
                 throw new CaseWorkflowException(412, "concurrency_conflict");
+            if (facts.Source.Kind == CandidateSourceKind.Report &&
+                await ReporterRepairProgress.HasAcceptedRepairAsync(db, facts.ProjectId, target, ct))
+                throw new CaseWorkflowException(409, "repaired_defect_requires_recurrence_review");
             defectId = target;
         }
 

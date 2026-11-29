@@ -42,6 +42,13 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
         Assert.True(schemas.TryGetProperty("CaseReportDetailPageDto", out _));
         Assert.True(schemas.TryGetProperty("CaseReportEvidenceDto", out _));
+        var matches = paths.GetProperty("/api/v1/projects/{projectId}/reports/{reportId}/possible-matches").GetProperty("get");
+        foreach (var status in new[] { "200", "400", "401", "403", "404", "409" })
+            Assert.True(matches.GetProperty("responses").TryGetProperty(status, out _));
+        var security = matches.GetProperty("security").EnumerateArray().ToArray();
+        Assert.Contains(security, scheme => scheme.TryGetProperty("Bearer", out _));
+        Assert.Contains(security, scheme => scheme.TryGetProperty("WebSession", out _));
+        Assert.True(schemas.TryGetProperty("PossibleReportMatchPageDto", out _));
     }
 
     [Fact]
@@ -165,7 +172,146 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
             .Replace(a.CaseId.ToString("D"), newCaseId.ToString("D"), StringComparison.Ordinal))).StatusCode);
     }
 
-    private async Task<(Guid CaseId, Guid ReportId, DateTimeOffset CapturedAt)> Intake(Guid owner, bool gps)
+    [Fact]
+    public async Task PossibleMatchesUsesScopedEvidenceDistanceAndRejectsStaleCursorAfterGrouping()
+    {
+        var supervisor = await User(UserRoleCode.Supervisor);
+        var pm = await User(UserRoleCode.ProjectManager);
+        var otherPm = await User(UserRoleCode.ProjectManager);
+        var reporter = await User(UserRoleCode.Reporter);
+        var crew = await User(UserRoleCode.RepairCrew);
+        var project = Guid.NewGuid();
+        var otherProject = Guid.NewGuid();
+        await using (var db = sql.CreateDbContext())
+        {
+            foreach (var id in new[] { project, otherProject })
+                db.Projects.Add(Project.Create(id, "MATCH-" + id.ToString("N"), "Evidence matching", null, 32648,
+                    new(2026, 1, 1), new(2027, 1, 1), DateTimeOffset.UtcNow));
+            db.ProjectMembers.Add(ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), project, pm.Id, new(2026, 1, 1)));
+            db.ProjectMembers.Add(ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), otherProject, otherPm.Id, new(2026, 1, 1)));
+            await db.SaveChangesAsync();
+        }
+
+        var source = await Intake(reporter.Id, true);
+        var closestEvidence = Guid.NewGuid();
+        var first = await Intake(reporter.Id, true, 10.5003m, closestEvidence);
+        var second = await Intake(reporter.Id, true, 10.5008m);
+        var far = await Intake(reporter.Id, true, 10.501m);
+        var missing = await Intake(reporter.Id, false);
+        var invalid = await Intake(reporter.Id, true, legacyInvalidLatitude: true);
+        var foreign = await Intake(reporter.Id, true, 10.50005m);
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
+        using var admin = await Client(factory, supervisor.Email!);
+        using var manager = await Client(factory, pm.Email!);
+        using var web = await WebCookieTestClient.Login(factory, pm.Email!);
+        using var wrongManager = await Client(factory, otherPm.Email!);
+        using var reporterClient = await Client(factory, reporter.Email!);
+        using var crewClient = await Client(factory, crew.Email!);
+        using var anonymous = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        foreach (var item in new[] { source, first, second, far, missing, invalid })
+            await Triage(admin, item.CaseId, project);
+        await Triage(admin, foreign.CaseId, otherProject);
+
+        var path = $"/api/v1/projects/{project}/reports/{source.ReportId}/possible-matches";
+        var url = path + $"?evidenceId={source.EvidenceId}&limit=1";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(url)).StatusCode);
+        foreach (var denied in new[] { wrongManager, reporterClient, crewClient, admin })
+            Assert.Equal(HttpStatusCode.Forbidden, (await denied.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await manager.GetAsync(path + $"?evidenceId={first.EvidenceId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.GetAsync(url.Replace("limit=1", "limit=51", StringComparison.Ordinal))).StatusCode);
+
+        var firstPage = await Get(web, url);
+        Assert.Equal(100, firstPage.GetProperty("radiusMeters").GetInt32());
+        Assert.Equal("report-match-v1", firstPage.GetProperty("algorithmVersion").GetString());
+        Assert.Equal("GPS_AVAILABLE", firstPage.GetProperty("locationStatus").GetString());
+        var row = Assert.Single(firstPage.GetProperty("items").EnumerateArray());
+        Assert.Equal(first.ReportId, row.GetProperty("reportId").GetGuid());
+        Assert.Equal(closestEvidence, row.GetProperty("evidenceId").GetGuid());
+        Assert.Equal("POSSIBLE_SAME_INCIDENT", row.GetProperty("relationship").GetString());
+        Assert.InRange(row.GetProperty("distanceMeters").GetDouble(), 10.9, 11.2);
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("accuracyMeters").ValueKind);
+        Assert.Contains(row.GetProperty("reasonCodes").EnumerateArray(), code => code.GetString() == "ACCURACY_UNAVAILABLE");
+        var next = firstPage.GetProperty("nextCursor").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(next));
+        var nextUrl = url + "&cursor=" + Uri.EscapeDataString(next!);
+        var secondPage = await Get(manager, nextUrl);
+        var secondRow = Assert.Single(secondPage.GetProperty("items").EnumerateArray());
+        Assert.Equal(second.ReportId, secondRow.GetProperty("reportId").GetGuid());
+        Assert.InRange(secondRow.GetProperty("distanceMeters").GetDouble(), 88, 89);
+        Assert.Equal(JsonValueKind.Null, secondPage.GetProperty("nextCursor").ValueKind);
+        foreach (var item in new[] { missing, invalid })
+        {
+            var withoutGps = await Get(manager, $"/api/v1/projects/{project}/reports/{item.ReportId}/possible-matches?evidenceId={item.EvidenceId}");
+            Assert.Equal("GPS_MISSING", withoutGps.GetProperty("locationStatus").GetString());
+            Assert.Empty(withoutGps.GetProperty("items").EnumerateArray());
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.GetAsync(url + "&cursor=invalid")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await manager.GetAsync(nextUrl.Replace("limit=1", "limit=2", StringComparison.Ordinal))).StatusCode);
+        await using (var db = sql.CreateDbContext())
+        {
+            Assert.Equal(source.CaseId, (await db.Set<HuyCaseReportLink>()
+                .SingleAsync(x => x.ReportId == source.ReportId && x.EndedAt == null)).CaseId);
+            Assert.False(await db.Set<CaseReportLinkHistory>()
+                .AnyAsync(x => x.FromCaseId == source.CaseId || x.ToCaseId == source.CaseId));
+            Assert.False(await db.Defects.AnyAsync(x => x.ProjectId == project));
+            Assert.False(await db.FieldInspectionTasks.AnyAsync(x => x.ProjectId == project));
+        }
+
+        using var target = await manager.GetAsync($"/api/v1/cases/{first.CaseId}");
+        using var sourceCaseResponse = await manager.GetAsync($"/api/v1/cases/{source.CaseId}");
+        target.EnsureSuccessStatusCode();
+        sourceCaseResponse.EnsureSuccessStatusCode();
+        var sourceCase = await sourceCaseResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Task<HttpResponseMessage> Group(string targetVersion, string sourceVersion)
+        {
+            var link = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/cases/{first.CaseId}/report-links")
+            {
+                Content = JsonContent.Create(new
+                {
+                    reportIds = new[] { source.ReportId },
+                    sourceCaseVersions = new Dictionary<Guid, string> { [source.CaseId] = sourceVersion },
+                    reason = "PM compared evidence"
+                })
+            };
+            link.Headers.Add("If-Match", targetVersion);
+            link.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+            return manager.SendAsync(link);
+        }
+        var emptyVersion = Convert.ToBase64String(new byte[8]);
+        var currentSourceVersion = sourceCase.GetProperty("version").GetString()!;
+        using var staleTargetGroup = await Group($"\"{emptyVersion}\"", currentSourceVersion);
+        using var staleSourceGroup = await Group(target.Headers.ETag!.Tag, emptyVersion);
+        foreach (var conflict in new[] { staleTargetGroup, staleSourceGroup })
+        {
+            Assert.Equal(HttpStatusCode.PreconditionFailed, conflict.StatusCode);
+            Assert.Equal("concurrency_conflict", (await conflict.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        }
+        using var grouped = await Group(target.Headers.ETag.Tag, currentSourceVersion);
+        Assert.Equal(HttpStatusCode.OK, grouped.StatusCode);
+        using var stale = await manager.GetAsync(nextUrl);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal("candidate_stale", (await stale.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        var fresh = await Get(manager, url);
+        Assert.Equal(first.CaseId, fresh.GetProperty("source").GetProperty("caseId").GetGuid());
+        await using (var db = sql.CreateDbContext())
+        {
+            var links = await db.Set<HuyCaseReportLink>().Where(x => x.ReportId == source.ReportId).ToArrayAsync();
+            Assert.Equal(source.CaseId, Assert.Single(links, x => x.EndedAt != null).CaseId);
+            Assert.Equal(first.CaseId, Assert.Single(links, x => x.EndedAt == null).CaseId);
+            Assert.True(await db.Reports.AnyAsync(x => x.Id == source.ReportId));
+            var cases = await db.IncidentCases.Where(x => x.Id == source.CaseId || x.Id == first.CaseId).ToArrayAsync();
+            Assert.Equal(IncidentCaseStatus.Linked, Assert.Single(cases, x => x.Id == source.CaseId).Status);
+            Assert.Equal(IncidentCaseStatus.Open, Assert.Single(cases, x => x.Id == first.CaseId).Status);
+            Assert.False(await db.Set<CasePublication>().AnyAsync(x => x.CaseId == source.CaseId || x.CaseId == first.CaseId));
+            Assert.False(await db.Notifications.AnyAsync(x => x.SourceEntityId == source.ReportId ||
+                x.SourceEntityId == source.CaseId || x.SourceEntityId == first.CaseId));
+            Assert.False(await db.Defects.AnyAsync(x => x.ProjectId == project));
+            Assert.False(await db.FieldInspectionTasks.AnyAsync(x => x.ProjectId == project));
+        }
+    }
+
+    private async Task<(Guid CaseId, Guid ReportId, DateTimeOffset CapturedAt, Guid EvidenceId)> Intake(Guid owner,
+        bool gps, decimal? latitude = null, Guid? closestSupplementEvidenceId = null, bool legacyInvalidLatitude = false)
     {
         await using var db = sql.CreateDbContext();
         var now = DateTimeOffset.UtcNow;
@@ -179,20 +325,30 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
         upload.StartVerification(Convert.ToBase64String(upload.RowVersion), now); await db.SaveChangesAsync();
         upload.MarkVerified(); await db.SaveChangesAsync();
         var metadata = gps ? EvidenceCaptureMetadata.Create(now.AddMinutes(-3), EvidenceLocationSource.Capture,
-            10.5m, 106.25m, 5m) : EvidenceCaptureMetadata.Create(null, EvidenceLocationSource.Unknown);
+            latitude ?? 10.5m, 106.25m, latitude is null ? 5m : null) : EvidenceCaptureMetadata.Create(null, EvidenceLocationSource.Unknown);
+        var evidenceId = Guid.NewGuid();
         var report = Report.Create(Guid.NewGuid(), owner, gps ? "Original A" : "Original B", now,
-            [VerifiedEvidenceReference.Create(Guid.NewGuid(), file.Id, Convert.ToBase64String(upload.RowVersion), owner, metadata)]);
+            [VerifiedEvidenceReference.Create(evidenceId, file.Id, Convert.ToBase64String(upload.RowVersion), owner, metadata)]);
         if (gps)
             for (var i = 0; i < 2; i++)
+            {
+                var closest = i == 0 ? closestSupplementEvidenceId : null;
+                var supplementMetadata = closest.HasValue
+                    ? EvidenceCaptureMetadata.Create(now, EvidenceLocationSource.Exif, 10.5001m, 106.25m, null)
+                    : null;
                 report.AddSupplement(Guid.NewGuid(), $"Supplement {i + 1}",
-                    [VerifiedEvidenceReference.Create(Guid.NewGuid(), file.Id, Convert.ToBase64String(upload.RowVersion), owner)], now.AddMinutes(i + 1));
+                    [VerifiedEvidenceReference.Create(closest ?? Guid.NewGuid(), file.Id,
+                        Convert.ToBase64String(upload.RowVersion), owner, supplementMetadata)], now.AddMinutes(i + 1));
+            }
         var incident = IncidentCase.CreateUnassigned(Guid.NewGuid(), report.Id, now);
         db.Reports.Add(report); db.IncidentCases.Add(incident);
         db.Set<HuyCaseReportLink>().Add(new() { Id = Guid.NewGuid(), CaseId = incident.Id, ReportId = report.Id, StartedAt = now });
+        if (legacyInvalidLatitude)
+            db.Entry(report.OriginalEvidence.Single().CaptureMetadata!).Property(x => x.Latitude).CurrentValue = 91m;
         db.Entry(report).Property<long>("Revision").CurrentValue = 1;
         db.Entry(incident).Property<long>("Revision").CurrentValue = 1;
         await db.SaveChangesAsync();
-        return (incident.Id, report.Id, now.AddMinutes(-3));
+        return (incident.Id, report.Id, now.AddMinutes(-3), evidenceId);
     }
 
     private async Task Triage(HttpClient supervisor, Guid caseId, Guid project)

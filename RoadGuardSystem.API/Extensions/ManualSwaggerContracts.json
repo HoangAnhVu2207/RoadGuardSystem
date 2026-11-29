@@ -1437,7 +1437,8 @@
           "invalid_state_transition",
           "concurrency_conflict",
           "genuine_recurrence_source_required",
-          "verified_project_evidence_required"
+          "verified_project_evidence_required",
+          "repaired_defect_requires_recurrence_review"
         ],
         "description": "Decide -> DecideAsync -> case guard/source locks, SaveRejectAsync or SaveAcceptedAsync; optional Recurrence validates predecessor/evidence then ReadAsync lifecycle version and atomic LinkRecurrenceAsync. Source-inspected possible mapped response; negative HTTP execution not performed."
       },

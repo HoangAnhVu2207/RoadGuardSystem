@@ -6576,10 +6576,17 @@
           "invalid_state_transition",
           "concurrency_conflict",
           "genuine_recurrence_source_required",
-          "verified_project_evidence_required"
+          "verified_project_evidence_required",
+          "repaired_defect_requires_recurrence_review"
         ],
         "description": "Decide -> DecideAsync -> case guard/source locks, SaveRejectAsync or SaveAcceptedAsync; optional Recurrence validates predecessor/evidence then ReadAsync lifecycle version and atomic LinkRecurrenceAsync. Source-inspected possible mapped response; negative HTTP execution not performed.",
         "sources": [
+          {
+            "file": "RoadGuardSystem.Repositories/Implementations/Defects/CandidateDecisionRepository.cs",
+            "line": 211,
+            "evidence": "            if (facts.Source.Kind == CandidateSourceKind.Report &&\n                await ReporterRepairProgress.HasAcceptedRepairAsync(db, facts.ProjectId, target, ct))\n                throw new CaseWorkflowException(409, \"repaired_defect_requires_recurrence_review\");",
+            "label": "CURRENT_VERIFIED"
+          },
           {
             "file": "RoadGuardSystem.Services/Implementations/Defects/CandidateDecisionService.cs",
             "line": 57,
@@ -6684,8 +6691,8 @@
           },
           {
             "file": "RoadGuardSystem.Repositories/Implementations/Defects/CandidateDecisionRepository.cs",
-            "line": 176,
-            "evidence": "            if (Convert.ToBase64String(persisted.Version) != targetVersion)\n                throw new CaseWorkflowException(412, \"concurrency_conflict\");\n            defectId = target;",
+            "line": 209,
+            "evidence": "            if (Convert.ToBase64String(persisted.Version) != targetVersion)\n                throw new CaseWorkflowException(412, \"concurrency_conflict\");",
             "label": "CURRENT_VERIFIED"
           },
           {

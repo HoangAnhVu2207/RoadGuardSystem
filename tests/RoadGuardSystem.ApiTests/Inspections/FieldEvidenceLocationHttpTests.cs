@@ -17,8 +17,10 @@ namespace RoadGuardSystem.ApiTests.Inspections;
 [Collection(AuthenticationApiFixture.Name)]
 public sealed partial class FieldEvidenceLocationHttpTests(AuthenticationSqlServerFixture sql)
 {
-    [Fact]
-    public async Task SubmissionReadbackPreservesDeclaredProofForExactRevision()
+    [Theory]
+    [InlineData(5.25)]
+    [InlineData(0d)]
+    public async Task SubmissionReadbackPreservesDeclaredProofForExactRevision(double chainage)
     {
         var pm = await sql.CreateUserAsync($"gps-pm-{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
         var crew = await sql.CreateUserAsync($"gps-crew-{Guid.NewGuid():N}", "Current1!", UserRoleCode.RepairCrew);
@@ -45,19 +47,32 @@ public sealed partial class FieldEvidenceLocationHttpTests(AuthenticationSqlServ
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var path = root + "/" + (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await Login(client, crew.UserName!);
+        async Task CurrentStatus(string expected)
+        {
+            var detail = await client.GetFromJsonAsync<JsonElement>(path);
+            Assert.Equal(expected, detail.GetProperty("status").GetString());
+            var mobile = await client.GetFromJsonAsync<JsonElement>("/api/v1/me/inspection-tasks");
+            var row = mobile.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == detail.GetProperty("id").GetGuid());
+            Assert.Equal(expected.ToUpperInvariant(), row.GetProperty("status").GetString());
+            Assert.Equal(detail.GetProperty("taskCode").GetString(), row.GetProperty("taskCode").GetString());
+        }
+        await CurrentStatus("NewAssigned");
         using var accepted = await Post(client, path + "/accept", new { reason = "Accept" }, version: await Version(client, path));
         Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+        await CurrentStatus("Accepted");
         using var started = await Post(client, path + "/start", new { originId = Guid.NewGuid(), claimedAt = DateTimeOffset.UtcNow }, version: await Version(client, path));
         Assert.Equal(HttpStatusCode.Created, started.StatusCode);
+        await CurrentStatus("InProgress");
         var start = (await started.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         using var submitted = await Post(client, path + "/submissions", new
         {
             originId = Guid.NewGuid(),
             startOriginId = start,
             captureType = "MEASUREMENT",
-            locationProof = new { kind = "POSITION_CHECKLIST", checklist = "ROUTE_CHAINAGE_MARKINGS_CONFIRMED", observedRouteVersionId = source.Route, observedChainageMeters = 5.25 }
+            locationProof = new { kind = "POSITION_CHECKLIST", checklist = "ROUTE_CHAINAGE_MARKINGS_CONFIRMED", observedRouteVersionId = source.Route, observedChainageMeters = chainage }
         }, version: await Version(client, path));
         Assert.Equal(HttpStatusCode.Created, submitted.StatusCode);
+        await CurrentStatus("Submitted");
         var id = (await submitted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         using var reopened = factory.CreateClient();
         await Login(reopened, crew.UserName!);
@@ -66,12 +81,13 @@ public sealed partial class FieldEvidenceLocationHttpTests(AuthenticationSqlServ
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(body.TryGetProperty("locationProof", out var proof), "API-096 must return the declared proof, currently omitted on baseline.");
         Assert.Equal("POSITION_CHECKLIST", proof.GetProperty("kind").GetString());
-        Assert.Equal(5.25, proof.GetProperty("observedChainageMeters").GetDouble());
+        Assert.Equal(chainage, proof.GetProperty("observedChainageMeters").GetDouble());
         Assert.Equal(source.Route, proof.GetProperty("observedRouteVersionId").GetGuid());
         await Login(client, pm.UserName!);
         using var review = await Post(client, path + "/reviews", new { submissionId = id, decision = "SUPPLEMENT", reason = "Add measurements" }, version: await Version(client, path));
         Assert.Equal(HttpStatusCode.Created, review.StatusCode);
         await Login(client, crew.UserName!);
+        await CurrentStatus("SupplementRequired");
         using var supplement = await Post(client, path + "/submissions", new
         {
             originId = Guid.NewGuid(),
@@ -83,9 +99,10 @@ public sealed partial class FieldEvidenceLocationHttpTests(AuthenticationSqlServ
         Assert.Equal(HttpStatusCode.Created, supplement.StatusCode);
         var next = (await supplement.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var old = await reopened.GetFromJsonAsync<JsonElement>(path + "/submissions/" + id);
-        Assert.Equal(5.25, old.GetProperty("locationProof").GetProperty("observedChainageMeters").GetDouble());
+        Assert.Equal(chainage, old.GetProperty("locationProof").GetProperty("observedChainageMeters").GetDouble());
         var unknown = await reopened.GetFromJsonAsync<JsonElement>(path + "/submissions/" + next);
         Assert.Equal("UNKNOWN", unknown.GetProperty("locationProof").GetProperty("kind").GetString());
+        Assert.Equal(JsonValueKind.Null, unknown.GetProperty("locationProof").GetProperty("observedChainageMeters").ValueKind);
         await Login(client, pm.UserName!);
         using var again = await Post(client, path + "/reviews", new { submissionId = next, decision = "SUPPLEMENT", reason = "Still missing" }, version: await Version(client, path));
         Assert.Equal(HttpStatusCode.Created, again.StatusCode);

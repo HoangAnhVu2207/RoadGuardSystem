@@ -14090,7 +14090,7 @@
         "tags": [
           "FieldInspectionWorkflow"
         ],
-        "description": "List field inspection workflow resources. Permissions: PM / Supervisor / assigned Crew.",
+        "description": "List field inspection workflow resources. Permissions: PM / Supervisor / assigned Crew. GET taskCode is stored. status: one trimmed case-insensitive enum name (Unknown, NewAssigned, Accepted, Rejected, InProgress, SupplementRequired, Submitted, Completed, Cancelled); invalid/numeric/multiple values => 400 validation_error. search: trimmed case-insensitive literal taskCode substring, max 80 characters; empty means no filter. Filters and authority apply in SQL before pagination. limit 1-100; nonempty afterId GUID from nextCursor; SQL Id ascending. Reset cursor on filter change; no total or multi-request snapshot.",
         "parameters": [
           {
             "name": "projectId",
@@ -14116,6 +14116,20 @@
               "type": "integer",
               "format": "int32",
               "default": 50
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -14270,7 +14284,7 @@
         "tags": [
           "FieldInspectionWorkflow"
         ],
-        "description": "Read a FIELD task as PM, Supervisor or assigned Crew. Eligible Crew can read current NORMAL or FAST_TRACK repair context and effective attempt/review. Outer version and ETag are the task version; repairContext.itemVersion is the repair item version.",
+        "description": "Read a FIELD task as PM, Supervisor or assigned Crew. Eligible Crew can read current NORMAL or FAST_TRACK repair context and effective attempt/review. Outer version and ETag are the task version; repairContext.itemVersion is the repair item version. taskCode is the stored code shared with Mobile; blank legacy code is not regenerated. Web enum casing differs from uppercase Mobile current status; rejected assignment history is separate.",
         "parameters": [
           {
             "name": "projectId",
@@ -54875,7 +54889,7 @@
         "tags": [
           "RoadCoverage"
         ],
-        "description": "Read road coverage resources. Permissions: PM / Supervisor.",
+        "description": "Read road coverage resources. Permissions: PM / Supervisor. GET-only actorDisplay resolves stored ActorId in one batch, even after membership ends. CURRENT_ACCOUNT is a current name, not historical snapshot. Missing/inactive account => nullable display and ACCOUNT_UNAVAILABLE. Cache-Control: no-store. Coverage ETag/version is an aggregate concurrency token excluding names; POST/replay facts remain unchanged.",
         "parameters": [
           {
             "name": "projectId",
@@ -54909,7 +54923,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RoadCoverageReadFact"
+                  "$ref": "#/components/schemas/RoadCoverageReadView"
                 }
               }
             }
@@ -74710,7 +74724,19 @@
             "nullable": true
           },
           "status": {
+            "enum": [
+              "Unknown",
+              "NewAssigned",
+              "Accepted",
+              "Rejected",
+              "InProgress",
+              "SupplementRequired",
+              "Submitted",
+              "Completed",
+              "Cancelled"
+            ],
             "type": "string",
+            "description": "Current task status. Mobile current rows uppercase these names; rejected assignment history is separate.",
             "nullable": true
           },
           "assignmentId": {
@@ -74775,6 +74801,11 @@
           },
           "defectTarget": {
             "$ref": "#/components/schemas/DefectTargetPointFact"
+          },
+          "taskCode": {
+            "type": "string",
+            "description": "Stored code on GET list/detail only, identical to Mobile for the same task. Omitted from command/receipt views; legacy empty string is not fabricated.",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -87411,6 +87442,156 @@
             "nullable": true
           },
           "status": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RoadCoverageReadView": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoadCoverageScopeFact"
+            },
+            "nullable": true
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoadCoverageSourceFact"
+            },
+            "nullable": true
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoadCoverageHistoryView"
+            },
+            "nullable": true
+          },
+          "version": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RoadCoverageHistoryView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopeObligationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roadSectionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "locationVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "from": {
+            "type": "number",
+            "format": "double"
+          },
+          "to": {
+            "type": "number",
+            "format": "double"
+          },
+          "offsetFrom": {
+            "type": "number",
+            "format": "double"
+          },
+          "offsetTo": {
+            "type": "number",
+            "format": "double"
+          },
+          "applicableFromUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "applicableToUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "handoverDocumentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "handoverVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "sourceKind": {
+            "type": "string",
+            "nullable": true
+          },
+          "sourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "handoverFileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "coverageFileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceFactsJson": {
+            "type": "string",
+            "nullable": true
+          },
+          "provenance": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "confirmedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "supersedesId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "actorDisplay": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorDisplaySemantics": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorUnavailableReason": {
             "type": "string",
             "nullable": true
           }

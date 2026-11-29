@@ -74,6 +74,8 @@ public sealed class LD07RoadCoverageHttpTests(AuthenticationSqlServerFixture fix
         await Login(client, supervisor.Email!); await Login(pmClient, pm.Email!);
         using var web = await WebCookieTestClient.Login(factory, supervisor.Email!);
         await db.ProjectMembers.Where(row => row.UserId == supervisor.Id).ExecuteDeleteAsync();
+        await db.Users.Where(row => row.Id == supervisor.Id).ExecuteUpdateAsync(update => update.SetProperty(row => row.DisplayName, "Coverage actor"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await pmClient.GetAsync($"/api/v1/projects/{other.Id}/road-coverage")).StatusCode);
         var path = $"/api/v1/projects/{project.Id}/road-coverage";
         var attachPath = $"/api/v1/projects/{project.Id}/handover-documents";
         using var inventory = await web.GetAsync(attachPath);
@@ -202,6 +204,29 @@ public sealed class LD07RoadCoverageHttpTests(AuthenticationSqlServerFixture fix
         var mapping = Assert.Single((await confirmed.Content.ReadFromJsonAsync<RoadCoverageReadFact>())!.History);
         Assert.Equal(sourcePin.Version, mapping.SourceVersion); Assert.Equal(handoverPin.Version, mapping.HandoverVersion); Assert.Equal("TEST_ONLY", mapping.Provenance);
         Assert.Equal(uploadIds.FileId, handoverPin.FileId);
+        // GET display metadata is outside immutable mapping facts and aggregate version.
+        using var named = await pmClient.GetAsync(path);
+        var namedBody = await named.Content.ReadFromJsonAsync<JsonElement>();
+        var namedRow = Assert.Single(namedBody.GetProperty("history").EnumerateArray());
+        Assert.Equal(supervisor.Id, namedRow.GetProperty("actorId").GetGuid());
+        Assert.Equal("CURRENT_ACCOUNT", namedRow.GetProperty("actorDisplaySemantics").GetString());
+        Assert.Equal(JsonValueKind.Null, namedRow.GetProperty("actorUnavailableReason").ValueKind);
+        Assert.DoesNotContain("email", namedRow.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        var immutable = JsonSerializer.Serialize(mapping);
+        await db.Users.Where(row => row.Id == supervisor.Id).ExecuteUpdateAsync(update => update.SetProperty(row => row.DisplayName, "Renamed coverage actor"));
+        using var renamed = await pmClient.GetAsync(path);
+        var renamedBody = await renamed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Renamed coverage actor", Assert.Single(renamedBody.GetProperty("history").EnumerateArray()).GetProperty("actorDisplay").GetString());
+        Assert.Equal(named.Headers.ETag, renamed.Headers.ETag);
+        Assert.Equal(immutable, JsonSerializer.Serialize(await db.Set<RoadCoverageMapping>().AsNoTracking().SingleAsync(row => row.Id == mapping.Id)));
+        using var replayAfterRename = await Send(client, path, input, key, initial.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.OK, replayAfterRename.StatusCode);
+        Assert.Equal(confirmed.Headers.ETag, replayAfterRename.Headers.ETag);
+        if (Environment.GetEnvironmentVariable("RG_FIELD_READ_EVIDENCE") is { } directory)
+        {
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(Path.Combine(directory, "coverage.json"), renamedBody.GetRawText());
+        }
         using var replace = await Send(web, attachPath, attach, Guid.NewGuid().ToString(), confirmed.Headers.ETag!.Tag);
         Assert.Equal(HttpStatusCode.Conflict, replace.StatusCode);
         Assert.Equal("handover_document_already_linked", (await replace.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
@@ -209,8 +234,20 @@ public sealed class LD07RoadCoverageHttpTests(AuthenticationSqlServerFixture fix
         Assert.Equal(HttpStatusCode.OK, (await Send(client, path, input, key, initial.Headers.ETag.ToString())).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await Send(client, path, input with { Reason = "changed" }, key, initial.Headers.ETag.ToString())).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await Send(client, path, input, Guid.NewGuid().ToString(), initial.Headers.ETag.ToString())).StatusCode);
+        await db.ProjectMembers.Where(row => row.ProjectId == project.Id && row.UserId == supervisor.Id)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, ProjectMemberStatus.Ended));
+        using var formerMember = await pmClient.GetAsync(path);
+        var formerActor = Assert.Single((await formerMember.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("history").EnumerateArray());
+        Assert.Equal("Renamed coverage actor", formerActor.GetProperty("actorDisplay").GetString());
+        Assert.Equal(named.Headers.ETag, formerMember.Headers.ETag);
         await db.Users.Where(row => row.Id == supervisor.Id).ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, UserStatus.Suspended));
         Assert.Equal(HttpStatusCode.Unauthorized, (await Send(client, path, input, key, initial.Headers.ETag.ToString())).StatusCode);
+        using var hiddenActor = await pmClient.GetAsync(path);
+        var hidden = Assert.Single((await hiddenActor.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("history").EnumerateArray());
+        Assert.Equal(supervisor.Id, hidden.GetProperty("actorId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, hidden.GetProperty("actorDisplay").ValueKind);
+        Assert.Equal("ACCOUNT_UNAVAILABLE", hidden.GetProperty("actorUnavailableReason").GetString());
+        Assert.Equal(named.Headers.ETag, hiddenActor.Headers.ETag);
         Assert.Single(await db.Set<RoadCoverageMapping>().Where(row => row.ProjectId == project.Id).ToArrayAsync());
         output.WriteLine(JsonSerializer.Serialize(new
         {

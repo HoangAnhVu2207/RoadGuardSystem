@@ -1,4 +1,4 @@
-using System.IdentityModel.Tokens.Jwt;
+﻿using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text.Json;
 using Asp.Versioning;
@@ -20,7 +20,7 @@ public sealed class FieldInspectionWorkflowController(IFieldInspectionWorkflowSe
     [HttpPost]
     public Task<IActionResult> Create(Guid projectId, FieldTaskCreateInput input, CancellationToken cancellationToken) => Run(projectId, null, "create", input, cancellationToken);
     [HttpGet]
-    public Task<IActionResult> List(Guid projectId, [FromQuery] Guid? afterId = null, [FromQuery] int limit = 50, CancellationToken cancellationToken = default) => Run(projectId, null, "list", new FieldTaskListQuery(afterId, limit), cancellationToken);
+    public Task<IActionResult> List(Guid projectId, [FromQuery] Guid? afterId = null, [FromQuery] int limit = 50, [FromQuery] string? status = null, [FromQuery] string? search = null, CancellationToken cancellationToken = default) => Run(projectId, null, "list", new FieldTaskListQuery(afterId, limit, Request.Query.ContainsKey("status") ? status ?? "" : null, search), cancellationToken);
     [HttpGet("{taskId:guid}")]
     public Task<IActionResult> Get(Guid projectId, Guid taskId, CancellationToken cancellationToken) => Run(projectId, taskId, "get", null, cancellationToken);
     [HttpGet("{taskId:guid}/history")]

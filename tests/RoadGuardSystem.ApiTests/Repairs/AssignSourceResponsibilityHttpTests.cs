@@ -339,6 +339,7 @@ public sealed class AssignSourceResponsibilityHttpTests(AuthenticationSqlServerF
         var mobileList = await Body(await crew.GetAsync("/api/v1/me/inspection-tasks?mode=CONDITIONAL_FT"));
         var mobileTask = mobileList.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == binding.TaskId);
         Assert.Equal(field.GetProperty("mode").GetString(), mobileTask.GetProperty("mode").GetString());
+        Assert.Equal(field.GetProperty("taskCode").GetString(), mobileTask.GetProperty("taskCode").GetString());
         using var currentTask = await crew.GetAsync(fieldPath);
         await Body(await Post(crew, fieldPath + "/accept", new { reason = "Crew accepts retained-source task" }, currentTask.Headers.ETag!.Tag), 201);
         // Transfer onward through the actual workflow: creator status must not preserve B's export rights.

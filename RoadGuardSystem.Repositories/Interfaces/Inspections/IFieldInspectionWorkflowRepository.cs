@@ -20,4 +20,4 @@ public interface IFieldInspectionWorkflowRepository
 }
 public sealed record FieldTaskEvidenceFile(Guid FileId, string State, string Checksum, string MediaType, long SizeBytes,
     [property: System.Text.Json.Serialization.JsonIgnore] string ObjectKey);
-public sealed record FieldTaskListQuery(Guid? AfterId, int Limit);
+public sealed record FieldTaskListQuery(Guid? AfterId, int Limit, string? Status = null, string? Search = null);

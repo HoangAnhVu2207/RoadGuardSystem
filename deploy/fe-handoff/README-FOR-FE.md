@@ -1,5 +1,7 @@
 # RoadGuard FE handoff — preparation
 
+[FIELD Web/Mobile readback và actor coverage](FIELD-WEB-READBACK-COVERAGE-ACTORS.md).
+
 [Đối chiếu phản ánh cho PM trên Web và Mobile](REPORT-POSSIBLE-MATCHES.md).
 
 [Bộ contract Web PM/Supervisor bổ sung 13 mục](WEB-PM-SUPERVISOR-COMPLETION.md).

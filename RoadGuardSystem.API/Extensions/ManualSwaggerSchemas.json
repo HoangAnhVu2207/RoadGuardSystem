@@ -6675,6 +6675,27 @@
       "property": "aiSource",
       "nullable": true,
       "description": "Pinned authoritative AI provenance; omitted in legacy snapshots. Annotation remains the approved label revision in normalized x,y,width,height."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldTaskViewFact",
+      "property": "taskCode",
+      "description": "Stored code on GET list/detail only, identical to Mobile for the same task. Omitted from command/receipt views; legacy empty string is not fabricated."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldTaskViewFact",
+      "property": "status",
+      "enum": [
+        "Unknown",
+        "NewAssigned",
+        "Accepted",
+        "Rejected",
+        "InProgress",
+        "SupplementRequired",
+        "Submitted",
+        "Completed",
+        "Cancelled"
+      ],
+      "description": "Current task status. Mobile current rows uppercase these names; rejected assignment history is separate."
     }
   ],
   "queryParameters": [

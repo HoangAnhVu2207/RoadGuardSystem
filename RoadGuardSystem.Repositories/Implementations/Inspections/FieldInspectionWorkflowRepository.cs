@@ -186,12 +186,24 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
         if (c.Action == "list")
         {
             var query = c.Input as FieldTaskListQuery ?? new(null, 50);
-            if (query.Limit is < 1 or > 100) Deny(400, "validation_error");
+            if (query.Limit is < 1 or > 100 || query.AfterId == Guid.Empty || query.Search?.Trim().Length > 80) Deny(400, "validation_error");
+            FieldInspectionTaskStatus? status = null;
+            if (query.Status is not null)
+            {
+                if (!Enum.GetNames<FieldInspectionTaskStatus>().Contains(query.Status.Trim(), StringComparer.OrdinalIgnoreCase)) Deny(400, "validation_error");
+                status = Enum.Parse<FieldInspectionTaskStatus>(query.Status.Trim(), true);
+            }
             var rows = db.FieldInspectionTasks.AsNoTracking().Where(x => x.ProjectId == c.ProjectId);
             if (c.Admission.CallerRole == UserRoleCode.RepairCrew) rows = rows.Where(x => db.FieldInspectionAssignments.Any(a => a.FieldInspectionTaskId == x.Id && a.AssignedToUserId == c.Admission.CallerId && a.Status == FieldInspectionAssignmentStatus.Active && a.EndedAt == null));
+            if (status.HasValue) rows = rows.Where(x => x.Status == status.Value);
+            if (!string.IsNullOrWhiteSpace(query.Search))
+            {
+                var search = query.Search.Trim();
+                rows = rows.Where(x => EF.Functions.Collate(x.TaskCode, "Latin1_General_100_CI_AS").Contains(search));
+            }
             if (query.AfterId is Guid after) rows = rows.Where(x => x.Id.CompareTo(after) > 0);
             var tasks = await rows.OrderBy(x => x.Id).Take(query.Limit + 1).ToArrayAsync(token);
-            var views = new List<FieldTaskViewFact>(); foreach (var row in tasks.Take(query.Limit)) views.Add(await ViewAsync(row, token));
+            var views = new List<FieldTaskViewFact>(); foreach (var row in tasks.Take(query.Limit)) views.Add(await ViewAsync(row, token, includeTaskCode: true));
             return new(200, Value: new { items = views, nextCursor = tasks.Length > query.Limit ? views[^1].Id : (Guid?)null });
         }
         var task = await TaskAsync(c.TaskId!.Value, token);
@@ -202,7 +214,7 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
         }
         if (c.Action == "get")
         {
-            var view = await ViewAsync(task, token);
+            var view = await ViewAsync(task, token, includeTaskCode: true);
             if (c.Admission.CallerRole == UserRoleCode.RepairCrew)
                 view = view with
                 {
@@ -283,14 +295,14 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
 
     private Task<FieldInspectionTask> TaskAsync(Guid id, CancellationToken token) => db.FieldInspectionTasks.SingleAsync(x => x.Id == id, token);
     private async Task<FieldInspectionAssignment?> CurrentAssignmentAsync(Guid task, CancellationToken token) => await db.FieldInspectionAssignments.SingleOrDefaultAsync(x => x.FieldInspectionTaskId == task && x.Status == FieldInspectionAssignmentStatus.Active && x.EndedAt == null, token);
-    private async Task<FieldTaskViewFact> ViewAsync(FieldInspectionTask task, CancellationToken token)
+    private async Task<FieldTaskViewFact> ViewAsync(FieldInspectionTask task, CancellationToken token, bool includeTaskCode = false)
     {
         var assignment = await CurrentAssignmentAsync(task.Id, token);
         var start = await db.Set<FieldTaskStartOrigin>().AsNoTracking().Where(x => x.TaskId == task.Id).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(token);
         var latest = await db.Set<FieldInspectionSubmission>().AsNoTracking().Where(x => x.TaskId == task.Id).OrderByDescending(x => x.Revision).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(token);
         return new(task.Id, task.ProjectId, task.DefectId, task.SurveyId, task.SourceKind, task.RoadSectionVersionId, task.SegmentSetId, task.LayoutRevisionId,
             task.SlabId, task.Purpose.ToString(), task.TaskMode, task.Status.ToString(), assignment?.Id, assignment?.AssignedToUserId,
-            Convert.ToBase64String(task.RowVersion), start, latest, task.MapPublicationId, task.CrsProfileRevisionId, task.RequiredMeasurementType, task.MeasurementScope, task.Instructions, task.DueAt);
+            Convert.ToBase64String(task.RowVersion), start, latest, task.MapPublicationId, task.CrsProfileRevisionId, task.RequiredMeasurementType, task.MeasurementScope, task.Instructions, task.DueAt, TaskCode: includeTaskCode ? task.TaskCode : null);
     }
     private async Task<FieldSubmissionViewFact> SubmissionViewAsync(FieldInspectionSubmission row, CancellationToken token, bool includeCurrent = false)
     {

@@ -18,6 +18,7 @@ public sealed class RoadCoverageController(IRoadCoverageService service) : Contr
     public async Task<IActionResult> Read(Guid projectId, CancellationToken token)
     {
         if (!Actor(out var actor, out var role)) return Error(401, "unauthorized");
+        Response.Headers.CacheControl = "no-store";
         return Map(await service.ReadAsync(actor, role, projectId, token));
     }
     [HttpPost]
@@ -74,7 +75,7 @@ public sealed class RoadCoverageController(IRoadCoverageService service) : Contr
     {
         if (result.Code is not null) return Error(result.Status, result.Code);
         if (result.Value is not null) Response.Headers.ETag = '"' + result.Value.Version + '"';
-        return StatusCode(result.Status, result.Value);
+        return StatusCode(result.Status, (object?)result.ReadView ?? result.Value);
     }
     private ObjectResult Error(int status, string code)
     {

@@ -565,6 +565,14 @@ public sealed class H3FieldInspectionWorkflowHttpTests(AuthenticationSqlServerFi
         Assert.Equal(urlsAfterRevocation, storage.PresignCount);
         await Login(client, other.UserName!); Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path + $"/evidence/{file}/content")).StatusCode);
         await Login(client, pm.UserName!); Assert.Equal(HttpStatusCode.Created, (await Post(client, path + "/reviews", new { submissionId = second.GetProperty("id").GetGuid(), decision = "CONFIRM", reason = "actual result" }, version: await Version(client, path))).StatusCode);
+        Assert.Equal("Completed", (await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("status").GetString());
+        using (var currentCrew = factory.CreateClient())
+        {
+            await Login(currentCrew, crew.UserName!);
+            var mobile = await currentCrew.GetFromJsonAsync<JsonElement>("/api/v1/me/inspection-tasks");
+            // This fixture revoked Crew membership above. Completion must not restore list authority.
+            Assert.DoesNotContain(mobile.GetProperty("items").EnumerateArray(), x => x.GetProperty("id").GetGuid() == id);
+        }
         await using (var revoke = sql.CreateDbContext()) { await revoke.Database.ExecuteSqlInterpolatedAsync($"UPDATE ProjectMembers SET Status=2 WHERE ProjectId={scope.Project} AND UserId={pm.Id}"); }
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(weeklyPath)).StatusCode);
         await using (var retentionDb = sql.CreateDbContext())

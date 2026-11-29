@@ -16,7 +16,9 @@ public sealed class RoadCoverageService(IRoadCoverageRepository repository) : IR
     public async Task<RoadCoverageServiceResult> ReadAsync(Guid actor, UserRoleCode role, Guid project, CancellationToken token)
     {
         if (actor == Guid.Empty || project == Guid.Empty) return new(400, "validation_error");
-        var result = await repository.ReadAsync(actor, role, project, token); return new(result.Status, result.Code, result.Value);
+        var result = await repository.ReadAsync(actor, role, project, token);
+        var actors = (result.Actors ?? []).ToDictionary(x => x.ActorId, x => new CoverageActorDisplay(x.Display, x.Semantics, x.UnavailableReason));
+        return new(result.Status, result.Code, result.Value, result.Value is null ? null : RoadCoverageReadView.From(result.Value, actors));
     }
     public async Task<RoadCoverageServiceResult> AttachHandoverAsync(Guid actor, UserRoleCode role, Guid project,
         HandoverAttachmentDto input, string? key, string? version, CancellationToken token)

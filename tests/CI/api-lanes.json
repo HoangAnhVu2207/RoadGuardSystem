@@ -957,7 +957,8 @@
         "RoadGuardSystem.ApiTests.Projects.WebPmCoordinationHttpTests.SurveySummaryBatchesStoredScopeCurrentNamesHistoryAndDatasetCounts",
         "RoadGuardSystem.ApiTests.Projects.WebPmCoordinationHttpTests.UpgradeFromPreviousMigrationPreservesRowsAndExportsSchemaEvidence",
         "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.FieldCaptureGpsAndSubmissionProofExposeTypedIndependentReadback",
-        "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.FieldCurrentRepairRealExportTimelineAndScopeEligibilityMatchRuntimeContract"
+        "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.FieldCurrentRepairRealExportTimelineAndScopeEligibilityMatchRuntimeContract",
+        "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.FieldWebReadsAndCoverageActorsExposeAdditiveTypedContract"
       ]
     },
     {
@@ -2041,7 +2042,8 @@
         "RoadGuardSystem.ApiTests.Sandbox.SandboxMailpitTests",
         "RoadGuardSystem.ApiTests.Sandbox.SandboxNotificationBoundaryTests",
         "RoadGuardSystem.ApiTests.Sandbox.SandboxRouteAdmissionTests",
-        "RoadGuardSystem.ApiTests.Inspections.FieldEvidenceLocationHttpTests"
+        "RoadGuardSystem.ApiTests.Inspections.FieldEvidenceLocationHttpTests",
+        "RoadGuardSystem.ApiTests.Inspections.FieldWebReadHttpTests"
       ],
       "expectedNames": [
         "RoadGuardSystem.ApiTests.Exports.Anh02ExportHttpTests.Actual_reporting_admission_protected_artifact_replay_expiry_and_revocation",
@@ -2122,7 +2124,9 @@
         "RoadGuardSystem.ApiTests.Sandbox.SandboxRouteAdmissionTests.W09RejectsAnonymousAndInvalidBearer",
         "RoadGuardSystem.ApiTests.Sandbox.SandboxRouteAdmissionTests.W10RejectsAnonymousAndInvalidBearer",
         "RoadGuardSystem.ApiTests.Inspections.FieldEvidenceLocationHttpTests.IndependentCaptureGpsSurvivesRealUploadReadbackReplayAndValidation",
-        "RoadGuardSystem.ApiTests.Inspections.FieldEvidenceLocationHttpTests.SubmissionReadbackPreservesDeclaredProofForExactRevision"
+        "RoadGuardSystem.ApiTests.Inspections.FieldEvidenceLocationHttpTests.SubmissionReadbackPreservesDeclaredProofForExactRevision(chainage: 0)",
+        "RoadGuardSystem.ApiTests.Inspections.FieldEvidenceLocationHttpTests.SubmissionReadbackPreservesDeclaredProofForExactRevision(chainage: 5.25)",
+        "RoadGuardSystem.ApiTests.Inspections.FieldWebReadHttpTests.PersistedCodesCurrentStatusesAndFilteredPagesMatchCrewWithoutChangingReceipts"
       ]
     }
   ]

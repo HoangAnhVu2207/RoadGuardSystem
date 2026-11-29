@@ -38,7 +38,16 @@ public sealed class RoadCoverageRepository(RoadGuardDbContext db, TimeProvider c
             {
                 await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
                 await Authority(actor, role, project, false, token);
-                var view = await ReadCore(project, token); await tx.CommitAsync(token); return new RoadCoverageResult(200, Value: view);
+                var view = await ReadCore(project, token);
+                var ids = view.History.Select(x => x.ActorId).Distinct().ToArray();
+                // History authority has already been checked. Leaving membership does not erase the stored actor.
+                var users = await db.Users.AsNoTracking().Where(x => ids.Contains(x.Id) && x.Status == UserStatus.Active)
+                    .Select(x => new { x.Id, x.DisplayName }).ToDictionaryAsync(x => x.Id, token);
+                var actors = ids.Select(id => users.TryGetValue(id, out var user)
+                    ? new RoadCoverageActorFact(id, string.IsNullOrWhiteSpace(user.DisplayName) ? null : user.DisplayName,
+                        "CURRENT_ACCOUNT", string.IsNullOrWhiteSpace(user.DisplayName) ? "DISPLAY_NAME_UNAVAILABLE" : null)
+                    : new RoadCoverageActorFact(id, null, null, "ACCOUNT_UNAVAILABLE")).ToArray();
+                await tx.CommitAsync(token); return new RoadCoverageResult(200, Value: view, Actors: actors);
             });
         }
         catch (Rejected rejected) { return rejected.Result; }

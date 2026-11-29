@@ -11,6 +11,25 @@ namespace RoadGuardSystem.ApiTests.Authentication;
 public sealed class ManualSwaggerContractTests
 {
     [Fact]
+    public async Task FieldWebReadsAndCoverageActorsExposeAdditiveTypedContract()
+    {
+        using var document = await Document();
+        if (Environment.GetEnvironmentVariable("RG_FIELD_WEB_SWAGGER") is { } output)
+            await File.WriteAllTextAsync(output, document.RootElement.GetRawText());
+        var root = document.RootElement;
+        var schemas = root.GetProperty("components").GetProperty("schemas");
+        Assert.True(schemas.GetProperty("FieldTaskViewFact").GetProperty("properties").TryGetProperty("taskCode", out _));
+        foreach (var name in new[] { "actorDisplay", "actorDisplaySemantics", "actorUnavailableReason" })
+            Assert.True(schemas.GetProperty("RoadCoverageHistoryView").GetProperty("properties").GetProperty(name).GetProperty("nullable").GetBoolean());
+        var path = root.GetProperty("paths").GetProperty("/api/v1/projects/{projectId}/field-inspection-tasks").GetProperty("get");
+        foreach (var name in new[] { "status", "search", "afterId", "limit" })
+            Assert.Contains(path.GetProperty("parameters").EnumerateArray(), x => x.GetProperty("name").GetString() == name);
+        Assert.Contains(path.GetProperty("security").EnumerateArray(), x => x.TryGetProperty("WebSession", out _));
+        var coverage = root.GetProperty("paths").GetProperty("/api/v1/projects/{projectId}/road-coverage").GetProperty("get");
+        Assert.Equal("#/components/schemas/RoadCoverageReadView", coverage.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+    }
+
+    [Fact]
     public async Task FieldCurrentRepairRealExportTimelineAndScopeEligibilityMatchRuntimeContract()
     {
         using var document = await Document();

@@ -4907,7 +4907,9 @@
     ],
     "instructions": [
       "Caller scope: PM / Supervisor / assigned Crew.",
-      "Prerequisite producers from stable inventory: SWG-006, SWG-088, SWG-135, SWG-033, SWG-040. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance."
+      "Prerequisite producers from stable inventory: SWG-006, SWG-088, SWG-135, SWG-033, SWG-040. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance.",
+      "status: one exact enum name, case-insensitive after trimming; Unknown, NewAssigned, Accepted, Rejected, InProgress, SupplementRequired, Submitted, Completed, Cancelled. Numeric/multi/invalid values return 400 validation_error. search: trimmed taskCode substring, case-insensitive, max 80 characters; empty means no filter. Project/authority and filters apply in SQL before paging. limit 1-100; afterId is a nonempty GUID from nextCursor, ordered by SQL task Id. Reset afterId after changing filters. No total or cross-request snapshot guarantee.",
+      "GET taskCode is the stored task code, matching Mobile current task. Legacy empty value is not regenerated. Web status keeps enum casing; Mobile current status uppercases it; rejected assignment history is separate from current task status."
     ],
     "conditionalInputs": [
       "Crew actions require current assigned actor; start offline proof/position/time, submission capture and evidence declarations follow current business guards."
@@ -4915,7 +4917,7 @@
     "wireLimitations": [
       "Current object-valued/anonymous JSON success shape: source evidence retained; no invented fully qualified DTO."
     ],
-    "uiDescription": "List field inspection workflow resources. Permissions: PM / Supervisor / assigned Crew."
+    "uiDescription": "List field inspection workflow resources. Permissions: PM / Supervisor / assigned Crew. GET taskCode is stored. status: one trimmed case-insensitive enum name (Unknown, NewAssigned, Accepted, Rejected, InProgress, SupplementRequired, Submitted, Completed, Cancelled); invalid/numeric/multiple values => 400 validation_error. search: trimmed case-insensitive literal taskCode substring, max 80 characters; empty means no filter. Filters and authority apply in SQL before pagination. limit 1-100; nonempty afterId GUID from nextCursor; SQL Id ascending. Reset cursor on filter change; no total or multi-request snapshot."
   },
   {
     "id": "SWG-042",
@@ -5008,13 +5010,14 @@
     ],
     "instructions": [
       "Caller scope: PM / Supervisor / assigned Crew.",
-      "Prerequisite producers from stable inventory: SWG-006, SWG-088, SWG-135, SWG-033, SWG-040. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance."
+      "Prerequisite producers from stable inventory: SWG-006, SWG-088, SWG-135, SWG-033, SWG-040. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance.",
+      "GET taskCode is the stored task code, matching Mobile current task. Legacy empty value is not regenerated. Web status keeps enum casing; Mobile current status uppercases it; rejected assignment history is separate from current task status."
     ],
     "conditionalInputs": [
       "Crew actions require current assigned actor; start offline proof/position/time, submission capture and evidence declarations follow current business guards."
     ],
     "wireLimitations": [],
-    "uiDescription": "Read a FIELD task as PM, Supervisor or assigned Crew. Eligible Crew can read current NORMAL or FAST_TRACK repair context and effective attempt/review. Outer version and ETag are the task version; repairContext.itemVersion is the repair item version."
+    "uiDescription": "Read a FIELD task as PM, Supervisor or assigned Crew. Eligible Crew can read current NORMAL or FAST_TRACK repair context and effective attempt/review. Outer version and ETag are the task version; repairContext.itemVersion is the repair item version. taskCode is the stored code shared with Mobile; blank legacy code is not regenerated. Web enum casing differs from uppercase Mobile current status; rejected assignment history is separate."
   },
   {
     "id": "SWG-043",
@@ -25870,12 +25873,12 @@
     "successResponses": [
       {
         "status": 200,
-        "type": "RoadGuardSystem.BusinessObjects.Repairs.RoadCoverageReadFact",
-        "description": "Source-mapped success",
+        "type": "RoadGuardSystem.DTOs.Repairs.RoadCoverageReadView",
+        "description": "Coverage facts plus GET-only current-account actor display. Cache-Control: no-store. ETag/version remains the coverage concurrency hash; account rename does not change it.",
         "headers": [
           {
             "name": "ETag",
-            "description": "Current quoted 64-character lowercase SHA-256 content hash. Emitted only when current successful result supplies its version/contentHash.",
+            "description": "Coverage aggregate concurrency token. Does not hash volatile actor display. Reload GET to refresh current-account names.",
             "format": null,
             "pattern": "^\"[0-9a-f]{64}\"$",
             "uiDescription": "Current strong quoted content-hash ETag."
@@ -25911,11 +25914,12 @@
     ],
     "instructions": [
       "Caller scope: PM / Supervisor.",
-      "Prerequisite producers from stable inventory: SWG-006, SWG-088, SWG-135, SWG-148. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance."
+      "Prerequisite producers from stable inventory: SWG-006, SWG-088, SWG-135, SWG-148. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance.",
+      "History actorDisplay uses ActorId and CURRENT_ACCOUNT; unavailable account remains in history with nullable display and ACCOUNT_UNAVAILABLE. POST and legacy receipts retain domain facts without display enrichment."
     ],
     "conditionalInputs": [],
     "wireLimitations": [],
-    "uiDescription": "Read road coverage resources. Permissions: PM / Supervisor."
+    "uiDescription": "Read road coverage resources. Permissions: PM / Supervisor. GET-only actorDisplay resolves stored ActorId in one batch, even after membership ends. CURRENT_ACCOUNT is a current name, not historical snapshot. Missing/inactive account => nullable display and ACCOUNT_UNAVAILABLE. Cache-Control: no-store. Coverage ETag/version is an aggregate concurrency token excluding names; POST/replay facts remain unchanged."
   },
   {
     "id": "SWG-194",

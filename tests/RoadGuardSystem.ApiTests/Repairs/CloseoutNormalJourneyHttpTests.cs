@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -57,7 +57,7 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
             defectVersion,
             obligations = new[] { new { kind = "FORMAL_REPAIR", mandatory = true,
                 scope = new { physicalRoadId = source.Road, routeVersionId = source.Route, segmentSetId = source.Set,
-                    fromMeters = 1, toMeters = 2, offsetFromMeters = 0, offsetToMeters = 1 }, reason = "controlled actual scope" } },
+                    fromMeters = 0, toMeters = 2, offsetFromMeters = 0, offsetToMeters = 1 }, reason = "controlled actual scope" } },
             reason = "closeout Normal HTTP producer"
         }, Guid.NewGuid().ToString(), '"' + defectVersion + '"');
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -123,6 +123,7 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
         Assert.Equal("NORMAL", crewSummary.GetProperty("mode").GetString());
         var taskDetail = await crew.GetFromJsonAsync<JsonElement>(taskPath);
         Assert.Equal(taskDetail.GetProperty("mode").GetString(), crewSummary.GetProperty("mode").GetString());
+        Assert.Equal(taskDetail.GetProperty("taskCode").GetString(), crewSummary.GetProperty("taskCode").GetString());
         var executionPath = itemPath + $"/tasks/{binding.TaskId}";
         Assert.Equal(HttpStatusCode.Created, (await Send(crew, taskPath + "/accept", new { reason = "accept genuine Normal task" },
             Guid.NewGuid().ToString(), await Version(crew, taskPath))).StatusCode);
@@ -176,7 +177,7 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
                 kind = "POSITION_CHECKLIST",
                 checklist = "ROUTE_CHAINAGE_MARKINGS_CONFIRMED",
                 observedRouteVersionId = source.Route,
-                observedChainageMeters = 1
+                observedChainageMeters = 0
             }
         }, Guid.NewGuid().ToString(), await Version(crew, taskPath));
         Assert.True(submission.StatusCode == HttpStatusCode.Created, await submission.Content.ReadAsStringAsync());
@@ -200,7 +201,7 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
         var atIntake = await ReadSubmission(submissionId);
         Assert.Contains(atIntake.GetProperty("missingReasons").EnumerateArray(), x => x.GetString() == "AFTER_ATTEMPT_BINDING_UNAVAILABLE");
         Assert.False(atIntake.GetProperty("currentRepair").GetProperty("isEffectiveSubmission").GetBoolean());
-        Assert.Equal(1, atIntake.GetProperty("locationProof").GetProperty("observedChainageMeters").GetDouble());
+        Assert.Equal(0, atIntake.GetProperty("locationProof").GetProperty("observedChainageMeters").GetDouble());
 
         var intake = await Send(crew, executionPath + "/attempts", new
         {
@@ -264,6 +265,7 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
         Assert.True(revised.StatusCode == HttpStatusCode.Created, await revised.Content.ReadAsStringAsync());
         var revisedBody = await revised.Content.ReadFromJsonAsync<JsonElement>();
         var revisedId = revisedBody.GetProperty("id").GetGuid();
+        Assert.Equal(JsonValueKind.Null, (await ReadSubmission(revisedId)).GetProperty("locationProof").ValueKind);
         using var linkedSupplement = await Send(crew, executionPath + "/attempts/supplements", new
         { fieldSubmissionId = revisedId, expectedContentHash = revisedBody.GetProperty("contentHash").GetString() },
             Guid.NewGuid().ToString(), await Version(pm, itemPath));

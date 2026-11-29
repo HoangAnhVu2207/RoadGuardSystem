@@ -12,6 +12,20 @@ public sealed record RoadCoverageInputDto(Guid ScopeObligationId, string Expecte
     public RoadCoverageInputFact ToFact() => new(ScopeObligationId, ExpectedScopeHash, HandoverDocumentId, HandoverVersion,
         SourceKind, SourceId, SourceVersion, ApplicableFromUtc, ApplicableToUtc, Provenance, Reason, SupersedesId);
 }
-public sealed record RoadCoverageServiceResult(int Status, string? Code = null, RoadCoverageReadFact? Value = null);
+public sealed record RoadCoverageServiceResult(int Status, string? Code = null, RoadCoverageReadFact? Value = null, RoadCoverageReadView? ReadView = null);
 public sealed record HandoverDocumentsServiceResult(int Status, string? Code = null,
     RoadGuardSystem.BusinessObjects.Projects.HandoverDocumentsReadFact? Value = null);
+
+// Read-only display projection; never used in coverage hashes, preconditions or persisted receipts.
+public sealed record RoadCoverageReadView(Guid ProjectId, RoadCoverageScopeFact[] Scopes,
+    RoadCoverageSourceFact[] Sources, RoadCoverageHistoryView[] History, string Version)
+{
+    public static RoadCoverageReadView From(RoadCoverageReadFact value, IReadOnlyDictionary<Guid, CoverageActorDisplay> actors)
+        => new(value.ProjectId, value.Scopes, value.Sources, value.History.Select(row => RoadCoverageHistoryView.Project(row, actors.GetValueOrDefault(row.ActorId))).ToArray(), value.Version);
+}
+public sealed record CoverageActorDisplay(string? Display, string? Semantics, string? UnavailableReason);
+public sealed record RoadCoverageHistoryView(Guid Id, Guid ProjectId, Guid ScopeObligationId, Guid RoadSectionId, string LocationVersion, decimal From, decimal To, decimal OffsetFrom, decimal OffsetTo, DateTimeOffset ApplicableFromUtc, DateTimeOffset ApplicableToUtc, Guid HandoverDocumentId, string HandoverVersion, string SourceKind, Guid SourceId, string SourceVersion, Guid HandoverFileId, Guid CoverageFileId, string SourceFactsJson, string Provenance, Guid ActorId, DateTimeOffset ConfirmedAtUtc, string Reason, Guid? SupersedesId, string? ActorDisplay, string? ActorDisplaySemantics, string? ActorUnavailableReason)
+{
+    public static RoadCoverageHistoryView Project(RoadCoverageMapping row, CoverageActorDisplay? actor)
+        => new(row.Id, row.ProjectId, row.ScopeObligationId, row.RoadSectionId, row.LocationVersion, row.From, row.To, row.OffsetFrom, row.OffsetTo, row.ApplicableFromUtc, row.ApplicableToUtc, row.HandoverDocumentId, row.HandoverVersion, row.SourceKind, row.SourceId, row.SourceVersion, row.HandoverFileId, row.CoverageFileId, row.SourceFactsJson, row.Provenance, row.ActorId, row.ConfirmedAtUtc, row.Reason, row.SupersedesId, actor?.Display, actor?.Semantics, actor is null ? "ACCOUNT_UNAVAILABLE" : actor.UnavailableReason);
+}

@@ -560,6 +560,40 @@ public sealed class H4RepairFoundationTests
 
     private static RepairActualScope Scope(decimal from, decimal to, string version = "location-v1", string label = "main")
         => RepairActualScope.Create(Guid.NewGuid(), Road, version, label, from, to, 0, 3);
+    [Theory]
+    [InlineData("NORMAL")]
+    [InlineData("FAST_TRACK")]
+    public void ExplicitOfflineReviewIsNormalOnlyAndNeverVerifiesAttemptTime(string mode)
+    {
+        var item = Assigned(mode == "NORMAL" ? RepairMode.Normal : RepairMode.FastTrack);
+        item.Start(Crew, At.AddMinutes(1));
+        var evidence = new[] { Evidence(RepairEvidencePurpose.After) };
+        var attempt = RepairAttempt.Submit(Guid.NewGuid(), Guid.NewGuid(), new string('a', 64), item.Id, item.ObligationId,
+            Project, Defect, Crew, TaskId, AssignmentId, mode == "FAST_TRACK" ? Guid.NewGuid() : null, "location-v1", null, true, null,
+            null, null, At.AddHours(1), RepairTimeProvenance.Uncertain, evidence);
+        item.Submit(attempt);
+        var confirmation = new NormalOfflineAcceptance(NormalOfflineAcceptance.Policy, true, true, true);
+        var context = new NormalOfflineReviewContext(item.Id, attempt.Id, TaskId, AssignmentId, Crew,
+            Guid.NewGuid(), Guid.NewGuid(), new string('a', 64), new string('b', 64), confirmation);
+        const string reason = "Inspected the signed offline repair evidence and acknowledge unknown original times";
+        Assert.Throws<InvalidOperationException>(() => item.Review(Pm, UserRoleCode.ProjectManager, At.AddHours(2), evidence));
+        foreach (var invalid in new[] { context with { ItemId = Guid.NewGuid() }, context with { AttemptId = Guid.NewGuid() },
+            context with { CrewId = Guid.NewGuid() }, context with { AssignmentId = Guid.NewGuid() }, context with { TaskId = Guid.NewGuid() },
+            context with { Acceptance = confirmation with { OriginalTimeUnverifiedAcknowledged = false } } })
+            Assert.Throws<InvalidOperationException>(() => item.ReviewNormalOffline(Pm, UserRoleCode.ProjectManager, At.AddHours(2), evidence, invalid, reason));
+        Assert.Throws<InvalidOperationException>(() => item.ReviewNormalOffline(Pm, UserRoleCode.ProjectManager, At.AddHours(2), [], context, reason));
+        if (mode == "FAST_TRACK")
+        {
+            Assert.Throws<InvalidOperationException>(() => item.ReviewNormalOffline(Pm, UserRoleCode.ProjectManager, At.AddHours(2), evidence, context, reason));
+            Assert.Equal(RepairItemState.Submitted, item.State); return;
+        }
+        item.ReviewNormalOffline(Pm, UserRoleCode.ProjectManager, At.AddHours(2), evidence, context, reason);
+        Assert.Equal(RepairItemState.Reviewed, item.State); Assert.False(item.IsEffectivelyConfirmed);
+        Assert.Null(attempt.StartedAt); Assert.Null(attempt.FinishedAt); Assert.Equal(RepairTimeProvenance.Uncertain, attempt.TimeProvenance);
+        item.Confirm(Guid.NewGuid(), Supervisor, UserRoleCode.Supervisor, "Supervisor independently confirms result", At.AddHours(3));
+        Assert.True(item.IsEffectivelyConfirmed); Assert.Null(attempt.FinishedAt);
+    }
+
     private static RepairObligation Obligation() => RepairObligation.Create(Guid.NewGuid(), Project, Defect, RepairObligationKind.FormalRepair, true, Scope(0, 10));
     private static RepairPolicyRevision Policy() => RepairPolicyRevision.Publish(PolicyId, Project, 1, Pm, UserRoleCode.ProjectManager, At, "CRACK", "checklist-v1", [new("width", "mm", 0, 3)], ["unsafe"]);
     private static readonly Guid TaskId = Guid.NewGuid(), AssignmentId = Guid.NewGuid(), PolicyId = Guid.NewGuid();

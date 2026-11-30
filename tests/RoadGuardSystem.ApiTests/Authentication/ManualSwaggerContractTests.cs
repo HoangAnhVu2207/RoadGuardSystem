@@ -669,12 +669,17 @@ public sealed class ManualSwaggerContractTests
         });
         Assert.True(context.GetProperty("executionTime").GetProperty("nullable").GetBoolean());
         var executionTime = schemas.GetProperty("RepairExecutionTimeFact").GetProperty("properties");
-        executionTime.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("bindingId", "taskId", "assignmentId", "start", "finish", "attempt", "missingReasons", "reconciliationAvailability", "syncClockId", "originalSyncDueAt");
+        executionTime.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("bindingId", "taskId", "assignmentId", "start", "finish", "attempt", "missingReasons", "reconciliationAvailability", "syncClockId", "originalSyncDueAt", "normalOfflineReview");
         foreach (var name in new[] { "start", "finish", "attempt", "syncClockId", "originalSyncDueAt" }) Assert.True(executionTime.GetProperty(name).GetProperty("nullable").GetBoolean());
         schemas.GetProperty("RepairExecutionEventTimeFact").GetProperty("properties").EnumerateObject().Select(x => x.Name)
             .Should().BeEquivalentTo("effectId", "originId", "originalActorId", "contentHash", "claimedAt", "serverReceivedAt", "verifiedOriginalAt", "timeProvenance");
         executionTime.GetProperty("reconciliationAvailability").GetProperty("enum").EnumerateArray().Select(x => x.GetString())
             .Should().BeEquivalentTo("NOT_REQUIRED", "NO_SUPPORTED_PROOF_SOURCE", "SOURCE_NOT_READY");
+        Assert.True(executionTime.GetProperty("normalOfflineReview").GetProperty("nullable").GetBoolean());
+        var acceptance = schemas.GetProperty("NormalOfflineAcceptance").GetProperty("properties");
+        acceptance.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("basis", "evidenceReviewed", "originalTimeUnverifiedAcknowledged", "afterEvidenceConfirmed");
+        acceptance.GetProperty("basis").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("NORMAL_OFFLINE_EVIDENCE_V1");
+        Assert.True(schemas.GetProperty("RepairAttemptReviewInput").GetProperty("properties").GetProperty("normalOfflineAcceptance").GetProperty("nullable").GetBoolean());
         context.GetProperty("itemVersion").GetProperty("type").GetString().Should().Be("string");
         context.GetProperty("attempt").GetRawText().Should().Contain("CrewRepairAttemptFact");
         Assert.True(context.GetProperty("attempt").GetProperty("nullable").GetBoolean());

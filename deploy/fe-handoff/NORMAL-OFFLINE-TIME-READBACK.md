@@ -1,5 +1,7 @@
 # NORMAL Offline: thời gian sửa chữa và readback
 
+> HISTORICAL policy checkpoint: owner đã chốt căn cứ PM xác nhận kết quả ngày2026-11-30. Đọc [NORMAL-OFFLINE-EVIDENCE-ACCEPTANCE](NORMAL-OFFLINE-EVIDENCE-ACCEPTANCE.md) cho command mới; mọi giới hạn xác minh giờ gốc trong tài liệu này vẫn áp dụng.
+
 Ngày 2026-11-30; base `074ee5984d23909ede7f93cbd2ae27afad000d51`. Phạm vi owner e7977a9e. `CURRENT_VERIFIED` là source/BE trên fixture SQL cô lập; không phải hồ sơ thực tế hoặc nghiệm thu Mobile.
 
 ## Kết luận và khoảng thiếu còn lại

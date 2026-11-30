@@ -33,8 +33,7 @@ public sealed partial class ExportRepository
         var submissions = await _db.Set<FieldInspectionSubmission>().AsNoTracking().Where(row => links.Contains(row.Id) && row.ProjectId == obligation.ProjectId)
             .OrderBy(row => row.ServerReceivedAt).ThenBy(row => row.Id).ToArrayAsync(token);
         var reviews = await _db.Set<RepairAttemptReview>().AsNoTracking().Where(row => row.ItemId == item && row.ProjectId == obligation.ProjectId)
-            .OrderBy(row => row.At).ThenBy(row => row.Id).Select(row => new
-            { row.Id, row.AttemptId, row.SubmissionId, row.Decision, row.Reason, row.ActorId, row.At, row.ChecklistVersion, row.PlanHash }).ToArrayAsync(token);
+            .OrderBy(row => row.At).ThenBy(row => row.Id).ToArrayAsync(token);
         var safe = submissions.Select(row =>
         {
             using var payload = JsonDocument.Parse(row.PayloadJson);
@@ -51,6 +50,18 @@ public sealed partial class ExportRepository
             }, ExportSerialization.Options);
         }).ToArray();
         return new(JsonSerializer.SerializeToElement(obligation.Scope, ExportSerialization.Options), safe,
-            reviews.Select(row => JsonSerializer.SerializeToElement(row, ExportSerialization.Options)).ToArray());
+            reviews.Select(row => JsonSerializer.SerializeToElement(new
+            {
+                row.Id,
+                row.AttemptId,
+                row.SubmissionId,
+                row.Decision,
+                row.Reason,
+                row.ActorId,
+                row.At,
+                row.ChecklistVersion,
+                row.PlanHash,
+                normalOfflineAcceptance = RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewDecisionFact.Read(row.AssessmentFactsJson)
+            }, ExportSerialization.Options)).ToArray());
     }
 }

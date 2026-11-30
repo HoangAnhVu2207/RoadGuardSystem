@@ -7,7 +7,8 @@ public sealed record RepairHistoryView(RepairItemView Item, RepairDecisionHistor
 public sealed record RepairIntakeHistoryView(Guid Id, Guid AttemptId, Guid SubmissionId, Guid RootSubmissionId,
     Guid? PreviousLinkId, Guid TaskId, string ContentHash, bool Effective);
 public sealed record RepairReviewHistoryView(Guid Id, Guid AttemptId, Guid IntakeLinkId, Guid SubmissionId,
-    string ContentHash, Guid ActorId, string Role, string Decision, string Reason, DateTimeOffset At, bool Current);
+    string ContentHash, Guid ActorId, string Role, string Decision, string Reason, DateTimeOffset At, bool Current,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewDecisionFact? NormalOfflineAcceptance = null);
 
 public sealed record RepairDecisionHistoryView(Guid Id, Guid ItemId, Guid ObligationId, Guid DefectId,
     string Mode, Guid ActorId, string Role, string Reason, DateTimeOffset At, Guid? SupersedesDecisionId,

@@ -6722,6 +6722,30 @@
         "Cancelled"
       ],
       "description": "Current task status. Mobile current rows uppercase these names; rejected assignment history is separate."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance",
+      "property": "basis",
+      "enum": [
+        "NORMAL_OFFLINE_EVIDENCE_V1"
+      ],
+      "description": "Explicit PM business result review for signed NORMAL Offline. Does not verify original time."
+    },
+    {
+      "dto": "RoadGuardSystem.DTOs.Repairs.RepairAttemptReviewInput",
+      "property": "normalOfflineAcceptance",
+      "nullable": true,
+      "description": "Optional NORMAL Offline evidence basis. Requires ACCEPT, all acknowledgments true and a reason with at least 10 letters/digits. Legacy ACCEPT time guards remain."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewAvailabilityFact",
+      "property": "eligible",
+      "description": "Data preflight only. Current PM authority, item If-Match, signed sources and evidence are rechecked on write."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewDecisionFact",
+      "property": "originalTimeVerified",
+      "description": "False for NORMAL_OFFLINE_EVIDENCE_V1. Business result acceptance does not verify the execution clock."
     }
   ],
   "queryParameters": [
@@ -7231,6 +7255,54 @@
           "allOf": [
             {
               "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairAttemptTimeSnapshotFact"
+            }
+          ]
+        },
+        "normalOfflineReview": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewAvailabilityFact"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewAvailabilityFact": {
+      "properties": {
+        "currentDecision": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewDecisionFact"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.DTOs.Repairs.RepairAttemptReviewInput": {
+      "properties": {
+        "normalOfflineAcceptance": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.Repositories.Repairs.RepairAttemptReviewData": {
+      "properties": {
+        "normalOfflineAcceptance": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance"
             }
           ]
         }

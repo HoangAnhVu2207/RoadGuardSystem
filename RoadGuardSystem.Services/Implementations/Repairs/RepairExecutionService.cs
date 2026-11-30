@@ -63,7 +63,8 @@ public sealed class RepairExecutionService(IRepairExecutionRepository repository
         if (denial is not null) return Task.FromResult(denial);
         if (input is null || input.FieldSubmissionId == Guid.Empty ||
             input.Decision is not ("SUPPLEMENT" or "ACCEPT") ||
-            string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 2000) return Error(400, "validation_error");
+            string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 2000 ||
+            input.NormalOfflineAcceptance is { } acceptance && !acceptance.IsValid(input.Decision, input.Reason)) return Error(400, "validation_error");
         return RepairContractMapping.ToWireAsync(repository.ReviewAttemptAsync(new(actor, role, project, package, item, task, RepairContractMapping.ToData(input), key!, version![1..^1]), token));
     }
     public Task<RepairWorkflowResult> ConfirmFinalAsync(Guid actor, UserRoleCode role, Guid project, Guid package,

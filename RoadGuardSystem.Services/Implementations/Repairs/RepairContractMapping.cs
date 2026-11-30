@@ -107,7 +107,7 @@ internal static class RepairContractMapping
         value.IntakeReadiness);
     public static RepairAttemptReviewData ToData(RepairAttemptReviewInput value) => new(value.FieldSubmissionId,
         value.Decision,
-        value.Reason);
+        value.Reason, value.NormalOfflineAcceptance);
     public static RepairAttemptReviewView ToWire(RepairAttemptReviewFact value) => new(value.ReviewId,
         value.ItemId,
         value.SubmissionId,
@@ -201,7 +201,7 @@ internal static class RepairContractMapping
         value.IntakeSubmissions?.Select(row => new RepairIntakeHistoryView(row.Id, row.AttemptId, row.SubmissionId,
             row.RootSubmissionId, row.PreviousLinkId, row.TaskId, row.ContentHash, row.Effective)).ToArray(),
         value.AttemptReviews?.Select(row => new RepairReviewHistoryView(row.Id, row.AttemptId, row.IntakeLinkId,
-            row.SubmissionId, row.ContentHash, row.ActorId, row.Role, row.Decision, row.Reason, row.At, row.Current)).ToArray(),
+            row.SubmissionId, row.ContentHash, row.ActorId, row.Role, row.Decision, row.Reason, row.At, row.Current, row.NormalOfflineAcceptance)).ToArray(),
         value.TaskBindings?.Select(ToWire).ToArray());
     public static RepairItemAssignData ToData(RepairItemAssignInput value) => new(value.Task is null ? null! : ToData(value.Task),
         value.PolicyRevisionId,

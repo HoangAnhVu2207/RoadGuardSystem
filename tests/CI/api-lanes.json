@@ -2016,7 +2016,11 @@
         "RoadGuardSystem.ApiTests.Repairs.FormalScopeAndTimelineHttpTests.ProjectTimelineUsesStoredActorsAndStableSourceTieWithoutPrivatePayloads",
         "RoadGuardSystem.ApiTests.Reporting.RealApprovedTrainingExportHttpTests.RealApprovedSnapshotExportsEditedAnnotationAndFrozenProvenanceWithCurrentAuthority(originals: False)",
         "RoadGuardSystem.ApiTests.Reporting.RealApprovedTrainingExportHttpTests.RealApprovedSnapshotExportsEditedAnnotationAndFrozenProvenanceWithCurrentAuthority(originals: True)",
-        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.SignedOfflineFinishAndVerifiedAfterRemainUncertainInCurrentReadbackAndCannotBeAccepted"
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.SignedOfflineEvidenceReviewRequiresExplicitBasisAndNormalSupervisorFinal(handover: False)",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.SignedOfflineEvidenceReviewRequiresExplicitBasisAndNormalSupervisorFinal(handover: True)",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.IncompleteOfflineAfterEvidenceCannotUseBusinessAcceptance(invalidAfter: \"BEFORE_CLAIMED_FINISH\")",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.IncompleteOfflineAfterEvidenceCannotUseBusinessAcceptance(invalidAfter: \"MISSING_AFTER\")",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.IncompleteOfflineAfterEvidenceCannotUseBusinessAcceptance(invalidAfter: \"NOT_VERIFIED\")"
       ]
     },
     {

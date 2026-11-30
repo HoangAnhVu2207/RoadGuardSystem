@@ -21403,7 +21403,8 @@
     "instructions": [
       "Caller scope: PM.",
       "Prerequisite producers from stable inventory: SWG-006, SWG-088, SWG-135, SWG-148, SWG-149, SWG-151, SWG-051, SWG-143. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance.",
-      "Exactly one strong quoted 8-byte Base64 rowversion. Preserve quotes. Copy current producer value; stale resources require refresh. Repair command concurrency uses the current repair item version, except package creation uses defect and proposal uses package version; check source operation."
+      "Exactly one strong quoted 8-byte Base64 rowversion. Preserve quotes. Copy current producer value; stale resources require refresh. Repair command concurrency uses the current repair item version, except package creation uses defect and proposal uses package version; check source operation.",
+      "NORMAL signed Offline ACCEPT may explicitly use normalOfflineAcceptance basis NORMAL_OFFLINE_EVIDENCE_V1, three true acknowledgments and meaningful reason. Original times stay unverified. GET item/executionTime then Supervisor final separately; see NORMAL-OFFLINE-EVIDENCE-ACCEPTANCE handoff."
     ],
     "conditionalInputs": [],
     "wireLimitations": [],

@@ -11,4 +11,5 @@ public sealed record RepairAttemptTimeSnapshotFact(Guid AttemptId, Guid Effectiv
 public sealed record RepairExecutionTimeFact(Guid BindingId, Guid TaskId, Guid AssignmentId,
     RepairExecutionEventTimeFact? Start, RepairExecutionEventTimeFact? Finish,
     RepairAttemptTimeSnapshotFact? Attempt, string[] MissingReasons, string ReconciliationAvailability,
-    Guid? SyncClockId, DateTimeOffset? OriginalSyncDueAt);
+    Guid? SyncClockId, DateTimeOffset? OriginalSyncDueAt,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] NormalOfflineReviewAvailabilityFact? NormalOfflineReview = null);

@@ -1,3 +1,4 @@
+using RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs;
 using RoadGuardSystem.Repositories.Messaging;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -102,7 +103,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 command.ItemId, command.TaskId, ct), async ct =>
             {
                 if (command.Input.Decision is not ("SUPPLEMENT" or "ACCEPT") || string.IsNullOrWhiteSpace(command.Input.Reason) ||
-                    command.Input.Reason.Length > 2000) Deny(400, "validation_error");
+                    command.Input.Reason.Length > 2000 || command.Input.NormalOfflineAcceptance is { } confirmation && !confirmation.IsValid(command.Input.Decision, command.Input.Reason)) Deny(400, "validation_error");
                 var package = await LockedPackage(command.PackageId, ct);
                 await FreshAnchor(package.ProjectId, package.DefectId, ct, command.ItemId);
                 var item = package.Items.Single(row => row.Id == command.ItemId);
@@ -129,7 +130,30 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                     Deny(409, "formal_intake_source_conflict");
                 var now = clock.GetUtcNow();
                 var evidence = new List<RepairEvidenceReference>();
-                if (command.Input.Decision == "ACCEPT")
+                var reviewIdentity = Guid.NewGuid();
+                NormalOfflineReviewDecisionFact? offlineDecision = null;
+                var offlineAcceptance = command.Input.NormalOfflineAcceptance;
+                if (offlineAcceptance is not null)
+                {
+                    var checkedSource = await NormalOfflineReviewSource.ReadAsync(db, clock, item, ct);
+                    if (checkedSource.Code is not null) Deny(409, checkedSource.Code);
+                    var executionStart = checkedSource.Start!; var executionFinish = checkedSource.Finish!;
+                    await db.Entry(item).Collection(row => row.Attempts).LoadAsync(ct);
+                    evidence.AddRange(checkedSource.Evidence!);
+                    try
+                    {
+                        item.ReviewNormalOffline(command.ActorId, command.Role, now, evidence,
+                        new(item.Id, link.AttemptId, binding.TaskId, binding.AssignmentId, binding.CrewId, executionStart.Id, executionFinish.Id,
+                            executionStart.ContentHash, executionFinish.ContentHash, offlineAcceptance), command.Input.Reason);
+                    }
+                    catch (InvalidOperationException) { Deny(409, "repair_review_source_insufficient"); }
+                    offlineDecision = new(reviewIdentity, NormalOfflineAcceptance.Policy, command.ActorId, "ProjectManager", command.ProjectId, now, command.Input.Reason,
+                        offlineAcceptance, item.Id, binding.TaskId, binding.Id, binding.AssignmentId, link.AttemptId, link.Id, submission.Id, submission.Revision,
+                        submission.ContentHash, binding.CrewId, executionStart.Id, executionStart.OriginId, executionStart.ContentHash,
+                        executionFinish.Id, executionFinish.OriginId, executionFinish.ContentHash, checkedSource.StartAdmission!.AdmissionId, checkedSource.FinishAdmission!.AdmissionId,
+                        checkedSource.StartAdmission.ImporterId, checkedSource.FinishAdmission.ImporterId, false, checkedSource.EvidenceFacts!);
+                }
+                if (command.Input.Decision == "ACCEPT" && offlineAcceptance is null)
                 {
                     var reasons = JsonSerializer.Deserialize<string[]>(submission.MissingReasonsJson, Json);
                     var payload = JsonSerializer.Deserialize<RepairFieldSubmissionData>(submission.PayloadJson, Json);
@@ -195,26 +219,12 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 var source = FieldInspectionReview.Create(Guid.NewGuid(), package.ProjectId, binding.TaskId,
                     submission.Id, command.ActorId,
                     command.Input.Decision == "ACCEPT" ? "CONFIRM" : "SUPPLEMENT", command.Input.Reason, now);
-                var review = new RepairAttemptReview(Guid.NewGuid(), package.ProjectId, item.Id, binding.Id,
+                var review = new RepairAttemptReview(reviewIdentity, package.ProjectId, item.Id, binding.Id,
                     link.AttemptId, link.Id, submission.Id, submission.ContentHash, binding.PlanHash,
                     binding.ChecklistVersion, command.ActorId, command.Role, command.Input.Decision, command.Input.Reason,
                     now, command.Input.Decision == "ACCEPT",
                     command.Input.Decision == "ACCEPT" ? RepairFactState.Confirmed : RepairFactState.Unknown,
-                    JsonSerializer.Serialize(new
-                    {
-                        fieldReviewId = source.Id,
-                        source.ReceiptActivation,
-                        evidence = evidence.Select(row => new
-                        {
-                            row.FileId,
-                            row.FileVersion,
-                            row.Hash,
-                            row.Purpose,
-                            row.SourceId,
-                            row.CapturedAt
-                        }),
-                        finishId = link.ExecutionFinishId
-                    }, Json));
+                    ReviewFactsJson(source.Id, source.ReceiptActivation, evidence, link.ExecutionFinishId, offlineDecision));
                 db.AddRange(source, review);
                 native.Transition(command.Input.Decision == "ACCEPT" ? FieldInspectionTaskStatus.Completed :
                     FieldInspectionTaskStatus.SupplementRequired);
@@ -256,7 +266,8 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                         reviewId = review.Id,
                         fieldReviewId = source.Id,
                         submissionId = submission.Id,
-                        link.ReviewClockId
+                        link.ReviewClockId,
+                        normalOfflineAcceptance = offlineDecision
                     });
                 await db.SaveChangesAsync(ct);
                 return (review.Id, new ProducingOutcome<RepairAttemptReviewFact>(
@@ -632,6 +643,22 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                     task.MapPublicationId, task.CrsProfileRevisionId, task.SlabId, obligation.OriginalCrewFirstStartId);
                 return (binding.Id, new ProducingOutcome<RepairTaskBindingFact>(view, version));
             }, cancellationToken);
+
+    private static string ReviewFactsJson(Guid fieldReviewId, string receiptActivation, List<RepairEvidenceReference> evidence,
+        Guid? finishId, NormalOfflineReviewDecisionFact? offlineDecision)
+    {
+        var facts = JsonSerializer.SerializeToElement(new
+        {
+            fieldReviewId,
+            receiptActivation,
+            evidence = evidence.Select(row => new { row.FileId, row.FileVersion, row.Hash, row.Purpose, row.SourceId, row.CapturedAt }),
+            finishId
+        }, Json);
+        if (offlineDecision is null) return facts.GetRawText();
+        var document = System.Text.Json.Nodes.JsonNode.Parse(facts.GetRawText())!.AsObject();
+        document["normalOfflineAcceptance"] = JsonSerializer.SerializeToNode(offlineDecision, Json);
+        return document.ToJsonString(Json);
+    }
 
     private FieldInspectionWorkflowRepository FieldCore() => new(db, receipts, clock);
     private string VersionOf<T>(T value) where T : class => Convert.ToBase64String(db.Entry(value).Property<byte[]>("RowVersion").CurrentValue!);

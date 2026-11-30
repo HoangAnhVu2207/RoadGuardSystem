@@ -8,7 +8,7 @@ namespace RoadGuardSystem.Repositories.Implementations.Repairs;
 // Called after item/task authority, within the caller's read transaction. Never repairs historical facts.
 internal static class RepairExecutionTimeReadback
 {
-    internal static async Task<RepairExecutionTimeFact?> ReadAsync(RoadGuardDbContext db, RepairItem item, CancellationToken token)
+    internal static async Task<RepairExecutionTimeFact?> ReadAsync(RoadGuardDbContext db, RepairItem item, TimeProvider clock, CancellationToken token)
     {
         if (item.Mode != RepairMode.Normal) return null;
         var binding = await db.Set<RepairFieldTaskBinding>().AsNoTracking().SingleOrDefaultAsync(x =>
@@ -54,11 +54,22 @@ internal static class RepairExecutionTimeReadback
         var sync = finish is null ? null : await db.Set<DeadlineClock>().AsNoTracking().SingleOrDefaultAsync(x =>
             x.ProjectId == item.ProjectId && x.TargetId == item.Id && x.Kind == DeadlineClockKind.FinishedDataSync &&
             x.OriginEventId == finish.Id && x.OriginAt == finish.VerifiedOriginalAt, token);
+        NormalOfflineReviewDecisionFact? currentDecision = null;
+        var currentReview = await db.Set<RepairAttemptReview>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == item.CurrentReviewId &&
+            x.ProjectId == item.ProjectId && x.ItemId == item.Id && x.BindingId == binding.Id && x.AttemptId == item.CurrentAttemptId &&
+            x.IntakeLinkId == item.CurrentIntakeLinkId && x.SubmissionId == item.EffectiveIntakeSubmissionId && x.Decision == "ACCEPT" &&
+            db.Set<RepairAttemptSubmissionLink>().Any(link => link.Id == x.IntakeLinkId && link.SubmissionContentHash == x.SubmissionContentHash), token);
+        if (currentReview is not null && item.State is RepairItemState.Reviewed or RepairItemState.Confirmed) currentDecision = NormalOfflineReviewDecisionFact.Read(currentReview.AssessmentFactsJson);
+        if (currentDecision is not null && (currentDecision.ReviewId != currentReview!.Id || currentDecision.AttemptId != item.CurrentAttemptId ||
+            currentDecision.IntakeLinkId != item.CurrentIntakeLinkId || currentDecision.SubmissionId != item.EffectiveIntakeSubmissionId ||
+            currentDecision.SubmissionHash != currentReview.SubmissionContentHash || currentDecision.BindingId != binding.Id || currentDecision.ItemId != item.Id))
+            currentDecision = null;
+        var availability = await NormalOfflineReviewSource.ReadAsync(db, clock, item, token);
         return new(binding.Id, binding.TaskId, binding.AssignmentId,
             start is null ? null : new(start.Id, start.OriginId, start.OriginalActorId, start.ContentHash, start.ClaimedAt, start.ServerReceivedAt, start.VerifiedOriginalAt, Provenance(start.TimeProvenance)),
             finish is null ? null : new(finish.Id, finish.OriginId, finish.OriginalActorId, finish.ContentHash, finish.ClaimedAt, finish.ServerReceivedAt, finish.VerifiedOriginalAt, Provenance(finish.TimeProvenance)),
             attempt, reasons.ToArray(), reasons.Count == 0 ? "NOT_REQUIRED" : reasons.Any(x => x.EndsWith("UNVERIFIED", StringComparison.Ordinal)) ? "NO_SUPPORTED_PROOF_SOURCE" : "SOURCE_NOT_READY",
-            sync?.Id, sync?.OriginalDueAt);
+            sync?.Id, sync?.OriginalDueAt, new(availability.Code is null, availability.Code is null ? [] : [availability.Code], currentDecision));
     }
 
     private static string Provenance(RepairTimeProvenance value) => value switch

@@ -34,7 +34,8 @@ public sealed record RepairAttemptHistoryFact(Guid Id, Guid OriginId, string Con
 public sealed record RepairAttemptIntakeFact(Guid AttemptId, Guid LinkId, Guid ItemId, Guid SubmissionId,
     Guid ReviewClockId, DateTimeOffset OriginalReviewDueAt, string IntakeReadiness);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record RepairAttemptReviewData(Guid FieldSubmissionId, string Decision, string Reason);
+public sealed record RepairAttemptReviewData(Guid FieldSubmissionId, string Decision, string Reason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance? NormalOfflineAcceptance = null);
 public sealed record RepairAttemptReviewFact(Guid ReviewId, Guid ItemId, Guid SubmissionId, string Decision,
     string ReceiptActivation);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -74,7 +75,8 @@ public sealed record RepairHistoryFact(RepairItemFact Item, RepairDecisionHistor
 public sealed record RepairIntakeHistoryFact(Guid Id, Guid AttemptId, Guid SubmissionId, Guid RootSubmissionId,
     Guid? PreviousLinkId, Guid TaskId, string ContentHash, bool Effective);
 public sealed record RepairReviewHistoryFact(Guid Id, Guid AttemptId, Guid IntakeLinkId, Guid SubmissionId,
-    string ContentHash, Guid ActorId, string Role, string Decision, string Reason, DateTimeOffset At, bool Current);
+    string ContentHash, Guid ActorId, string Role, string Decision, string Reason, DateTimeOffset At, bool Current,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewDecisionFact? NormalOfflineAcceptance = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairItemAssignData(RepairFieldTaskData Task, Guid? PolicyRevisionId, string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

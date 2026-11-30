@@ -182,7 +182,7 @@ public sealed partial class RepairWorkflowRepository(RoadGuardDbContext db, Idem
                     ApprovedPlanHash = item.ApprovedPlanHash,
                     CurrentBinding = binding,
                     SourceContext = await ItemSourceAsync(item, projectId, cancellationToken),
-                    ExecutionTime = await RepairExecutionTimeReadback.ReadAsync(db, item, cancellationToken)
+                    ExecutionTime = await RepairExecutionTimeReadback.ReadAsync(db, item, clock, cancellationToken)
                 };
                 object value = history ? await HistoryViewAsync(item, view, cancellationToken) : view;
                 // History includes immutable child appends that intentionally do not mutate the command item head.

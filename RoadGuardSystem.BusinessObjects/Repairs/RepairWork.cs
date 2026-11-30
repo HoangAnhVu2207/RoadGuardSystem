@@ -354,6 +354,25 @@ public sealed class RepairItem
             throw new InvalidOperationException("Performed claim requires sufficient verified evidence and established execution facts.");
         var time = EventTime(at); ReviewedBy = actor; ReviewedAt = time; State = RepairItemState.Reviewed;
     }
+    public void ReviewNormalOffline(Guid actor, UserRoleCode role, DateTimeOffset at,
+        IReadOnlyList<RepairEvidenceReference> effectiveEvidence, NormalOfflineReviewContext context, string reason)
+    {
+        ArgumentNullException.ThrowIfNull(context); ArgumentNullException.ThrowIfNull(effectiveEvidence);
+        RepairGuards.Actor(actor, role, UserRoleCode.ProjectManager); Require(RepairItemState.Submitted);
+        var latest = _attempts[^1];
+        if (Mode != RepairMode.Normal || ApprovedBy is null || ApprovedPlanHash != ProposalPlanHash ||
+            context.ItemId != Id || (CurrentAttemptId is not null && context.AttemptId != CurrentAttemptId) || context.AttemptId != latest.Id ||
+            context.CrewId != CrewId || context.CrewId != latest.CrewId || context.TaskId != latest.TaskId ||
+            context.AssignmentId != latest.AssignmentId || context.StartEffectId == Guid.Empty || context.FinishEffectId == Guid.Empty ||
+            context.StartHash.Length != 64 || context.FinishHash.Length != 64 || !context.Acceptance.IsValid("ACCEPT", reason) ||
+            !latest.Performed || latest.TimeProvenance != RepairTimeProvenance.Uncertain ||
+            latest.StartedAt is not null || latest.FinishedAt is not null ||
+            !effectiveEvidence.Any(file => file.Purpose == RepairEvidencePurpose.After) ||
+            effectiveEvidence.Any(file => !file.Verified || !file.Related || file.Purpose == RepairEvidencePurpose.After && file.CapturedAt is null))
+            throw new InvalidOperationException("NORMAL signed offline result review requires explicit current evidence context; original times remain unverified.");
+        var time = EventTime(at); ReviewedBy = actor; ReviewedAt = time; State = RepairItemState.Reviewed;
+    }
+
     public RepairDecision Confirm(Guid id, Guid actor, UserRoleCode role, string reason, DateTimeOffset at,
         Guid? previousObligationHeadDecisionId = null)
     {

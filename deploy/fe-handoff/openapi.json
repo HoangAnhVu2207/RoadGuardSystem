@@ -80202,6 +80202,16 @@
             "type": "string",
             "description": "Raw field length/count limit from typed validator; does not force property presence.",
             "nullable": true
+          },
+          "normalOfflineAcceptance": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NormalOfflineAcceptance"
+              }
+            ],
+            "description": "Optional NORMAL Offline evidence basis. Requires ACCEPT, all acknowledgments true and a reason with at least 10 letters/digits. Legacy ACCEPT time guards remain.",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -81069,6 +81079,15 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "normalOfflineReview": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NormalOfflineReviewAvailabilityFact"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -81143,6 +81162,218 @@
           },
           "timeProvenance": {
             "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "NormalOfflineReviewDecisionFact": {
+        "type": "object",
+        "properties": {
+          "reviewId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "basis": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string",
+            "nullable": true
+          },
+          "responsibilityProjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "confirmations": {
+            "$ref": "#/components/schemas/NormalOfflineAcceptance"
+          },
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bindingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attemptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intakeLinkId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "submissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "submissionRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "submissionHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "originalCrewId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startEffectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startOriginId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "finishEffectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finishOriginId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finishHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "startAdmissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finishAdmissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startImporterId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finishImporterId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "originalTimeVerified": {
+            "type": "boolean",
+            "description": "False for NORMAL_OFFLINE_EVIDENCE_V1. Business result acceptance does not verify the execution clock."
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NormalOfflineReviewedEvidenceFact"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "NormalOfflineAcceptance": {
+        "type": "object",
+        "properties": {
+          "basis": {
+            "enum": [
+              "NORMAL_OFFLINE_EVIDENCE_V1"
+            ],
+            "type": "string",
+            "description": "Explicit PM business result review for signed NORMAL Offline. Does not verify original time.",
+            "nullable": true
+          },
+          "evidenceReviewed": {
+            "type": "boolean"
+          },
+          "originalTimeUnverifiedAcknowledged": {
+            "type": "boolean"
+          },
+          "afterEvidenceConfirmed": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NormalOfflineReviewedEvidenceFact": {
+        "type": "object",
+        "properties": {
+          "evidenceLinkId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "captureOriginId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fileVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "checksum": {
+            "type": "string",
+            "nullable": true
+          },
+          "purpose": {
+            "type": "string",
+            "nullable": true
+          },
+          "claimedCapturedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "NormalOfflineReviewAvailabilityFact": {
+        "type": "object",
+        "properties": {
+          "eligible": {
+            "type": "boolean",
+            "description": "Data preflight only. Current PM authority, item If-Match, signed sources and evidence are rechecked on write."
+          },
+          "missingReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "currentDecision": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NormalOfflineReviewDecisionFact"
+              }
+            ],
             "nullable": true
           }
         },
@@ -86041,6 +86272,9 @@
           },
           "current": {
             "type": "boolean"
+          },
+          "normalOfflineAcceptance": {
+            "$ref": "#/components/schemas/NormalOfflineReviewDecisionFact"
           }
         },
         "additionalProperties": false

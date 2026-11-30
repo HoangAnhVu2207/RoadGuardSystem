@@ -128,6 +128,6 @@ public sealed partial class FieldInspectionWorkflowRepository
         return new(source.PackageId, source.ItemId, source.BindingId, mode == RepairMode.FastTrack ? "FAST_TRACK" : "NORMAL",
             source.State.ToString(), Convert.ToBase64String(source.Version), source.RepairPlan!, source.ChecklistVersion!, attempt,
             head is null ? null : new(head.Id, RepairWorkflowRepository.ResultName(head.Result), head.At), requests,
-            await RepairExecutionTimeReadback.ReadAsync(db, await db.Set<RepairItem>().AsNoTracking().SingleAsync(x => x.Id == source.ItemId, token), token));
+            await RepairExecutionTimeReadback.ReadAsync(db, await db.Set<RepairItem>().AsNoTracking().SingleAsync(x => x.Id == source.ItemId, token), clock, token));
     }
 }

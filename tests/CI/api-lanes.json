@@ -1681,7 +1681,8 @@
         "RoadGuardSystem.ApiTests.Processing.ProcessingJobReadInputAcceptanceTests",
         "RoadGuardSystem.ApiTests.Processing.ProcessingSchemaBoundaryAcceptanceTests",
         "RoadGuardSystem.ApiTests.Processing.ValidationRunBoundaryAcceptanceTests",
-        "RoadGuardSystem.ApiTests.Processing.ValidationRunInputAcceptanceTests"
+        "RoadGuardSystem.ApiTests.Processing.ValidationRunInputAcceptanceTests",
+        "RoadGuardSystem.ApiTests.Processing.TelemetryWebReadSqlHttpTests"
       ],
       "expectedNames": [
         "RoadGuardSystem.ApiTests.Cases.PublicPublicationAtomicityAcceptanceTests.PostSaveFailureRollsBackCreateAndWithdrawWithExactAudit(withdraw: False)",
@@ -1890,7 +1891,8 @@
         "RoadGuardSystem.ApiTests.Processing.ValidationRunInputAcceptanceTests.ExactValidationInputRejectsWithoutBusinessEffects(scenario: \"unit-empty\", expected: 400)",
         "RoadGuardSystem.ApiTests.Processing.ValidationRunInputAcceptanceTests.ExactValidationInputRejectsWithoutBusinessEffects(scenario: \"unit-missing\", expected: 400)",
         "RoadGuardSystem.ApiTests.Processing.ValidationRunInputAcceptanceTests.ExactValidationInputRejectsWithoutBusinessEffects(scenario: \"unit-null\", expected: 400)",
-        "RoadGuardSystem.ApiTests.Processing.ValidationRunInputAcceptanceTests.ExactValidationInputRejectsWithoutBusinessEffects(scenario: \"unit-whitespace\", expected: 400)"
+        "RoadGuardSystem.ApiTests.Processing.ValidationRunInputAcceptanceTests.ExactValidationInputRejectsWithoutBusinessEffects(scenario: \"unit-whitespace\", expected: 400)",
+        "RoadGuardSystem.ApiTests.Processing.TelemetryWebReadSqlHttpTests.CurrentPmCookieReadsExistingWorkWhileForeignOrRevokedAuthorityIsRejectedAndBearerStillWorks"
       ]
     },
     {

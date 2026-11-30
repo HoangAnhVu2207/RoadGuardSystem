@@ -84,6 +84,22 @@ public sealed class P2SurveyV2ApiTests
         var result = await create.Content.ReadFromJsonAsync<JsonElement>();
         var planId = result.GetProperty("id").GetGuid();
         var slots = result.GetProperty("occurrences").EnumerateArray().ToArray();
+        await using (var versionDb = _sql.CreateDbContext())
+        {
+            var rows = await versionDb.SurveyPlanOccurrences.AsNoTracking().Where(x => x.SeriesPlanId == planId).ToDictionaryAsync(x => x.Id);
+            using var freshWeb = await WebCookieTestClient.Login(factory, manager.Email!);
+            freshWeb.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+            using var freshGet = await freshWeb.GetAsync($"/api/v1/survey-plans/{planId}");
+            Assert.Equal(HttpStatusCode.OK, freshGet.StatusCode);
+            var actualSlots = (await freshGet.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("occurrences").EnumerateArray().ToArray();
+            foreach (var slot in actualSlots)
+                Assert.Equal(Convert.ToBase64String(rows[slot.GetProperty("id").GetGuid()].RowVersion), slot.GetProperty("version").GetString());
+            Assert.Equal(rows.Count, actualSlots.Length);
+            var afterRows = await versionDb.SurveyPlanOccurrences.AsNoTracking().Where(x => x.SeriesPlanId == planId).ToArrayAsync();
+            foreach (var row in afterRows) Assert.Equal(rows[row.Id].RowVersion, row.RowVersion);
+            if (Environment.GetEnvironmentVariable("RG_WEB_READ_EVIDENCE") is { } output)
+                await File.WriteAllTextAsync(output + ".occurrences-" + frequency + ".json", await freshGet.Content.ReadAsStringAsync());
+        }
         Assert.Equal(expectedCount, slots.Length);
         Assert.Equal(expectedCount, result.GetProperty("occurrenceCount").GetInt32());
         Assert.Equal(expectedLastDate, result.GetProperty("lastPlannedAt").GetDateTimeOffset().ToOffset(TimeSpan.FromHours(7)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
@@ -135,6 +151,11 @@ public sealed class P2SurveyV2ApiTests
         using var afterMove = await client.GetAsync($"/api/v1/survey-plans/{planId}");
         var currentSlots = (await afterMove.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("occurrences").EnumerateArray().ToArray();
         Assert.Equal(expectedCount, currentSlots.Length);
+        var movedSlot = currentSlots.Single(x => x.GetProperty("id").GetGuid() == pendingId);
+        Assert.Equal(moved.GetProperty("version").GetString(), movedSlot.GetProperty("version").GetString());
+        await using (var slotDb = _sql.CreateDbContext())
+            Assert.Equal(Convert.ToBase64String((await slotDb.SurveyPlanOccurrences.AsNoTracking().SingleAsync(x => x.Id == pendingId)).RowVersion), movedSlot.GetProperty("version").GetString());
+
         foreach (var original in slots.Where(x => x.GetProperty("id").GetGuid() != pendingId))
         {
             var current = currentSlots.Single(x => x.GetProperty("id").GetGuid() == original.GetProperty("id").GetGuid());

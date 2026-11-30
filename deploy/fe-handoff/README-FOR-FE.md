@@ -1,3 +1,5 @@
+[Web telemetry cookie, occurrence version và notification metadata](WEB-TELEMETRY-OCCURRENCE-NOTIFICATION-READS.md) — source/HTTP verified riêng với runtime chưa xác minh.
+
 [Mốc server và estimate Offline cho Mobile/Web](OFFLINE-SERVER-TIME-ANCHORS.md) — không xác minh giờ gốc; tiếp nối nghiệm thu NORMAL Offline.
 
 # RoadGuard FE handoff — preparation

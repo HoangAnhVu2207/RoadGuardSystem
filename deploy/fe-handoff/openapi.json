@@ -56462,6 +56462,9 @@
         "security": [
           {
             "Bearer": [ ]
+          },
+          {
+            "WebSession": [ ]
           }
         ]
       }

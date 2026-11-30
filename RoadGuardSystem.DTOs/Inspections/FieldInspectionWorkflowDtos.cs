@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Serialization;
+using System.Text.Json.Serialization;
 
 namespace RoadGuardSystem.DTOs.Inspections;
 
@@ -166,7 +166,8 @@ public sealed record FieldTaskView(Guid Id, Guid ProjectId, Guid DefectId, Guid?
 public sealed record DefectTargetPoint(double Longitude, double Latitude);
 public sealed record CrewRepairContext(Guid PackageId, Guid ItemId, Guid BindingId, string Mode,
     string Status, string ItemVersion, string RepairPlan, string ChecklistVersion, CrewRepairAttempt? Attempt = null,
-    CrewFinalDecision? FinalDecision = null, CrewReviewRequest[]? ReviewRequests = null)
+    CrewFinalDecision? FinalDecision = null, CrewReviewRequest[]? ReviewRequests = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact? ExecutionTime = null)
 {
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.CrewRepairContextFact?(CrewRepairContext? value)
@@ -175,14 +176,14 @@ public sealed record CrewRepairContext(Guid PackageId, Guid ItemId, Guid Binding
                 attempt.Review is { } review ? new(review.ReviewId, review.Decision, review.Reason) : null) : null,
             value.FinalDecision is { } final ? new(final.DecisionId, final.Result, final.At) : null,
             value.ReviewRequests?.Select(row => new global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.CrewReviewRequestFact(
-                row.RequestId, row.DecisionId, row.Reason, row.At)).ToArray());
+                row.RequestId, row.DecisionId, row.Reason, row.At)).ToArray(), value.ExecutionTime);
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator CrewRepairContext?(global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.CrewRepairContextFact? value)
         => value is null ? null : new(value.PackageId, value.ItemId, value.BindingId, value.Mode, value.Status, value.ItemVersion, value.RepairPlan, value.ChecklistVersion,
             value.Attempt is { } attempt ? new(attempt.AttemptId, attempt.EffectiveSubmissionId,
                 attempt.Review is { } review ? new(review.ReviewId, review.Decision, review.Reason) : null) : null,
             value.FinalDecision is { } final ? new(final.DecisionId, final.Result, final.At) : null,
-            value.ReviewRequests?.Select(row => new CrewReviewRequest(row.RequestId, row.DecisionId, row.Reason, row.At)).ToArray());
+            value.ReviewRequests?.Select(row => new CrewReviewRequest(row.RequestId, row.DecisionId, row.Reason, row.At)).ToArray(), value.ExecutionTime);
 }
 public sealed record CrewFinalDecision(Guid DecisionId, string Result, DateTimeOffset At);
 public sealed record CrewReviewRequest(Guid RequestId, Guid DecisionId, string Reason, DateTimeOffset At);

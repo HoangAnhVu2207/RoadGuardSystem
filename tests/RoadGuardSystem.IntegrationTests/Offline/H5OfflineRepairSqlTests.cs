@@ -165,6 +165,17 @@ public sealed class H5OfflineRepairSqlTests(IdentitySqlServerFixture sql) : ICla
         Assert.False(await db.Set<RoadGuardSystem.BusinessObjects.Clocks.DeadlineClock>()
             .AnyAsync(row => row.TargetId == itemId && row.Kind ==
                 RoadGuardSystem.BusinessObjects.Clocks.DeadlineClockKind.FinishedDataSync));
+        var read = await repairs.ReadItemAsync(source.Pm, UserRoleCode.ProjectManager, source.Project, packageId, itemId, false, default);
+        Assert.Equal(200, read.Status);
+        var time = Assert.IsType<RepairItemFact>(read.Value).ExecutionTime!;
+        Assert.Equal(executionStartId, time.Start!.EffectId); Assert.Equal(finishId, time.Finish!.EffectId);
+        Assert.Equal("UNCERTAIN", time.Start.TimeProvenance); Assert.Equal("UNCERTAIN", time.Finish.TimeProvenance);
+        Assert.Equal("NO_SUPPORTED_PROOF_SOURCE", time.ReconciliationAvailability);
+        Assert.Equal(new[] { "START_ORIGINAL_TIME_UNVERIFIED", "FINISH_ORIGINAL_TIME_UNVERIFIED" }, time.MissingReasons);
+        Assert.Null(time.Attempt); Assert.Null(time.SyncClockId); Assert.Null(time.OriginalSyncDueAt);
+        Assert.Equal(execution.ClaimedAt, time.Start.ClaimedAt); Assert.Equal(completed.ServerReceivedAt, time.Finish.ServerReceivedAt);
+        Assert.Empty(await db.Set<OfflineOriginTimeVerification>().Where(x => x.ProjectId == source.Project).ToArrayAsync());
+
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Serialization;
+using System.Text.Json.Serialization;
 namespace RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections;
 
 // Materialized persistence commands and snapshots, independent of public transport contracts.
@@ -62,7 +62,8 @@ public sealed record DefectTargetPointFact(double Longitude, double Latitude);
 
 public sealed record CrewRepairContextFact(Guid PackageId, Guid ItemId, Guid BindingId, string Mode,
     string Status, string ItemVersion, string RepairPlan, string ChecklistVersion, CrewRepairAttemptFact? Attempt = null,
-    CrewFinalDecisionFact? FinalDecision = null, CrewReviewRequestFact[]? ReviewRequests = null);
+    CrewFinalDecisionFact? FinalDecision = null, CrewReviewRequestFact[]? ReviewRequests = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact? ExecutionTime = null);
 
 public sealed record CrewFinalDecisionFact(Guid DecisionId, string Result, DateTimeOffset At);
 public sealed record CrewReviewRequestFact(Guid RequestId, Guid DecisionId, string Reason, DateTimeOffset At);

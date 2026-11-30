@@ -2015,7 +2015,8 @@
         "RoadGuardSystem.ApiTests.Repairs.FormalScopeAndTimelineHttpTests.FormalReservationPrecedesModeAndMatchesCurrentReadWithConcurrentRequests(existingMode: \"FAST_TRACK\", requestedMode: \"FAST_TRACK\")",
         "RoadGuardSystem.ApiTests.Repairs.FormalScopeAndTimelineHttpTests.ProjectTimelineUsesStoredActorsAndStableSourceTieWithoutPrivatePayloads",
         "RoadGuardSystem.ApiTests.Reporting.RealApprovedTrainingExportHttpTests.RealApprovedSnapshotExportsEditedAnnotationAndFrozenProvenanceWithCurrentAuthority(originals: False)",
-        "RoadGuardSystem.ApiTests.Reporting.RealApprovedTrainingExportHttpTests.RealApprovedSnapshotExportsEditedAnnotationAndFrozenProvenanceWithCurrentAuthority(originals: True)"
+        "RoadGuardSystem.ApiTests.Reporting.RealApprovedTrainingExportHttpTests.RealApprovedSnapshotExportsEditedAnnotationAndFrozenProvenanceWithCurrentAuthority(originals: True)",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.SignedOfflineFinishAndVerifiedAfterRemainUncertainInCurrentReadbackAndCannotBeAccepted"
       ]
     },
     {

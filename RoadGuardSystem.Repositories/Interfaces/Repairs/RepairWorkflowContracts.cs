@@ -85,7 +85,8 @@ public sealed record RepairItemFact(Guid Id, Guid ProjectId, Guid DefectId, Guid
     string State, string Result, Guid? EffectiveDecisionId, Guid[] AttemptIds, Guid[] DecisionIds, string Version,
     string? RepairPlan = null, string? ChecklistVersion = null, string? ProposalPlanHash = null,
     string? ApprovedPlanHash = null, RepairCurrentBindingFact? CurrentBinding = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RepairItemSourceFact? SourceContext = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RepairItemSourceFact? SourceContext = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact? ExecutionTime = null);
 public sealed record RepairItemSourceFact(Guid OriginProjectId, Guid ResponsibilityProjectId,
     Guid DefectId, string DefectTypeCode, string DefectStatus, string DefectVersion,
     Guid? RouteVersionId, SafetyObligationScopeFact Scope, RepairTaskBindingFact? Task);

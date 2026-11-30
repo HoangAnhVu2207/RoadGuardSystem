@@ -233,7 +233,7 @@ internal static class RepairContractMapping
             source.RouteVersionId, new(source.Scope.PhysicalRoadId, source.Scope.LocationVersion,
                 source.Scope.RouteLabel, source.Scope.FromMeters, source.Scope.ToMeters,
                 source.Scope.OffsetFromMeters, source.Scope.OffsetToMeters),
-            source.Task is { } task ? ToWire(task) : null) : null);
+            source.Task is { } task ? ToWire(task) : null) : null, value.ExecutionTime);
     public static RepairMeasurementAssessmentData ToData(RepairMeasurementAssessmentInput value) => new(value.OriginId,
         value.FieldFirstStartId,
         value.Measurements is null ? null : value.Measurements.Select(element => element is null ? null! : ToData(element)).ToArray(),

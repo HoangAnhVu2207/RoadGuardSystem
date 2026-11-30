@@ -1,3 +1,10 @@
+using Microsoft.OpenApi;
+using RoadGuardSystem.DTOs.Offline;
+using RoadGuardSystem.DTOs.Repairs;
+using RoadGuardSystem.Services.Offline;
+using RoadGuardSystem.Services.Files;
+using RoadGuardSystem.BusinessObjects.Offline;
+using System.Security.Cryptography;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -28,16 +35,23 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
     : IClassFixture<AuthenticationSqlServerFixture>
 {
     [Fact]
-    public async Task PopulatedCollectionsFollowActualNormalProposalApprovalAssignmentAndCurrentAuthority()
+    public Task PopulatedCollectionsFollowActualNormalProposalApprovalAssignmentAndCurrentAuthority() => Run(false);
+
+    [Fact]
+    public Task SignedOfflineFinishAndVerifiedAfterRemainUncertainInCurrentReadbackAndCannotBeAccepted() => Run(true);
+
+    private async Task Run(bool signedOffline)
     {
         await using var db = sql.CreateDbContext();
         var source = await GenuineProtectedSource.Seed(db, sql);
-        var useMinio = MinioSmokeFactAttribute.IsConfigured();
+        await using var ownedMinio = signedOffline ? await OwnedWebMinio.StartAsync(createBucket: true) : null;
+        var useMinio = signedOffline || MinioSmokeFactAttribute.IsConfigured();
         using var logs = new InMemoryLogProvider();
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString, allowExternalStorage: useMinio,
             loggerProvider: logs,
             configureTestServices: services =>
             {
+                ownedMinio?.Configure(services);
                 // This journey drains the real dispatcher explicitly after assignment.
                 var worker = services.Single(x => x.ServiceType == typeof(IHostedService)
                     && x.ImplementationType == typeof(H6NotificationWorker));
@@ -131,37 +145,50 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
             Guid.NewGuid().ToString(), await Version(crew, taskPath))).StatusCode);
         var task = await crew.GetFromJsonAsync<JsonElement>(taskPath);
         var firstStart = task.GetProperty("firstStartOriginId").GetGuid();
-        var assessment = await Send(crew, executionPath + "/assessment", new { originId = Guid.NewGuid(), fieldFirstStartId = firstStart },
-            Guid.NewGuid().ToString(), await Version(pm, itemPath));
-        Assert.True(assessment.StatusCode == HttpStatusCode.Created, await assessment.Content.ReadAsStringAsync());
-        var assessmentId = (await assessment.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        var execution = await Send(crew, executionPath + "/execution-start", new
+        Guid executionStartId, executionFinishId;
+        JsonElement? signedReceipt = null;
+        if (signedOffline)
+            (executionStartId, executionFinishId, signedReceipt) = await SignedExecution(crew, source.Project, item, binding.TaskId, binding.AssignmentId, firstStart, source.Crew);
+        else
         {
-            originId = Guid.NewGuid(),
-            fieldFirstStartId = firstStart,
-            claimedAt = DateTimeOffset.UtcNow,
-            assessmentId
-        }, Guid.NewGuid().ToString(), await Version(pm, itemPath));
-        Assert.True(execution.StatusCode == HttpStatusCode.Created, await execution.Content.ReadAsStringAsync());
-        var executionStartId = (await execution.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        var finished = await Send(crew, executionPath + "/execution-finish", new
+            var assessment = await Send(crew, executionPath + "/assessment", new { originId = Guid.NewGuid(), fieldFirstStartId = firstStart },
+                Guid.NewGuid().ToString(), await Version(pm, itemPath));
+            Assert.True(assessment.StatusCode == HttpStatusCode.Created, await assessment.Content.ReadAsStringAsync());
+            var assessmentId = (await assessment.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var execution = await Send(crew, executionPath + "/execution-start", new
+            {
+                originId = Guid.NewGuid(),
+                fieldFirstStartId = firstStart,
+                claimedAt = DateTimeOffset.UtcNow,
+                assessmentId
+            }, Guid.NewGuid().ToString(), await Version(pm, itemPath));
+            Assert.True(execution.StatusCode == HttpStatusCode.Created, await execution.Content.ReadAsStringAsync());
+            executionStartId = (await execution.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var finished = await Send(crew, executionPath + "/execution-finish", new
+            {
+                originId = Guid.NewGuid(),
+                executionStartId,
+                claimedAt = DateTimeOffset.UtcNow
+            }, Guid.NewGuid().ToString(), await Version(pm, itemPath));
+            Assert.True(finished.StatusCode == HttpStatusCode.Created, await finished.Content.ReadAsStringAsync());
+            executionFinishId = (await finished.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        }
+        StoredFile after;
+        if (signedOffline)
+            after = await UploadAfter(crew, source.Project, binding.TaskId);
+        else
         {
-            originId = Guid.NewGuid(),
-            executionStartId,
-            claimedAt = DateTimeOffset.UtcNow
-        }, Guid.NewGuid().ToString(), await Version(pm, itemPath));
-        Assert.True(finished.StatusCode == HttpStatusCode.Created, await finished.Content.ReadAsStringAsync());
-        var executionFinishId = (await finished.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        // Controlled verified storage lineage only; this test does not assert real MinIO bytes.
-        var now = DateTimeOffset.UtcNow;
-        var after = StoredFile.Create(Guid.NewGuid(), "private/normal-closeout/" + Guid.NewGuid(), "after.jpg", "image/jpeg", 4,
-            new string('c', 64), source.Crew, now, null);
-        var upload = UploadSession.Create(Guid.NewGuid(), after.Id, source.Crew, after.StorageUri, "AFTER", "image/jpeg", 4,
-            after.Checksum, 8388608, now.AddHours(24));
-        upload.StartUploading("fixture", now);
-        db.AddRange(after, upload, FileScope.Create(Guid.NewGuid(), after.Id, source.Project, binding.TaskId, source.Crew, "AFTER", now));
-        await db.SaveChangesAsync(); upload.StartVerification(Convert.ToBase64String(upload.RowVersion), now);
-        await db.SaveChangesAsync(); upload.MarkVerified(); await db.SaveChangesAsync(); db.ChangeTracker.Clear();
+            // Controlled verified storage lineage only; this test does not assert real MinIO bytes.
+            var now = DateTimeOffset.UtcNow;
+            after = StoredFile.Create(Guid.NewGuid(), "private/normal-closeout/" + Guid.NewGuid(), "after.jpg", "image/jpeg", 4,
+                new string('c', 64), source.Crew, now, null);
+            var upload = UploadSession.Create(Guid.NewGuid(), after.Id, source.Crew, after.StorageUri, "AFTER", "image/jpeg", 4,
+                after.Checksum, 8388608, now.AddHours(24));
+            upload.StartUploading("fixture", now);
+            db.AddRange(after, upload, FileScope.Create(Guid.NewGuid(), after.Id, source.Project, binding.TaskId, source.Crew, "AFTER", now));
+            await db.SaveChangesAsync(); upload.StartVerification(Convert.ToBase64String(upload.RowVersion), now);
+            await db.SaveChangesAsync(); upload.MarkVerified(); await db.SaveChangesAsync(); db.ChangeTracker.Clear();
+        }
         var submission = await Send(crew, taskPath + "/submissions", new
         {
             originId = Guid.NewGuid(),
@@ -214,6 +241,48 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
         var initialContext = (await crew.GetFromJsonAsync<JsonElement>(taskPath)).GetProperty("repairContext");
         Assert.Equal(JsonValueKind.Null, initialContext.GetProperty("attempt").GetProperty("review").ValueKind);
         var attemptId = initialContext.GetProperty("attempt").GetProperty("attemptId").GetGuid();
+        if (signedOffline)
+        {
+            var executionTime = initialContext.GetProperty("executionTime");
+            Assert.Equal("UNCERTAIN", executionTime.GetProperty("start").GetProperty("timeProvenance").GetString());
+            Assert.Equal("UNCERTAIN", executionTime.GetProperty("finish").GetProperty("timeProvenance").GetString());
+            Assert.Equal(JsonValueKind.Null, executionTime.GetProperty("finish").GetProperty("verifiedOriginalAt").ValueKind);
+            Assert.Equal(JsonValueKind.Null, executionTime.GetProperty("attempt").GetProperty("finishedAt").ValueKind);
+            Assert.Equal("NO_SUPPORTED_PROOF_SOURCE", executionTime.GetProperty("reconciliationAvailability").GetString());
+            Assert.Equal(new[] { "START_ORIGINAL_TIME_UNVERIFIED", "FINISH_ORIGINAL_TIME_UNVERIFIED", "ATTEMPT_TIME_UNVERIFIED" },
+                executionTime.GetProperty("missingReasons").EnumerateArray().Select(x => x.GetString()));
+            using var freshCrew = await Client(source.Crew);
+            Assert.Equal(executionTime.GetRawText(), (await freshCrew.GetFromJsonAsync<JsonElement>(taskPath)).GetProperty("repairContext").GetProperty("executionTime").GetRawText());
+            Assert.Equal(executionTime.GetRawText(), (await pm.GetFromJsonAsync<JsonElement>(itemPath)).GetProperty("executionTime").GetRawText());
+            using var pmWeb = await WebCookieTestClient.Login(factory, (await db.Users.SingleAsync(x => x.Id == source.Pm)).Email!);
+            using var offlineAccept = await Send(pmWeb, executionPath + "/attempts/reviews", new { fieldSubmissionId = submissionId, decision = "ACCEPT", reason = "must not turn signed time into proof" }, Guid.NewGuid().ToString(), await Version(pm, itemPath));
+            Assert.Equal(HttpStatusCode.Conflict, offlineAccept.StatusCode);
+            Assert.Equal("repair_review_source_insufficient", (await offlineAccept.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+            using var fakeFinish = await Send(crew, executionPath + "/execution-finish", new { originId = Guid.NewGuid(), executionStartId, claimedAt = DateTimeOffset.UtcNow }, Guid.NewGuid().ToString(), await Version(pm, itemPath));
+            Assert.Equal(HttpStatusCode.Conflict, fakeFinish.StatusCode);
+            Assert.Single(await db.Set<RepairExecutionFinish>().Where(x => x.ItemId == item).ToArrayAsync());
+            Assert.Single(await db.Set<RepairAttempt>().Where(x => x.ItemId == item).ToArrayAsync());
+            Assert.Empty(await db.Set<OfflineOriginTimeVerification>().Where(x => x.ProjectId == source.Project).ToArrayAsync());
+            Assert.Empty(await db.Set<DeadlineClock>().Where(x => x.TargetId == item && x.Kind == DeadlineClockKind.FinishedDataSync).ToArrayAsync());
+            var physical = await db.Set<RepairAttempt>().AsNoTracking().SingleAsync(x => x.Id == attemptId);
+            Assert.Null(physical.StartedAt); Assert.Null(physical.FinishedAt); Assert.Equal(RepairTimeProvenance.Uncertain, physical.TimeProvenance);
+            Assert.Equal("VERIFIED", (await crew.GetFromJsonAsync<JsonElement>($"/api/v1/files/{after.Id}")).GetProperty("status").GetString());
+            if (Environment.GetEnvironmentVariable("RG_NORMAL_OFFLINE_EVIDENCE") is { } output)
+                await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { projectId = source.Project, packageId = package, itemId = item, taskId = binding.TaskId, bindingId = binding.Id, binding.AssignmentId, originalActorId = source.Crew, actualImporterId = source.Crew, submissionId, attemptId, fileId = after.Id, signedReceipt, executionTime, acceptStatus = (int)offlineAccept.StatusCode }));
+            var outsider = await sql.CreateUserAsync("offline-other-crew-" + Guid.NewGuid().ToString("N"), "Current1!", UserRoleCode.RepairCrew);
+            using var offlineOtherCrew = await Client(outsider.Id);
+            using var wrongActor = await offlineOtherCrew.GetAsync(taskPath);
+            Assert.Contains(wrongActor.StatusCode, new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+            using var wrongProject = await crew.GetAsync(taskPath.Replace(source.Project.ToString(), Guid.NewGuid().ToString(), StringComparison.Ordinal));
+            Assert.Contains(wrongProject.StatusCode, new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+            var assignmentRow = await db.FieldInspectionAssignments.SingleAsync(x => x.Id == binding.AssignmentId);
+            assignmentRow.End(DateTimeOffset.UtcNow.AddSeconds(1), "isolated revocation check"); await db.SaveChangesAsync();
+            using var revoked = await freshCrew.GetAsync(taskPath);
+            if (revoked.StatusCode == HttpStatusCode.OK)
+                Assert.Equal(JsonValueKind.Null, (await revoked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("repairContext").ValueKind);
+            else Assert.Contains(revoked.StatusCode, new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+            return;
+        }
         async Task RequestSupplement(string reason)
         {
             var key = Guid.NewGuid().ToString(); var version = await Version(pm, itemPath);
@@ -523,6 +592,68 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
         string? Acceptance(JsonElement manifest) => manifest.GetProperty("sections").EnumerateArray()
             .Single(row => row.GetProperty("name").GetString() == $"item/{item}/currentAcceptance").GetProperty("availability").GetString();
 
+        async Task<(Guid Start, Guid Finish, JsonElement Receipt)> SignedExecution(HttpClient caller, Guid project, Guid repairItem, Guid taskId, Guid assignmentId, Guid first, Guid actor)
+        {
+            var device = Guid.NewGuid();
+            using var keys = OfflineDeviceKeys.Generate(actor, device.ToString("D"));
+            var root = $"/api/v1/projects/{project}/offline";
+            using var register = await Send(caller, root + "/devices", new OfflineDeviceRegisterInput(device, keys.PublicKeys.EncryptionPublicKey, keys.PublicKeys.SigningPublicKey), Guid.NewGuid().ToString());
+            Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+            var registrationId = (await register.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            using var snapshotResponse = await Send(caller, root + "/snapshots", new OfflineSnapshotInput(registrationId, taskId), Guid.NewGuid().ToString());
+            Assert.Equal(HttpStatusCode.Created, snapshotResponse.StatusCode);
+            var snapshot = await snapshotResponse.Content.ReadFromJsonAsync<JsonElement>();
+            var snapshotId = snapshot.GetProperty("id").GetGuid(); var taskVersion = snapshot.GetProperty("taskVersion").GetString()!;
+            var assessmentId = Guid.NewGuid(); var start = Guid.NewGuid(); var finish = Guid.NewGuid();
+            OfflineOperationInput Operation(Guid origin, string kind, Guid[] dependencies, OfflineRepairPayload payload, DateTimeOffset? claimed = null)
+            {
+                var hash = kind switch
+                {
+                    "REPAIR_ASSESSMENT" => RepairCoreHash.Assessment(taskId, repairItem, actor, payload.Assessment!),
+                    "REPAIR_EXECUTION_START" => RepairCoreHash.ExecutionStart(taskId, repairItem, actor, payload.Start!),
+                    "REPAIR_EXECUTION_FINISH" => RepairCoreHash.ExecutionFinish(taskId, repairItem, actor, payload.Finish!),
+                    _ => throw new InvalidOperationException()
+                };
+                return new(1, origin, origin, kind, actor, device, snapshotId, taskId, assignmentId, taskVersion, hash, dependencies, claimed, Repair: payload);
+            }
+            var claimedStart = DateTimeOffset.UtcNow.AddHours(-3); var claimedFinish = claimedStart.AddHours(1);
+            var operations = new[]
+            {
+                Operation(assessmentId, "REPAIR_ASSESSMENT", [], new(repairItem, "assessment", Assessment: new(assessmentId, first, null, null, null, device))),
+                Operation(start, "REPAIR_EXECUTION_START", [assessmentId], new(repairItem, "execution-start", Start: new(start, first, claimedStart, assessmentId, device))),
+                Operation(finish, "REPAIR_EXECUTION_FINISH", [start], new(repairItem, "execution-finish", Finish: new(finish, start, claimedFinish, device)), claimedFinish)
+            };
+            var batchId = Guid.NewGuid(); var key = Guid.NewGuid().ToString();
+            var manifest = OfflineWorkflowEngine.CanonicalManifest(project, batchId, registrationId, operations.Select(OfflineWorkflowEngine.Describe).ToArray());
+            var input = new OfflineSignedBatchInput(batchId, registrationId, operations, OfflinePackageAuthentication.SignClaim(manifest, keys));
+            using var synced = await Send(caller, root + "/sync", input, key); Assert.True(synced.StatusCode == HttpStatusCode.OK, await synced.Content.ReadAsStringAsync());
+            var receipt = await synced.Content.ReadAsStringAsync();
+            var parsed = JsonDocument.Parse(receipt).RootElement.Clone();
+            Assert.Equal(3, parsed.GetProperty("items").GetArrayLength());
+            Assert.All(parsed.GetProperty("items").EnumerateArray(), x => Assert.True(x.GetProperty("durableAcknowledgment").GetBoolean(), x.GetRawText()));
+            using var replay = await Send(caller, root + "/sync", input, key); Assert.Equal(receipt, await replay.Content.ReadAsStringAsync());
+            return (start, finish, parsed);
+        }
+
+        async Task<StoredFile> UploadAfter(HttpClient caller, Guid project, Guid taskId)
+        {
+            var photo = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1ioAAAAASUVORK5CYII=");
+            var hash = Convert.ToHexString(SHA256.HashData(photo)).ToLowerInvariant();
+            using var created = await Send(caller, "/api/v1/uploads", new { purpose = "AFTER", projectId = project, targetId = taskId, fileName = "after.png", mediaType = "image/png", sizeBytes = photo.Length, checksumSha256 = hash }, Guid.NewGuid().ToString());
+            Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            var body = await created.Content.ReadFromJsonAsync<JsonElement>(); var uploadId = body.GetProperty("id").GetGuid(); var fileId = body.GetProperty("fileId").GetGuid();
+            using var urls = await Send(caller, $"/api/v1/uploads/{uploadId}/part-urls", new { partNumbers = new[] { 1 } }, Guid.NewGuid().ToString());
+            Assert.Equal(HttpStatusCode.OK, urls.StatusCode);
+            using var storage = new HttpClient(); using var bytes = new ByteArrayContent(photo);
+            using var put = await storage.PutAsync((await urls.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("parts")[0].GetProperty("url").GetString(), bytes); put.EnsureSuccessStatusCode();
+            var session = await caller.GetFromJsonAsync<JsonElement>($"/api/v1/uploads/{uploadId}");
+            using var complete = await Send(caller, $"/api/v1/uploads/{uploadId}/complete", new { parts = new[] { new { partNumber = 1, eTag = put.Headers.ETag!.Tag } }, checksumSha256 = hash }, Guid.NewGuid().ToString(), '"' + session.GetProperty("version").GetString() + '"');
+            Assert.True(complete.StatusCode == HttpStatusCode.Accepted, await complete.Content.ReadAsStringAsync());
+            await using (var scope = factory.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<IUploadService>().ProcessOneVerificationAsync();
+            using var content = await caller.GetAsync($"/api/v1/files/{fileId}/content"); Assert.Equal(photo, await content.Content.ReadAsByteArrayAsync());
+            return await db.Files.AsNoTracking().SingleAsync(x => x.Id == fileId);
+        }
+
         async Task<HttpClient> Client(Guid actor)
         {
             var user = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor);
@@ -540,6 +671,18 @@ public sealed class CloseoutNormalJourneyHttpTests(AuthenticationSqlServerFixtur
     {
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
         var swagger = factory.Services.GetRequiredService<Swashbuckle.AspNetCore.Swagger.ISwaggerProvider>().GetSwagger("v1");
+        if (Environment.GetEnvironmentVariable("RG_NORMAL_TIME_SWAGGER") is { } swaggerOutput)
+        {
+            using var document = new StringWriter();
+            var writer = new Microsoft.OpenApi.Writers.OpenApiJsonWriter(document);
+            swagger.SerializeAsV3(writer);
+            await File.WriteAllTextAsync(swaggerOutput, document.ToString());
+        }
+        Assert.True(swagger.Components.Schemas["CrewRepairContextFact"].Properties.ContainsKey("executionTime"));
+        Assert.True(swagger.Components.Schemas["RepairItemView"].Properties.ContainsKey("executionTime"));
+        var time = swagger.Components.Schemas["RepairExecutionEventTimeFact"];
+        Assert.True(time.Properties["verifiedOriginalAt"].Nullable);
+        Assert.True(time.Properties.ContainsKey("claimedAt")); Assert.True(time.Properties.ContainsKey("serverReceivedAt"));
         var review = swagger.Components.Schemas["CrewRepairReviewFact"];
         Assert.True(review.Properties["reason"].Nullable);
         Assert.Contains("SUPPLEMENT", review.Properties["reason"].Description);

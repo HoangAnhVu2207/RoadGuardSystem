@@ -1,5 +1,7 @@
 # RoadGuard FE handoff — preparation
 
+[NORMAL Offline: thời gian và readback](NORMAL-OFFLINE-TIME-READBACK.md) — phân biệt durable ACK, file VERIFIED và original time; guard ACCEPT được giữ.
+
 [FIELD, lịch bảo hành, DueAt và metadata thông báo](FIELD-SCHEDULE-NOTIFICATION-CLOSEOUT.md) — source tích hợp leader; phân biệt kiểm SQL cô lập với runtime chưa xác minh.
 
 [FIELD Web/Mobile readback và actor coverage](FIELD-WEB-READBACK-COVERAGE-ACTORS.md).

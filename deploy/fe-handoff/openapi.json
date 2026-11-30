@@ -72517,6 +72517,16 @@
               "$ref": "#/components/schemas/CrewReviewRequestFact"
             },
             "nullable": true
+          },
+          "executionTime": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepairExecutionTimeFact"
+              }
+            ],
+            "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review.",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -80991,6 +81001,153 @@
         },
         "additionalProperties": false
       },
+      "RepairExecutionTimeFact": {
+        "type": "object",
+        "properties": {
+          "bindingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "start": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepairExecutionEventTimeFact"
+              }
+            ],
+            "nullable": true
+          },
+          "finish": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepairExecutionEventTimeFact"
+              }
+            ],
+            "nullable": true
+          },
+          "attempt": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepairAttemptTimeSnapshotFact"
+              }
+            ],
+            "nullable": true
+          },
+          "missingReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "reconciliationAvailability": {
+            "enum": [
+              "NOT_REQUIRED",
+              "NO_SUPPORTED_PROOF_SOURCE",
+              "SOURCE_NOT_READY"
+            ],
+            "type": "string",
+            "description": "Time diagnostics only, not PM acceptance readiness. No timestamp-based verification command is available for fully offline execution.",
+            "nullable": true
+          },
+          "syncClockId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "originalSyncDueAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RepairExecutionEventTimeFact": {
+        "type": "object",
+        "properties": {
+          "effectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "originId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "originalActorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contentHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "claimedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "serverReceivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verifiedOriginalAt": {
+            "type": "string",
+            "description": "Nullable verified original event time. Never substitutes server receipt, phone time, upload or later review time.",
+            "format": "date-time",
+            "nullable": true
+          },
+          "timeProvenance": {
+            "enum": [
+              "VERIFIED_ONLINE",
+              "VERIFIED_OFFLINE",
+              "UNCERTAIN",
+              "UNKNOWN"
+            ],
+            "type": "string",
+            "description": "Stored execution time provenance. A signed import or verified file does not establish original time.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RepairAttemptTimeSnapshotFact": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "effectiveSubmissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "timeProvenance": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "RepairItemView": {
         "type": "object",
         "properties": {
@@ -81072,6 +81229,16 @@
                 "$ref": "#/components/schemas/RepairItemSourceView"
               }
             ],
+            "nullable": true
+          },
+          "executionTime": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepairExecutionTimeFact"
+              }
+            ],
+            "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review.",
             "nullable": true
           }
         },

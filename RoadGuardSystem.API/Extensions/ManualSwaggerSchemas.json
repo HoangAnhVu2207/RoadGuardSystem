@@ -1,6 +1,32 @@
 {
   "properties": [
     {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionEventTimeFact",
+      "property": "timeProvenance",
+      "enum": [
+        "VERIFIED_ONLINE",
+        "VERIFIED_OFFLINE",
+        "UNCERTAIN",
+        "UNKNOWN"
+      ],
+      "description": "Stored execution time provenance. A signed import or verified file does not establish original time."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact",
+      "property": "reconciliationAvailability",
+      "enum": [
+        "NOT_REQUIRED",
+        "NO_SUPPORTED_PROOF_SOURCE",
+        "SOURCE_NOT_READY"
+      ],
+      "description": "Time diagnostics only, not PM acceptance readiness. No timestamp-based verification command is available for fully offline execution."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionEventTimeFact",
+      "property": "verifiedOriginalAt",
+      "description": "Nullable verified original event time. Never substitutes server receipt, phone time, upload or later review time."
+    },
+    {
       "dto": "RoadGuardSystem.DTOs.Surveys.SurveyRecurrenceDto",
       "property": "frequency",
       "enum": [
@@ -6978,6 +7004,16 @@
               "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.CrewRepairAttemptFact"
             }
           ]
+        },
+        "executionTime": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact"
+            }
+          ],
+          "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
         }
       }
     },
@@ -7124,6 +7160,79 @@
             }
           ],
           "nullable": true
+        }
+      }
+    },
+    "RoadGuardSystem.DTOs.Inspections.CrewRepairContext": {
+      "properties": {
+        "executionTime": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact"
+            }
+          ],
+          "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
+        }
+      }
+    },
+    "RoadGuardSystem.Repositories.Repairs.RepairItemFact": {
+      "properties": {
+        "executionTime": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact"
+            }
+          ],
+          "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
+        }
+      }
+    },
+    "RoadGuardSystem.DTOs.Repairs.RepairItemView": {
+      "properties": {
+        "executionTime": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact"
+            }
+          ],
+          "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
+        }
+      }
+    },
+    "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact": {
+      "properties": {
+        "start": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionEventTimeFact"
+            }
+          ]
+        },
+        "finish": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionEventTimeFact"
+            }
+          ]
+        },
+        "attempt": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairAttemptTimeSnapshotFact"
+            }
+          ]
         }
       }
     }

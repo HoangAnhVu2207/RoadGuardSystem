@@ -405,17 +405,42 @@ public sealed class AiVideoWorkRepositoryTests : IAsyncLifetime, IClassFixture<S
     [Fact]
     public async Task FailureProjectsDurableLedgerToPublicJobState()
     {
-        var seed = await SeedAsync();
+        var seed = await SeedAsync(3);
         var work = await ReadyAsync(seed);
         await using var db = _fixture.CreateDbContext();
+        var repo = new AiVideoWorkRepository(db);
         var now = work.UpdatedAt.AddSeconds(1);
-        await new AiVideoWorkRepository(db).ChangeAsync(work.Id, "worker", work.CurrentAttemptId,
+        await repo.ChangeAsync(work.Id, "worker", work.CurrentAttemptId,
             AiVideoWorkState.TerminalFailed, "MODEL_UNAVAILABLE", now, now, Ct);
         db.ChangeTracker.Clear();
         var job = await db.ProcessingJobs.SingleAsync(x => x.Id == work.ProcessingJobId);
         job.Status.Should().Be(ProcessingJobStatus.DataFailure);
         job.ErrorCode.Should().Be("MODEL_UNAVAILABLE");
         (await db.AiVideoWorkItems.SingleAsync()).State.Should().Be(AiVideoWorkState.TerminalFailed);
+
+        var completed = await ReadyAsync(seed);
+        var raw = new AiRegisteredArtifact(Guid.NewGuid(), new string('b', 64), 40, "application/json", "RAW_RESULT", "fixture/result.json", null, null);
+        await repo.CompleteAsync(completed.Id, "worker", completed.CurrentAttemptId, [raw], [], seed.Map, completed.UpdatedAt.AddSeconds(1), Ct);
+
+        var failed = await ReadyAsync(seed);
+        now = failed.UpdatedAt.AddSeconds(1);
+        await repo.ChangeAsync(failed.Id, "worker", failed.CurrentAttemptId,
+            AiVideoWorkState.TerminalFailed, "FRAME_LIMIT_EXCEEDED", now, now, Ct);
+        (await repo.NextSourceAsync("config", Ct)).Should().BeNull();
+
+        var replay = (await repo.NextSourceAsync("config", Ct, expandedFrameIdentity: "expanded"))!;
+        replay.FileId.Should().Be(failed.SourceVideoFileId);
+        var replayWorkId = await repo.PrepareAsync(replay, Prepared(replay, seed.ModelId) with { LogicalConfigurationIdentity = "expanded" }, seed.Map, Ct);
+        (await repo.PrepareAsync(replay, Prepared(replay, seed.ModelId) with { LogicalConfigurationIdentity = "expanded" }, seed.Map, Ct))
+            .Should().Be(replayWorkId);
+        (await repo.NextSourceAsync("config", Ct, expandedFrameIdentity: "expanded")).Should().BeNull();
+
+        var history = await db.AiVideoWorkItems.AsNoTracking().ToDictionaryAsync(x => x.Id, Ct);
+        history.Should().HaveCount(4);
+        history[work.Id].ErrorCode.Should().Be("MODEL_UNAVAILABLE");
+        history[completed.Id].State.Should().Be(AiVideoWorkState.Ingested);
+        history[failed.Id].ErrorCode.Should().Be("FRAME_LIMIT_EXCEEDED");
+        history[replayWorkId].State.Should().Be(AiVideoWorkState.Pending);
     }
     [Fact]
     public async Task ChangeRejectsNewerAttemptBeforeMutatingTrackedLedger()

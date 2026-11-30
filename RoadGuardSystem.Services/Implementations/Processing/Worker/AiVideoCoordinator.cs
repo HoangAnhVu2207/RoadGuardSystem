@@ -43,7 +43,7 @@ public sealed class AiVideoCoordinator : IDisposable
                 var excludedDatasets = new HashSet<Guid>();
                 while (true)
                 {
-                    var source = await _repository.NextSourceAsync(_settings.Identity, deadline.Token, excludedDatasets);
+                    var source = await _repository.NextSourceAsync(_settings.Identity, deadline.Token, excludedDatasets, _settings.ExpandedFrameIdentity);
                     if (source is null)
                     {
                         if (excludedDatasets.Count > 0) throw new AiVideoSourceNotReadyException();
@@ -80,7 +80,9 @@ public sealed class AiVideoCoordinator : IDisposable
             ?? throw new AiVideoSourceNotReadyException();
         CheckCapacity(source.Bytes + 2L * 1024 * 1024 * 1024);
         var metadata = await StageAndProbeAsync(source, ct);
-        var reservation = checked(source.Bytes + (long)_settings.MaxFrames * ((long)metadata.Width * metadata.Height * 3 + 65536) + 64L * 1024 * 1024 + 2L * 1024 * 1024 * 1024);
+        var frameBudget = _settings.FrameBudget(metadata.DurationMs);
+        var identity = frameBudget > _settings.MaxFrames ? _settings.ExpandedFrameIdentity! : _settings.Identity;
+        var reservation = checked(source.Bytes + (long)frameBudget * ((long)metadata.Width * metadata.Height * 3 + 65536) + 64L * 1024 * 1024 + 2L * 1024 * 1024 * 1024);
         CheckCapacity(reservation);
         var manifest = JsonSerializer.Serialize(new
         {
@@ -100,25 +102,28 @@ public sealed class AiVideoCoordinator : IDisposable
             preprocessingVersion = _settings.PreprocessingVersion,
             configVersion = _settings.ConfigVersion,
             sampleFps = _settings.SampleFps,
-            maxFrames = _settings.MaxFrames,
+            maxFrames = frameBudget,
             classMap = _settings.ClassMap,
-            logicalConfigurationIdentity = _settings.Identity
+            logicalConfigurationIdentity = identity
         });
         var manifestHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(manifest))).ToLowerInvariant();
         var admission = new AiWorkerAdmission("rg-ai-worker-v1", source.ProjectId, Guid.NewGuid(), Guid.NewGuid(), source.DatasetId, source.FileId,
             manifestHash, _settings.ModelVersionId, _settings.CheckpointSha256, _settings.PreprocessingVersion, _settings.ConfigVersion, source.Sha256, source.Bytes,
-            metadata.Width, metadata.Height, metadata.DurationMs, _settings.SampleFps, _settings.MaxFrames);
+            metadata.Width, metadata.Height, metadata.DurationMs, _settings.SampleFps, frameBudget);
         AiWorkerWireContract.Validate(admission);
-        await _repository.PrepareAsync(source, new(admission.JobId, admission.AttemptId, admission.ModelVersionId, _settings.Identity,
+        await _repository.PrepareAsync(source, new(admission.JobId, admission.AttemptId, admission.ModelVersionId, identity,
             JsonSerializer.Serialize(admission, AiWorkerWireContract.JsonOptions), manifest, manifestHash), _settings.ClassMap, ct);
     }
     private async Task AdvanceAsync(AiVideoWorkItem work, string owner, CancellationToken ct)
     {
         using var document = JsonDocument.Parse(work.AdmissionJson);
         var admission = AiWorkerWireContract.ParseAdmission(document.RootElement);
-        if (work.LogicalConfigurationIdentity != _settings.Identity || admission.ModelVersionId != _settings.ModelVersionId ||
+        var budgetMatches = work.LogicalConfigurationIdentity == _settings.Identity && admission.MaxFrames == _settings.MaxFrames ||
+            work.LogicalConfigurationIdentity == _settings.ExpandedFrameIdentity && admission.MaxFrames > _settings.MaxFrames &&
+            admission.MaxFrames == _settings.FrameBudget(admission.InputDurationMs);
+        if (!budgetMatches || admission.ModelVersionId != _settings.ModelVersionId ||
             admission.CheckpointSha256 != _settings.CheckpointSha256 || admission.PreprocessingVersion != _settings.PreprocessingVersion ||
-            admission.ConfigVersion != _settings.ConfigVersion || admission.SampleFps != _settings.SampleFps || admission.MaxFrames != _settings.MaxFrames ||
+            admission.ConfigVersion != _settings.ConfigVersion || admission.SampleFps != _settings.SampleFps ||
             admission.ProjectId != work.ProjectId || admission.DatasetId != work.DatasetId || admission.SourceVideoFileId != work.SourceVideoFileId ||
             admission.JobId != work.ProcessingJobId || admission.AttemptId != work.CurrentAttemptId)
         { await FailAsync(work, owner, "CONFIGURATION_IDENTITY_MISMATCH", false, ct); return; }

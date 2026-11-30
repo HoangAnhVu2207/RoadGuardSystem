@@ -45,7 +45,8 @@ public sealed class AiVideoCoordinatorTests
         public List<string> Rejected { get; } = [];
         public IReadOnlyList<AiRegisteredArtifact> Registered { get; private set; } = [];
         public IReadOnlyList<AiProposedDetection> Proposals { get; private set; } = [];
-        public Task<AiVideoSource?> NextSourceAsync(string logicalConfigurationIdentity, CancellationToken ct, IReadOnlySet<Guid>? excludedDatasetIds = null)
+        public Task<AiVideoSource?> NextSourceAsync(string logicalConfigurationIdentity, CancellationToken ct,
+            IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null)
         {
             IEnumerable<AiVideoSource> sources = Source is { } first ? [first] : [];
             var next = sources.Concat(AdditionalSources).FirstOrDefault(x => excludedDatasetIds?.Contains(x.DatasetId) != true);
@@ -105,13 +106,14 @@ public sealed class AiVideoCoordinatorTests
     private sealed class Probe : IAiWorkerMediaProbe
     {
         public Exception? Failure { get; set; }
+        public int DurationMs { get; set; } = 60000;
         public int Calls { get; private set; }
         public Task<AiWorkerVideoMetadata> ProbeAsync(string localFile, CancellationToken cancellationToken)
         {
             Calls++;
             File.Exists(localFile).Should().BeTrue();
             if (Failure is not null) throw Failure;
-            return Task.FromResult(new AiWorkerVideoMetadata(1920, 1080, 60000));
+            return Task.FromResult(new AiWorkerVideoMetadata(1920, 1080, DurationMs));
         }
     }
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> action) : HttpMessageHandler
@@ -203,6 +205,32 @@ public sealed class AiVideoCoordinatorTests
     private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     private static HttpResponseMessage State(Guid attempt, string state) => Json(JsonSerializer.Serialize(new { attemptId = attempt, state, cancellationRequested = false, errorCode = (string?)null }));
     private static Task<HttpResponseMessage> Unexpected(HttpRequestMessage request, CancellationToken ct) => throw new InvalidOperationException("Unexpected mock HTTP call");
+    [Theory]
+    [InlineData(60000, 180)]
+    [InlineData(191566, 192)]
+    public async Task AdmissionReservesFramesForTheFullVideo(int durationMs, int budget)
+    {
+        using var h = new Harness();
+        h.Probe.DurationMs = durationMs;
+        h.Options.SampleFps = 1;
+        h.Options.MaxFrames = 180;
+        using var coordinator = h.Coordinator(async (request, ct) =>
+        {
+            using var document = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var admission = AiWorkerWireContract.ParseAdmission(document.RootElement);
+            admission.InputDurationMs.Should().Be(durationMs);
+            admission.SampleFps.Should().Be(1);
+            admission.MaxFrames.Should().Be(budget);
+            return State(admission.AttemptId, "QUEUED");
+        });
+
+        (await coordinator.TickAsync("owner")).Should().BeTrue();
+
+        h.Repo.Work!.State.Should().Be(AiVideoWorkState.Admitted);
+        using var manifest = JsonDocument.Parse(h.Repo.Manifest!);
+        manifest.RootElement.GetProperty("maxFrames").GetInt32().Should().Be(budget);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(120)]

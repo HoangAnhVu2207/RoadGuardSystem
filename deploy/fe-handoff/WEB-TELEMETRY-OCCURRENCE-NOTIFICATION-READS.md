@@ -164,3 +164,35 @@ Cho phép TCP22 từ node Windows tới server theo đường quản trị đư�
 Lượt đầu hai class: **7 PASS / 1 FAIL / 0 SKIP**. Fail telemetry ở fixture trước HTTP: `now` lấy trước khâu tạo work; `PrepareAsync` dùng UTC hiện hành cho NextPollAt, nên `ClaimAsync(now+1s)` có thể chưa tới thời điểm được claim. Sửa test lấy giờ sau prepare và assert work khác null; không tăng timeout hoặc đổi production. Chạy lại toàn class telemetry (1 identity): **1 PASS / 0 FAIL / 0 SKIP**; 7 ca `Huy01WebTransportTests` không đổi giữ kết quả trước, không cộng các lượt thành test mới. Test mới kiểm thành công cả chuỗi200/200/200 và200/401/200 nêu trên với SQL thật cô lập, actual HTTP/auth/DI/repository. Không chạy AI inference hoặc MinIO; không cần chúng cho dữ liệu MISSING_TELEMETRY.
 
 SDK10.0.401; `dotnet test ... -c Release --no-restore -m:1 -nr:false -p:UseSharedCompilation=false --filter FullyQualifiedName~TelemetryWebReadSqlHttpTests` build analyzer bật đạt (còn warnings repo), TRX gate `Verify-TestResults.ps1` đạt cho lượt cuối. Format verify file sửa trên `RoadGuardSystem.slnx`, docs/agent guidance và diff check đạt. Lệnh format đầu dùng nhầm tên `.sln` không tồn tại đã chạy lại đúng `.slnx`; không sửa source để bỏ kiểm. Không thêm/đổi identity, manifest hoặc snapshot OpenAPI. Không full API/SQL lane, không kiểm runtime authenticated.
+
+## SSH được cấp mới: nguồn capture chưa chứng minh live — 2026-12-01
+
+Theo owner attachment `83916a2c-b085-4969-b3c1-7bc4adfa573e`, dùng user `huy`, key riêng `roadguard-huy`, `IdentitiesOnly=yes`, `BatchMode=yes`, `StrictHostKeyChecking=yes`. Không đọc private key hoặc dò quyền shell/sudo/Docker. Hai command được cấp `status` và `logs` **đều exit0**. Điều này thay thế blocker truy cập cũ bằng `dev`; không còn báo mọi đường SSH đều timeout.
+
+| Bằng chứng | Thời điểm Asia/Saigon | Kết quả và giới hạn |
+|---|---|---|
+| Gọi `status` | 2026-12-01 01:33:27–28 +07 | Output ghi capture `2026-11-30T18:26:25Z`, tức01:26:25 +07; active release7cbe920, API tag7cbe920, tên containerroadguard-server-api-1; bốn service healthy trong tập trả về |
+| Gọi `logs` | 01:33:28 +07 | Cùng capture/release; last24h bounded tail, filtered API/AI counts; `No matching events in the captured window` |
+| Gọi lại `status` | 01:34:26 +07 | Capture/time/release/container output không đổi; không có bằng chứng command đã refresh nguồn |
+| HTTPS health trực tiếp | 01:34:39 +07 | HTTP200 với TLS verification; không chứng minh image/binary/request instance |
+
+Đây là **tập trạng thái có timestamp cũ hơn lúc gọi**, không được xem là live capture mới. Chưa có source wrapper/refresh protocol để kết luận cơ chế cache, lịch refresh hay nguồn dữ liệu bên trong. Tìm trong repo `deploy`, `planning`, `.github` không thấy key/wrapper hay các chuỗi output capture này. `manage.sh status` trong repo chạy TLS health + compose ps; `manage.sh logs` trả compose tail100 API/AI/SQL/MinIO, khác output đã lọc có timestamp của đường SSH được cấp. Không tự gọi manage.sh, shell, help hoặc lệnh không được liệt kê để vượt giới hạn wrapper. “No matching events” không chứng minh request không tới server, log hết retention hoặc không có lỗi; chưa biết predicate/filter thực tế hay correlation có nằm trong tập đầu vào không.
+
+Fetch tại lượt này: develop `081321b96ff1230c42c0f3d5838bf600aa4dbf67`, deploy `b969cf4b551671d20bbc9a9ff95787015fd470ac`, huy-review `204180b01ad75e7d63de86071c08f9f201c16a2c`. Source diff7cbe920→b969cf4 xác nhận bổ sung action attribute GET telemetry; **nếu** binary thực sự là7cbe920 chưa sửa thì không có opt-in này. Tag/release trong capture chưa chứng minh binary đang phục vụ FE; chưa có image ID/digest/revision label, mapping Funnel→upstream, receipt hoặc request→instance.
+
+### Automation đã đọc một lần
+
+[Run push deploy46428900941](https://github.com/HoangAnhVu2207/RoadGuardSystem/actions/runs/46428900941) đúng SHA b969cf4, kết thúc SUCCESS lúc2026-11-30T13:37:45Z; danh sách23job đều success. Đây là `RoadGuard Continuous Integration`, không có job build/activate/rollout server trong danh sách này. Workflow repo hiện hành `.github/workflows/ci.yml` chạy kiểm source/unit/API/SQL; runbook hướng dẫn reviewed updater nhưng không cung cấp cấu hình live của trigger bên ngoài. **Không kết luận automation chưa trigger, thất bại hoặc rollback** khi chưa có log/receipt của cơ chế đó. Không rerun/polling CI, không push deploy hoặc chạy updater. CLI GitHub ở phiên này chưa có credential; bằng chứng run/jobs được đọc qua GitHub connector đã cấp quyền, không tìm hoặc in token.
+
+### Kết luận và đầu vào đọc tối thiểu còn thiếu
+
+Ba correlation FE chưa được nối tới request/instance; flag MustChangePassword của phiên FE vẫn UNKNOWN. Kết luận 401 runtime chưa khép kín. Không sửa lại attribute, không đổi guard/auth/DB và không tạo bản sửa production giả. Kết quả SQL HTTP từ081321b còn phù hợp, không chạy lại test hay full suite cho lần chỉ cập nhật tài liệu này.
+
+Cần leader cung cấp output đọc mới hoặc cấp command read-only được whitelist cho:
+
+1. Source/tài liệu wrapper: command được phép, snapshot lấy từ đâu, timestamp/freshness, cách refresh chính thức và predicate/window/tail của logs. Không cần nội dung key/authorized_keys chứa credential.
+2. Capture live có UTC server: public Funnel/proxy→upstream→container; current/active-release; receipt chọn release, thời gian; container ID, image immutable ID/digest/revision label và bằng chứng binary GET telemetry có attribute. Có bao nhiêu instance/upstream phục vụ hostname.
+3. Trạng thái/log release automation cho target b969cf4 (trigger/job/lock/error/rollback/receipt), chỉ trường vận hành cần thiết, không config/env/secret dump.
+4. Log đúng instance cho ba correlation đã nêu và thời điểm request FE; nếu cửa sổ không còn, ghi đúng retention. Chỉ sự hiện diện header/cookie, route/metadata/scheme, auth outcome và validator outcome; không raw credential/claims. Với session, chỉ cần `mustChangePassword` của chính phiên FE để loại/xác nhận nhánh chính sách, không yêu cầu gửi cookie/password.
+
+Nếu live xác nhận release cũ, leader xử lý cơ chế release hiện hành theo reviewed target/expected-active và backup/rollback của runbook; không chạy rollout thứ hai song song. Sau đó kiểm lại session→telemetry→session trên đúng instance. Nếu flagtrue, dùng luồng đổi mật khẩu hiện hành rồi đăng nhập lại; nếu false, tiếp tục trace, không ép Bearer/CSRF GET. Lượt này **chỉ cập nhật tài liệu**, không restart/rollout/migrate/config/DB hoặc nghiệp vụ runtime; chưa xác nhận server FIXED.

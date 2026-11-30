@@ -48,15 +48,25 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
     public Task SignedOfflineEvidenceReviewRequiresExplicitBasisAndNormalSupervisorFinal(bool handover) => Run(true, handover);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AnchoredOfflineEstimateNeverReplacesExplicitReviewOrSupervisorFinal(bool handover) => Run(true, handover, anchored: true);
+
+    [Fact]
+    public Task UnavailableContinuityDoesNotBlockNormalEvidenceReview() => Run(true, anchored: true, noContinuity: true);
+
+    [Theory]
     [InlineData("BEFORE_CLAIMED_FINISH")]
     [InlineData("MISSING_AFTER")]
     [InlineData("NOT_VERIFIED")]
     public Task IncompleteOfflineAfterEvidenceCannotUseBusinessAcceptance(string invalidAfter) => Run(true, false, invalidAfter);
 
-    private async Task Run(bool signedOffline, bool handover = false, string? invalidAfter = null)
+    private async Task Run(bool signedOffline, bool handover = false, string? invalidAfter = null, bool anchored = false, bool noContinuity = false)
     {
         await using var db = sql.CreateDbContext();
         var source = await GenuineProtectedSource.Seed(db, sql);
+        var expectedTiming = noContinuity ? "INSUFFICIENT" : "CONSISTENT_UNDER_ASSUMPTIONS";
+        var timeline = anchored ? new AnchorClock(DateTimeOffset.UtcNow.AddMinutes(-2)) : null;
         await using var ownedMinio = signedOffline ? await OwnedWebMinio.StartAsync(createBucket: true) : null;
         var useMinio = signedOffline || MinioSmokeFactAttribute.IsConfigured();
         using var logs = new InMemoryLogProvider();
@@ -65,6 +75,7 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
             configureTestServices: services =>
             {
                 ownedMinio?.Configure(services);
+                if (timeline is not null) services.AddSingleton<TimeProvider>(timeline);
                 if (signedOffline)
                     foreach (var registration in services.Where(x => x.ServiceType == typeof(IHostedService) && x.ImplementationType == typeof(UploadVerificationWorker)).ToArray())
                         services.Remove(registration);
@@ -215,7 +226,7 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
             measurements = new[] { new { sampleId = "depth", type = "DepressionDepth", value = 0, state = "KNOWN", dimension = "LENGTH",
                 unit = "mm", locationReason = "on road", instrument = "depth gauge", method = "depth measurement" } },
             evidence = invalidAfter == "MISSING_AFTER" ? Array.Empty<object>() : new object[] { new { captureOriginId = Guid.NewGuid(), fileId = after.Id, purpose = "AFTER", checksumSha256 = after.Checksum,
-                mediaType = after.MimeType, capturedAt = invalidAfter == "BEFORE_CLAIMED_FINISH" ? DateTimeOffset.UtcNow.AddDays(-1) : DateTimeOffset.UtcNow, attemptChecklist = "POST_REPAIR_CAPTURE" } },
+                mediaType = after.MimeType, capturedAt = invalidAfter == "BEFORE_CLAIMED_FINISH" ? DateTimeOffset.UtcNow.AddDays(-1) : timeline?.GetUtcNow() ?? DateTimeOffset.UtcNow, attemptChecklist = "POST_REPAIR_CAPTURE" } },
             locationProof = new
             {
                 kind = "POSITION_CHECKLIST",
@@ -299,6 +310,10 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
             var offlineConfirmation = new NormalOfflineAcceptance(NormalOfflineAcceptance.Policy, true, true, true);
             var acceptBody = new RepairAttemptReviewInput(submissionId, "ACCEPT", "Đã kiểm hồ sơ và xác nhận chứng cứ sau sửa; giờ gốc chưa xác minh", offlineConfirmation);
             Assert.True(executionTime.GetProperty("normalOfflineReview").GetProperty("eligible").GetBoolean(), executionTime.GetRawText());
+            Assert.Equal(anchored ? expectedTiming : "METADATA_MISSING",
+                executionTime.GetProperty("start").GetProperty("timeAssessment").GetProperty("status").GetString());
+            Assert.Equal(anchored ? expectedTiming : "METADATA_MISSING",
+                executionTime.GetProperty("finish").GetProperty("timeAssessment").GetProperty("status").GetString());
             // Retained signed history cannot be rewritten even inside the isolated SQL database.
             var retainedStart = db.Set<OfflineOperationBinding>().Where(x => x.EffectId == executionStartId && x.ProjectId == source.Project);
             var tamper = await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() =>
@@ -365,7 +380,7 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
             Assert.Equal("UNCERTAIN", readAccepted.GetProperty("attempt").GetProperty("timeProvenance").GetString());
             Assert.Equal(JsonValueKind.Null, readAccepted.GetProperty("attempt").GetProperty("finishedAt").ValueKind);
             var reviewHistory = await pm.GetFromJsonAsync<JsonElement>(itemPath + "/history");
-            Assert.Equal(NormalOfflineAcceptance.Policy, reviewHistory.GetProperty("attemptReviews").EnumerateArray().Last().GetProperty("normalOfflineAcceptance").GetProperty("basis").GetString());
+            Assert.Equal(NormalOfflineAcceptance.Policy, reviewHistory.GetProperty("attemptReviews").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == currentDecision.GetProperty("reviewId").GetGuid()).GetProperty("normalOfflineAcceptance").GetProperty("basis").GetString());
             var beforeFinal = await db.RepairObligations.AsNoTracking().SingleAsync(x => x.Id == binding.ObligationId);
             Assert.False(beforeFinal.IsResolved);
             using var finalOffline = await Send(supervisor, itemPath + "/final-confirmation", new { reason = "Xác nhận cuối kết quả NORMAL theo hồ sơ Offline và quyết định PM" }, Guid.NewGuid().ToString(), await Version(pm, itemPath));
@@ -403,7 +418,7 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
             Assert.True(reopenedOffline.StatusCode == HttpStatusCode.Created, await reopenedOffline.Content.ReadAsStringAsync());
             Assert.False((await db.RepairObligations.AsNoTracking().SingleAsync(x => x.Id == binding.ObligationId)).IsResolved);
             var correctedHistory = await pm.GetFromJsonAsync<JsonElement>(itemPath + "/history");
-            Assert.Equal(NormalOfflineAcceptance.Policy, correctedHistory.GetProperty("attemptReviews").EnumerateArray().Last().GetProperty("normalOfflineAcceptance").GetProperty("basis").GetString());
+            Assert.Equal(NormalOfflineAcceptance.Policy, correctedHistory.GetProperty("attemptReviews").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == currentDecision.GetProperty("reviewId").GetGuid()).GetProperty("normalOfflineAcceptance").GetProperty("basis").GetString());
             using var oldExport = await pm.GetAsync(offlineExports + $"/{exportId}/content"); Assert.Equal(offlinePdf, await oldExport.Content.ReadAsByteArrayAsync());
             Assert.Equal(exportManifestText, await pm.GetStringAsync(offlineExports + $"/{exportId}/manifest"));
             await db.ProjectMembers.Where(x => x.ProjectId == source.Project && x.UserId == source.Pm).ExecuteUpdateAsync(x => x.SetProperty(m => m.Status, ProjectMemberStatus.Ended));
@@ -756,16 +771,70 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
                 };
                 return new(1, origin, origin, kind, actor, device, snapshotId, taskId, assignmentId, taskVersion, hash, dependencies, claimed, Repair: payload);
             }
-            var claimedStart = DateTimeOffset.UtcNow.AddHours(-3); var claimedFinish = claimedStart.AddHours(1);
+            OfflineTimeAnchor? anchor = null;
+            if (timeline is not null)
+            {
+                using var anchorResponse = await Send(caller, root + "/time-anchors",
+                    new OfflineTimeAnchorInput(registrationId, 10000, "MILLISECONDS", noContinuity ? "UNAVAILABLE" : "ANDROID_BOOT_COUNT", noContinuity ? null : "7"), Guid.NewGuid().ToString());
+                Assert.True(anchorResponse.StatusCode == HttpStatusCode.Created, await anchorResponse.Content.ReadAsStringAsync());
+                anchor = await anchorResponse.Content.ReadFromJsonAsync<OfflineTimeAnchor>();
+                Assert.Equal(timeline.GetUtcNow(), anchor!.ServerIssuedAt);
+            }
+            var claimedStart = anchor?.ServerIssuedAt.AddSeconds(1) ?? DateTimeOffset.UtcNow.AddHours(-3);
+            var claimedFinish = anchor?.ServerIssuedAt.AddSeconds(11) ?? claimedStart.AddHours(1);
             var operations = new[]
             {
                 Operation(assessmentId, "REPAIR_ASSESSMENT", [], new(repairItem, "assessment", Assessment: new(assessmentId, first, null, null, null, device))),
                 Operation(start, "REPAIR_EXECUTION_START", [assessmentId], new(repairItem, "execution-start", Start: new(start, first, claimedStart, assessmentId, device))),
                 Operation(finish, "REPAIR_EXECUTION_FINISH", [start], new(repairItem, "execution-finish", Finish: new(finish, start, claimedFinish, device)), claimedFinish)
             };
+            if (anchor is not null)
+            {
+                for (var i = 1; i < operations.Length; i++) operations[i] = operations[i] with
+                {
+                    SchemaVersion = 2,
+                    TimeObservation = new(anchor.Id, anchor.Version, "MILLISECONDS", 10100, i == 1 ? 11100 : 21100, noContinuity ? "UNAVAILABLE" : "ANDROID_BOOT_COUNT", noContinuity ? null : "7", true)
+                };
+                timeline!.Advance(TimeSpan.FromMinutes(1));
+            }
             var batchId = Guid.NewGuid(); var key = Guid.NewGuid().ToString();
             var manifest = OfflineWorkflowEngine.CanonicalManifest(project, batchId, registrationId, operations.Select(OfflineWorkflowEngine.Describe).ToArray());
             var input = new OfflineSignedBatchInput(batchId, registrationId, operations, OfflinePackageAuthentication.SignClaim(manifest, keys));
+            if (anchor is not null)
+            {
+                var foreign = new List<OfflineTimeAnchor>();
+                foreach (var otherActor in new[] { actor, source.Pm })
+                {
+                    using var otherKeys = OfflineDeviceKeys.Generate(otherActor, Guid.NewGuid().ToString("D"));
+                    var otherCaller = otherActor == actor ? caller : pm;
+                    using var otherReg = await Send(otherCaller, root + "/devices", new OfflineDeviceRegisterInput(Guid.Parse(otherKeys.PublicKeys.DeviceId), otherKeys.PublicKeys.EncryptionPublicKey, otherKeys.PublicKeys.SigningPublicKey), Guid.NewGuid().ToString());
+                    Assert.Equal(HttpStatusCode.Created, otherReg.StatusCode);
+                    var otherId = (await otherReg.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+                    using var otherAnchor = await Send(otherCaller, root + "/time-anchors", new OfflineTimeAnchorInput(otherId, 10000, "MILLISECONDS", "ANDROID_BOOT_COUNT", "7"), Guid.NewGuid().ToString());
+                    Assert.Equal(HttpStatusCode.Created, otherAnchor.StatusCode);
+                    foreign.Add((await otherAnchor.Content.ReadFromJsonAsync<OfflineTimeAnchor>())!);
+                }
+                foreach (var badReference in new[] { "ID", "VERSION", "DEVICE", "ACTOR" })
+                {
+                    var bad = operations.ToArray(); var observation = bad[1].TimeObservation!;
+                    bad[1] = bad[1] with
+                    {
+                        TimeObservation = badReference switch
+                        {
+                            "ID" => observation with { AnchorId = Guid.NewGuid() },
+                            "VERSION" => observation with { AnchorVersion = new string('0', 64) },
+                            _ => observation with { AnchorId = foreign[badReference == "DEVICE" ? 0 : 1].Id, AnchorVersion = foreign[badReference == "DEVICE" ? 0 : 1].Version }
+                        }
+                    };
+                    var badBatch = Guid.NewGuid();
+                    var badManifest = OfflineWorkflowEngine.CanonicalManifest(project, badBatch, registrationId, bad.Select(OfflineWorkflowEngine.Describe).ToArray());
+                    using var rejectedAnchor = await Send(caller, root + "/sync", new OfflineSignedBatchInput(badBatch, registrationId, bad,
+                        OfflinePackageAuthentication.SignClaim(badManifest, keys)), Guid.NewGuid().ToString());
+                    Assert.Equal(HttpStatusCode.Conflict, rejectedAnchor.StatusCode);
+                    Assert.Equal("offline_time_anchor_invalid", (await rejectedAnchor.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+                    Assert.Empty(await db.Set<RepairExecutionStart>().Where(x => x.ItemId == repairItem).ToArrayAsync());
+                }
+            }
             HttpClient importer = caller; string importPath = root + "/sync"; object importInput = input;
             using var recipientKeys = handover ? OfflineDeviceKeys.Generate(source.Pm, Guid.NewGuid().ToString("D")) : null;
             if (recipientKeys is not null)
@@ -793,6 +862,27 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
             Assert.Equal(3, parsed.GetProperty("items").GetArrayLength());
             Assert.All(parsed.GetProperty("items").EnumerateArray(), x => Assert.True(x.GetProperty("durableAcknowledgment").GetBoolean(), x.GetRawText()));
             using var replay = await Send(importer, importPath, importInput, key); Assert.Equal(receipt, await replay.Content.ReadAsStringAsync());
+            if (anchor is not null)
+            {
+                foreach (var timed in parsed.GetProperty("items").EnumerateArray().Where(x => x.GetProperty("kind").GetString() != "REPAIR_ASSESSMENT"))
+                {
+                    var assessment = timed.GetProperty("admission").GetProperty("timeAssessment");
+                    Assert.Equal(expectedTiming, assessment.GetProperty("status").GetString());
+                    Assert.False(assessment.GetProperty("originalTimeVerified").GetBoolean());
+                    Assert.Equal(JsonValueKind.Null, assessment.GetProperty("uncertaintyMilliseconds").ValueKind);
+                }
+                if (!handover)
+                {
+                    var changed = operations.ToArray(); changed[2] = changed[2] with { TimeObservation = changed[2].TimeObservation! with { EventMonotonicMilliseconds = 21101 } };
+                    var changedManifest = OfflineWorkflowEngine.CanonicalManifest(project, batchId, registrationId, changed.Select(OfflineWorkflowEngine.Describe).ToArray());
+                    using var conflict = await Send(caller, root + "/sync", new OfflineSignedBatchInput(batchId, registrationId, changed,
+                        OfflinePackageAuthentication.SignClaim(changedManifest, keys)), Guid.NewGuid().ToString());
+                    Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+                    Assert.Equal("origin_content_conflict", (await conflict.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+                    using var badSignature = await Send(caller, root + "/sync", input with { Operations = changed }, Guid.NewGuid().ToString());
+                    Assert.Equal(HttpStatusCode.BadRequest, badSignature.StatusCode);
+                }
+            }
             return (start, finish, parsed);
         }
 
@@ -863,6 +953,13 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
         RoadGuardSystem.DTOs.Inspections.CrewRepairContext restored = persisted;
         Assert.Null(restored.Attempt!.Review!.Reason);
         Assert.Equal(legacy.Attempt!.Review!.ReviewId, restored.Attempt.Review.ReviewId);
+    }
+
+    private sealed class AnchorClock(DateTimeOffset at) : TimeProvider
+    {
+        private long elapsed;
+        public override DateTimeOffset GetUtcNow() => at.AddTicks(Interlocked.Read(ref elapsed));
+        public void Advance(TimeSpan duration) => Interlocked.Add(ref elapsed, duration.Ticks);
     }
 
     private static Task<HttpResponseMessage> Send(HttpClient client, string path, object input, string key, string? etag = null)

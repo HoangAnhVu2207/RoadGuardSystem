@@ -66,8 +66,8 @@ internal static class RepairExecutionTimeReadback
             currentDecision = null;
         var availability = await NormalOfflineReviewSource.ReadAsync(db, clock, item, token);
         return new(binding.Id, binding.TaskId, binding.AssignmentId,
-            start is null ? null : new(start.Id, start.OriginId, start.OriginalActorId, start.ContentHash, start.ClaimedAt, start.ServerReceivedAt, start.VerifiedOriginalAt, Provenance(start.TimeProvenance)),
-            finish is null ? null : new(finish.Id, finish.OriginId, finish.OriginalActorId, finish.ContentHash, finish.ClaimedAt, finish.ServerReceivedAt, finish.VerifiedOriginalAt, Provenance(finish.TimeProvenance)),
+            start is null ? null : new(start.Id, start.OriginId, start.OriginalActorId, start.ContentHash, start.ClaimedAt, start.ServerReceivedAt, start.VerifiedOriginalAt, Provenance(start.TimeProvenance), await OfflineTimeAssessmentReadback.ReadAsync(db, item.ProjectId, start.Id, start.OriginId, start.OriginalActorId, binding.TaskId, binding.AssignmentId, start.ContentHash, token)),
+            finish is null ? null : new(finish.Id, finish.OriginId, finish.OriginalActorId, finish.ContentHash, finish.ClaimedAt, finish.ServerReceivedAt, finish.VerifiedOriginalAt, Provenance(finish.TimeProvenance), await OfflineTimeAssessmentReadback.ReadAsync(db, item.ProjectId, finish.Id, finish.OriginId, finish.OriginalActorId, binding.TaskId, binding.AssignmentId, finish.ContentHash, token)),
             attempt, reasons.ToArray(), reasons.Count == 0 ? "NOT_REQUIRED" : reasons.Any(x => x.EndsWith("UNVERIFIED", StringComparison.Ordinal)) ? "NO_SUPPORTED_PROOF_SOURCE" : "SOURCE_NOT_READY",
             sync?.Id, sync?.OriginalDueAt, new(availability.Code is null, availability.Code is null ? [] : [availability.Code], currentDecision));
     }

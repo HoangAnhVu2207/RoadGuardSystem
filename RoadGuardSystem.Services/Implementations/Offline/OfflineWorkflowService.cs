@@ -10,8 +10,8 @@ public sealed class OfflineWorkflowService(IOfflineWorkflowRepository repository
     public async Task<OfflineWorkflowResult> ExecuteAsync(Guid actorId, UserRoleCode role, Guid projectId, string action,
         object? input, Guid? resourceId, string? operationKey, string? expectedVersion, CancellationToken cancellationToken)
     {
-        var read = action is "device-get" or "snapshot-get" or "grant-get" or "package-get" or "batch-get" or "origin-get" or "artifact-get";
-        var write = action is "device-register" or "device-revoke" or "snapshot-create" or "grant-issue" or "grant-revoke" or
+        var read = action is "time-anchor-get" or "device-get" or "snapshot-get" or "grant-get" or "package-get" or "batch-get" or "origin-get" or "artifact-get";
+        var write = action is "time-anchor-create" or "device-register" or "device-revoke" or "snapshot-create" or "grant-issue" or "grant-revoke" or
             "package-export" or "package-prepare" or "artifact-register" or "sync" or "import" or "start-reconcile";
         if (!read && !write) return new(400, "validation_error");
         var supervisor = action is "grant-issue" or "grant-revoke" or "package-prepare";

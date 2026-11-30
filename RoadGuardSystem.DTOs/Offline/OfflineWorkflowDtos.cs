@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using RoadGuardSystem.DTOs.Inspections;
 using RoadGuardSystem.DTOs.Repairs;
+using RoadGuardSystem.BusinessObjects.Offline;
 
 namespace RoadGuardSystem.DTOs.Offline;
 
@@ -39,7 +40,8 @@ public sealed record OfflineOperationInput(int SchemaVersion, Guid OriginId, Gui
     Guid OriginalActorId, Guid SourceDeviceId, Guid SnapshotId, Guid TaskId, Guid AssignmentId,
     string TaskVersion, string CorePayloadHash, Guid[] Dependencies, DateTimeOffset? ClaimedFinishedAt,
     FieldStartInput? FieldStart = null, FieldSubmissionInput? FieldSubmission = null,
-    OfflineRepairPayload? Repair = null, FieldTaskActionInput? FieldAction = null)
+    OfflineRepairPayload? Repair = null, FieldTaskActionInput? FieldAction = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflineTimeObservation? TimeObservation = null)
 {
     // MVC validates the record properties without caching a positional constructor mapping.
     // JSON continues to use the positional constructor for the signed transport.
@@ -67,7 +69,8 @@ public sealed record OfflineItemResult(Guid OriginId, string Kind, string State,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflineAdmissionReadback? Admission = null);
 public sealed record OfflineAdmissionReadback(Guid Id, Guid ProjectId, Guid BatchId, Guid SourceBatchId,
     Guid SourceDeviceRegistrationId, Guid OriginId, Guid TaskId, Guid AssignmentId, Guid SnapshotId,
-    Guid OriginalActorId, Guid CurrentImporterId, Guid? GrantId, string Status, OfflineCaptureReadback[] Captures);
+    Guid OriginalActorId, Guid CurrentImporterId, Guid? GrantId, string Status, OfflineCaptureReadback[] Captures,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflineTimeAssessment? TimeAssessment = null);
 public sealed record OfflineCaptureReadback(Guid CaptureOriginId, Guid? FileId, Guid? UploadId,
     string UploadStatus, string Purpose, string MediaType, string ChecksumSha256, long? DeclaredSizeBytes, long? SizeBytes);
 public sealed record OfflineBatchResult(Guid BatchId, OfflineItemResult[] Items,

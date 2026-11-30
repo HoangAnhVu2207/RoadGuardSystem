@@ -672,7 +672,7 @@ public sealed class ManualSwaggerContractTests
         executionTime.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("bindingId", "taskId", "assignmentId", "start", "finish", "attempt", "missingReasons", "reconciliationAvailability", "syncClockId", "originalSyncDueAt", "normalOfflineReview");
         foreach (var name in new[] { "start", "finish", "attempt", "syncClockId", "originalSyncDueAt" }) Assert.True(executionTime.GetProperty(name).GetProperty("nullable").GetBoolean());
         schemas.GetProperty("RepairExecutionEventTimeFact").GetProperty("properties").EnumerateObject().Select(x => x.Name)
-            .Should().BeEquivalentTo("effectId", "originId", "originalActorId", "contentHash", "claimedAt", "serverReceivedAt", "verifiedOriginalAt", "timeProvenance");
+            .Should().BeEquivalentTo("effectId", "originId", "originalActorId", "contentHash", "claimedAt", "serverReceivedAt", "verifiedOriginalAt", "timeProvenance", "timeAssessment");
         executionTime.GetProperty("reconciliationAvailability").GetProperty("enum").EnumerateArray().Select(x => x.GetString())
             .Should().BeEquivalentTo("NOT_REQUIRED", "NO_SUPPORTED_PROOF_SOURCE", "SOURCE_NOT_READY");
         Assert.True(executionTime.GetProperty("normalOfflineReview").GetProperty("nullable").GetBoolean());

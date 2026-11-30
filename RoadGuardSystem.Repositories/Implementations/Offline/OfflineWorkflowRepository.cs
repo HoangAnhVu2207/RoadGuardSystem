@@ -24,6 +24,7 @@ public sealed partial class OfflineWorkflowRepository(RoadGuardDbContext db, Tim
     public async Task<OfflineWorkflowFact> ExecuteAsync(OfflineWorkflowCommand command, OfflineWorkflowAlgorithms algorithms,
         Func<CancellationToken, Task<bool>> currentProjectGuard, CancellationToken cancellationToken)
     {
+        var requestObservedAt = clock.GetUtcNow();
         ArgumentNullException.ThrowIfNull(command); ArgumentNullException.ThrowIfNull(algorithms);
         ArgumentNullException.ThrowIfNull(currentProjectGuard);
         async Task Guard(CancellationToken token)
@@ -36,6 +37,8 @@ public sealed partial class OfflineWorkflowRepository(RoadGuardDbContext db, Tim
                 throw new OfflineAdmissionRejectedException(403, "access_forbidden");
             if (command.Action == "device-revoke")
                 await GuardDeviceResourceAsync(command, token);
+            if (command.Action == "time-anchor-create")
+                await GuardAnchorDeviceAsync(command, token);
             if (command.Action == "snapshot-create")
                 await GuardSnapshotScopeAsync(command, token);
         }
@@ -47,7 +50,7 @@ public sealed partial class OfflineWorkflowRepository(RoadGuardDbContext db, Tim
                 "artifact-register" or "import" or "start-reconcile" or "package-get" or "grant-get" or
                 "artifact-get" or "batch-get" or "origin-get")
                 return await ExecuteTransferAsync(command, algorithms, Guard, cancellationToken);
-            if (command.Action is "device-register" or "device-revoke" or "snapshot-create")
+            if (command.Action is "time-anchor-create" or "device-register" or "device-revoke" or "snapshot-create")
             {
                 if (db.Database.CurrentTransaction is not null)
                     throw new InvalidOperationException("Offline command receipts own their transaction.");
@@ -66,6 +69,7 @@ public sealed partial class OfflineWorkflowRepository(RoadGuardDbContext db, Tim
                             throw new OfflineAdmissionRejectedException(409, "project_not_active");
                         var value = command.Action switch
                         {
+                            "time-anchor-create" => await IssueAnchorAsync(command, requestObservedAt, token),
                             "device-register" => await RegisterDeviceResultAsync(command, token),
                             "device-revoke" => await RevokeDeviceResultAsync(command, token),
                             _ => await CaptureSnapshotAsync(command, token)
@@ -80,6 +84,7 @@ public sealed partial class OfflineWorkflowRepository(RoadGuardDbContext db, Tim
             async Task<OfflineWorkflowFact> Read(CancellationToken token)
             {
                 await Guard(token);
+                if (command.Action == "time-anchor-get") return await ReadAnchorAsync(command, token);
                 if (command.Action == "device-get")
                 {
                     var device = await db.Set<OfflineDeviceRegistration>().AsNoTracking().SingleOrDefaultAsync(row =>

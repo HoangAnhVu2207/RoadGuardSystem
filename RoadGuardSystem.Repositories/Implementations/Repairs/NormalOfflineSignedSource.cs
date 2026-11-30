@@ -48,7 +48,7 @@ internal static class NormalOfflineSignedSource
                 if (batch.AttachedPayloadJson is null || batch.AttachedPayloadHash != Digest(batch.AttachedPayloadJson) ||
                     batch.ContentHash != Digest(batch.SignedDescriptorJson)) continue;
                 var operation = JsonSerializer.Deserialize<OfflineOperationData>(binding.EnvelopeJson, Json);
-                if (operation is null || operation.SchemaVersion != 1 || operation.Kind != kind || operation.OriginId != origin || operation.EffectId != effect ||
+                if (operation is null || operation.SchemaVersion is not (1 or 2) || operation.Kind != kind || operation.OriginId != origin || operation.EffectId != effect ||
                     operation.OriginalActorId != task.CrewId || operation.SourceDeviceId != row.source.DeviceId || operation.TaskId != task.TaskId ||
                     operation.AssignmentId != task.AssignmentId || operation.SnapshotId != row.snapshot.Id || operation.TaskVersion != row.snapshot.TaskVersion ||
                     operation.CorePayloadHash != hash || operation.Repair?.ResourceId != task.ItemId) continue;

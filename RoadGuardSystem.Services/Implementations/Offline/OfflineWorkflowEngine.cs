@@ -1,5 +1,6 @@
 using RoadGuardSystem.DTOs.Offline;
 using RoadGuardSystem.BusinessObjects.Inspections;
+using RoadGuardSystem.BusinessObjects.Offline;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -62,13 +63,19 @@ public static class OfflineWorkflowEngine
     public static OfflineOperationDescriptor Describe(OfflineOperationInput operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
-        if (operation.SchemaVersion != 1 || operation.OriginId == Guid.Empty || operation.EffectId != operation.OriginId ||
+        if (operation.SchemaVersion is not (1 or 2) || operation.SchemaVersion == 1 && operation.TimeObservation is not null ||
+            operation.OriginId == Guid.Empty || operation.EffectId != operation.OriginId ||
             operation.OriginalActorId == Guid.Empty || operation.SourceDeviceId == Guid.Empty || operation.TaskId == Guid.Empty ||
             operation.AssignmentId == Guid.Empty || operation.SnapshotId == Guid.Empty || operation.Dependencies is null ||
             operation.Dependencies.Length > 1000 || operation.Dependencies.Any(x => x == Guid.Empty || x == operation.OriginId) ||
             operation.Dependencies.Distinct().Count() != operation.Dependencies.Length ||
             operation.CorePayloadHash is null || operation.CorePayloadHash.Length != 64 || operation.CorePayloadHash.Any(x => !char.IsAsciiHexDigit(x)))
             throw new ArgumentException("The typed offline envelope is invalid.", nameof(operation));
+        if (operation.SchemaVersion == 2 && operation.Kind is not ("REPAIR_EXECUTION_START" or "REPAIR_EXECUTION_FINISH") ||
+            operation.TimeObservation is { } timing && (timing.AnchorId == Guid.Empty || timing.AnchorVersion is not { Length: 64 } ||
+                timing.AnchorVersion.Any(c => !char.IsAsciiHexDigit(c)) || timing.Unit != "MILLISECONDS" ||
+                !OfflineTimeEvaluator.ContinuityShape(timing.ContinuityKind, timing.ContinuityValue)))
+            throw new ArgumentException("Invalid versioned time observation.", nameof(operation));
         try { if (Convert.FromBase64String(operation.TaskVersion).Length != 8) throw new ArgumentException("A task version is required."); }
         catch (FormatException exception) { throw new ArgumentException("Task version is malformed.", nameof(operation), exception); }
         if (operation.Kind is "FIELD_ACCEPT" or "FIELD_START" or "FIELD_SUBMISSION")

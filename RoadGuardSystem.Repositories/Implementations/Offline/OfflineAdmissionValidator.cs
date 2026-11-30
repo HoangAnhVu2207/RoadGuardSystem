@@ -132,7 +132,7 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var operation = JsonSerializer.Deserialize<OfflineOperationData>(binding.EnvelopeJson, Json)
             ?? throw new OfflineAdmissionRejectedException(403, "offline_admission_proof_unavailable");
-        if (expectedKind is null || expectedKind != binding.Kind || operation.Kind != binding.Kind || operation.SchemaVersion != 1 ||
+        if (expectedKind is null || expectedKind != binding.Kind || operation.Kind != binding.Kind || operation.SchemaVersion is not (1 or 2) ||
             operation.OriginId != binding.OriginId || operation.EffectId != binding.EffectId || operation.TaskId != binding.TaskId ||
             operation.AssignmentId != binding.AssignmentId || operation.OriginalActorId != binding.OriginalActorId ||
             operation.SourceDeviceId != source.DeviceId || operation.SnapshotId != snapshot.Id || operation.TaskVersion != snapshot.TaskVersion ||

@@ -26,7 +26,8 @@ public sealed record OfflineOperationData(int SchemaVersion, Guid OriginId, Guid
     Guid OriginalActorId, Guid SourceDeviceId, Guid SnapshotId, Guid TaskId, Guid AssignmentId,
     string TaskVersion, string CorePayloadHash, Guid[] Dependencies, DateTimeOffset? ClaimedFinishedAt,
     FieldStartData? FieldStart = null, RepairFieldSubmissionData? FieldSubmission = null,
-    OfflineRepairData? Repair = null, FieldActionData? FieldAction = null);
+    OfflineRepairData? Repair = null, FieldActionData? FieldAction = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OfflineTimeObservation? TimeObservation = null);
 public sealed record OfflineSignedBatchData(Guid BatchId, Guid SourceDeviceRegistrationId,
     OfflineOperationData[] Operations, string Signature);
 public sealed record OfflinePackageImportData(Guid BatchId, Guid PackageId, Guid GrantId,
@@ -45,7 +46,8 @@ public sealed record OfflineItemFact(Guid OriginId, string Kind, string State, s
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OfflineAdmissionReadbackFact? Admission = null);
 public sealed record OfflineAdmissionReadbackFact(Guid Id, Guid ProjectId, Guid BatchId, Guid SourceBatchId,
     Guid SourceDeviceRegistrationId, Guid OriginId, Guid TaskId, Guid AssignmentId, Guid SnapshotId,
-    Guid OriginalActorId, Guid CurrentImporterId, Guid? GrantId, string Status, OfflineCaptureReadbackFact[] Captures);
+    Guid OriginalActorId, Guid CurrentImporterId, Guid? GrantId, string Status, OfflineCaptureReadbackFact[] Captures,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OfflineTimeAssessment? TimeAssessment = null);
 public sealed record OfflineCaptureReadbackFact(Guid CaptureOriginId, Guid? FileId, Guid? UploadId,
     string UploadStatus, string Purpose, string MediaType, string ChecksumSha256, long? DeclaredSizeBytes, long? SizeBytes);
 public sealed record OfflineBatchFact(Guid BatchId, OfflineItemFact[] Items,

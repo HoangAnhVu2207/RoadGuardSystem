@@ -74,7 +74,7 @@ public static class OfflineContractMapping
                     new FieldHandoverData(value.FieldAction.Handover.PerformedPortionState,
                         value.FieldAction.Handover.Summary, value.FieldAction.Handover.StartOriginId,
                         value.FieldAction.Handover.SubmissionIds,
-                        value.FieldAction.Handover.RecipientUserId)));
+                        value.FieldAction.Handover.RecipientUserId)), value.TimeObservation);
         if (!JsonSerializer.SerializeToUtf8Bytes(value, Json).AsSpan()
             .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(mapped, Json)))
             throw new ArgumentException("Internal offline mapping changed signed envelope bytes.", nameof(value));
@@ -123,5 +123,5 @@ public static class OfflineContractMapping
             value.SourceDeviceRegistrationId, value.OriginId, value.TaskId, value.AssignmentId, value.SnapshotId,
             value.OriginalActorId, value.CurrentImporterId, value.GrantId, value.Status,
             value.Captures.Select(c => new OfflineCaptureReadback(c.CaptureOriginId, c.FileId, c.UploadId,
-                c.UploadStatus, c.Purpose, c.MediaType, c.ChecksumSha256, c.DeclaredSizeBytes, c.SizeBytes)).ToArray());
+                c.UploadStatus, c.Purpose, c.MediaType, c.ChecksumSha256, c.DeclaredSizeBytes, c.SizeBytes)).ToArray(), value.TimeAssessment);
 }

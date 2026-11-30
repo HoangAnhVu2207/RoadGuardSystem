@@ -6746,6 +6746,65 @@
       "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewDecisionFact",
       "property": "originalTimeVerified",
       "description": "False for NORMAL_OFFLINE_EVIDENCE_V1. Business result acceptance does not verify the execution clock."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeAssessment",
+      "property": "status",
+      "enum": [
+        "METADATA_MISSING",
+        "INSUFFICIENT",
+        "CONSISTENT_UNDER_ASSUMPTIONS",
+        "CONTRADICTORY",
+        "SOURCE_INVALID"
+      ],
+      "description": "Diagnostic at admission; never independently verified original event time."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeAssessment",
+      "property": "algorithm",
+      "enum": [
+        "OFFLINE_MONOTONIC_ESTIMATE_V1"
+      ],
+      "description": "Conditional midpoint estimate; no finite drift/asymmetry bound."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeObservation",
+      "property": "unit",
+      "enum": [
+        "MILLISECONDS"
+      ],
+      "description": "Elapsed realtime including device sleep, not wall-clock time."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeAnchorInput",
+      "property": "unit",
+      "enum": [
+        "MILLISECONDS"
+      ],
+      "description": "Unit of request-send monotonic counter."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeObservation",
+      "property": "continuityKind",
+      "enum": [
+        "ANDROID_BOOT_COUNT",
+        "UNAVAILABLE"
+      ],
+      "description": "Client-declared platform boot count; not hardware attestation. Never invent a random boot ID."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeAnchorInput",
+      "property": "continuityKind",
+      "enum": [
+        "ANDROID_BOOT_COUNT",
+        "UNAVAILABLE"
+      ],
+      "description": "Platform boot count if available; otherwise UNAVAILABLE with null value."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeObservation",
+      "property": "originalExchangeObserved",
+      "description": "True only when the original issuance response and its receive counter were recorded. A later GET/replay is not the original exchange; otherwise false and estimate is unavailable."
     }
   ],
   "queryParameters": [
@@ -7303,6 +7362,89 @@
           "allOf": [
             {
               "clrType": "RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.DTOs.Offline.OfflineOperationInput": {
+      "properties": {
+        "timeObservation": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeObservation"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.Repositories.Offline.OfflineOperationData": {
+      "properties": {
+        "timeObservation": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeObservation"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionEventTimeFact": {
+      "properties": {
+        "timeAssessment": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeAssessment"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.DTOs.Offline.OfflineAdmissionReadback": {
+      "properties": {
+        "timeAssessment": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeAssessment"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.Repositories.Offline.OfflineAdmissionReadbackFact": {
+      "properties": {
+        "timeAssessment": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeAssessment"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeAssessment": {
+      "properties": {
+        "estimatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "signedObservation": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeObservation"
             }
           ]
         }

@@ -29,6 +29,7 @@ public class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptions>
             Description = "RoadGuard JWT access token."
         });
         options.OperationFilter<AuthorizeOperationFilter>();
+        options.OperationFilter<OfflineTimeAnchorOperationFilter>();
         options.OperationFilter<ManualContractOperationFilter>();
         options.OperationFilter<DiscoveryCollectionOperationFilter>();
         options.OperationFilter<NotificationSupervisorOperationFilter>();

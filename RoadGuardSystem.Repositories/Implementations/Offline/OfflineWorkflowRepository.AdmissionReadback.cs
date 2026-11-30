@@ -87,8 +87,11 @@ public sealed partial class OfflineWorkflowRepository
             : captures.Any(c => c.UploadStatus == "FAILED") ? "UPLOAD_FAILED"
             : captures.Any(c => c.UploadStatus != "VERIFIED") ? "WAITING_VERIFICATION"
             : result?.State == "PENDING_DEPENDENCY" && result.Code == "dependency_not_committed" ? "WAITING_DEPENDENCY" : "READY";
+        using var scopeFacts = JsonDocument.Parse(admission.ScopeFactsJson);
         return new(admission.Id, batch.ProjectId, batch.Id, batch.SourceBatchId, batch.SourceDeviceRegistrationId,
             operation.OriginId, operation.TaskId, operation.AssignmentId, operation.SnapshotId,
-            operation.OriginalActorId, admission.CurrentImporterId, admission.GrantId, status, captures.ToArray());
+            operation.OriginalActorId, admission.CurrentImporterId, admission.GrantId, status, captures.ToArray(),
+            scopeFacts.RootElement.TryGetProperty("timeAssessment", out var time)
+                ? time.Deserialize<OfflineTimeAssessment>(Json) : null);
     }
 }

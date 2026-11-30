@@ -7,6 +7,7 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.API.Authorization;
 using RoadGuardSystem.API.Middlewares;
 using RoadGuardSystem.DTOs.Offline;
+using RoadGuardSystem.BusinessObjects.Offline;
 using RoadGuardSystem.Services.Offline;
 
 namespace RoadGuardSystem.API.Controllers;
@@ -27,6 +28,19 @@ public sealed class OfflineWorkflowController(IOfflineWorkflowService service) :
     public Task<IActionResult> RevokeDevice(Guid projectId, Guid registrationId, OfflineDeviceRevokeInput input,
         CancellationToken cancellationToken)
         => Run(projectId, "device-revoke", input, registrationId, cancellationToken);
+
+    /// <summary>Issue a server observation for this actor's registered device.</summary>
+    [HttpPost("time-anchors")]
+    [ProducesResponseType(typeof(OfflineTimeAnchor), 201)]
+    [ProducesResponseType(typeof(OfflineTimeAnchor), 200)]
+    public Task<IActionResult> IssueTimeAnchor(Guid projectId, OfflineTimeAnchorInput input, CancellationToken token)
+        => Run(projectId, "time-anchor-create", input, null, token);
+
+    /// <summary>Read an existing server anchor without renewing it.</summary>
+    [HttpGet("time-anchors/{anchorId:guid}")]
+    [ProducesResponseType(typeof(OfflineTimeAnchor), 200)]
+    public Task<IActionResult> GetTimeAnchor(Guid projectId, Guid anchorId, CancellationToken token)
+        => Run(projectId, "time-anchor-get", null, anchorId, token);
 
     [HttpPost("snapshots")]
     public Task<IActionResult> CaptureSnapshot(Guid projectId, OfflineSnapshotInput input, CancellationToken cancellationToken)
@@ -91,6 +105,7 @@ public sealed class OfflineWorkflowController(IOfflineWorkflowService service) :
     private async Task<IActionResult> Run(Guid projectId, string action, object? input, Guid? resourceId,
         CancellationToken cancellationToken)
     {
+        if (action is "time-anchor-create" or "time-anchor-get") Response.Headers.CacheControl = "private, no-store";
         if (!Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var actor) ||
             !ProjectRoleClaimParser.TryParse(User.FindFirstValue("role"), out var role)) return Error(401, "unauthorized");
         string? key = null;

@@ -69313,6 +69313,200 @@
         "x-roadguard-api-id": "SWG-238",
         "x-contract-evidence": "CURRENT_VERIFIED_SOURCE; execution and business prerequisites are separate."
       }
+    },
+    "/api/v1/projects/{projectId}/offline/time-anchors": {
+      "post": {
+        "tags": [
+          "OfflineWorkflow"
+        ],
+        "description": "Current owner PM/Crew issues a device/project server observation. Idempotent replay retains the same anchor. No task authority or independently verified event time follows.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Persist this key and the exact body before first send. Replay returns the same anchor; a new measurement exchange needs a new key.",
+            "required": true,
+            "schema": {
+              "maxLength": 150,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfflineTimeAnchorInput"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfflineTimeAnchorInput"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfflineTimeAnchorInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineTimeAnchor"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineTimeAnchor"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineTimeAnchor"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineTimeAnchor"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineTimeAnchor"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineTimeAnchor"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ProblemDetails with code and correlationId; see OFFLINE-SERVER-TIME-ANCHORS handoff."
+          },
+          "401": {
+            "description": "ProblemDetails with code and correlationId; see OFFLINE-SERVER-TIME-ANCHORS handoff."
+          },
+          "403": {
+            "description": "ProblemDetails with code and correlationId; see OFFLINE-SERVER-TIME-ANCHORS handoff."
+          },
+          "404": {
+            "description": "ProblemDetails with code and correlationId; see OFFLINE-SERVER-TIME-ANCHORS handoff."
+          },
+          "409": {
+            "description": "ProblemDetails with code and correlationId; see OFFLINE-SERVER-TIME-ANCHORS handoff."
+          },
+          "428": {
+            "description": "ProblemDetails with code and correlationId; see OFFLINE-SERVER-TIME-ANCHORS handoff."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          },
+          {
+            "WebSession": [ ],
+            "CsrfToken": [ ],
+            "AntiforgeryCookie": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/offline/time-anchors/{anchorId}": {
+      "get": {
+        "tags": [
+          "OfflineWorkflow"
+        ],
+        "description": "Current owner reads an existing device/project anchor. Revoked devices cannot use it. GET does not create or renew an anchor.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "anchorId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineTimeAnchor"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineTimeAnchor"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineTimeAnchor"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ProblemDetails with code and correlationId; see OFFLINE-SERVER-TIME-ANCHORS handoff."
+          },
+          "401": {
+            "description": "ProblemDetails with code and correlationId; see OFFLINE-SERVER-TIME-ANCHORS handoff."
+          },
+          "403": {
+            "description": "ProblemDetails with code and correlationId; see OFFLINE-SERVER-TIME-ANCHORS handoff."
+          },
+          "404": {
+            "description": "ProblemDetails with code and correlationId; see OFFLINE-SERVER-TIME-ANCHORS handoff."
+          },
+          "409": {
+            "description": "ProblemDetails with code and correlationId; see OFFLINE-SERVER-TIME-ANCHORS handoff."
+          },
+          "428": {
+            "description": "ProblemDetails with code and correlationId; see OFFLINE-SERVER-TIME-ANCHORS handoff."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          },
+          {
+            "WebSession": [ ]
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -77880,6 +78074,15 @@
           },
           "fieldAction": {
             "$ref": "#/components/schemas/FieldTaskActionInput"
+          },
+          "timeObservation": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OfflineTimeObservation"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -81134,6 +81337,15 @@
             ],
             "type": "string",
             "description": "Stored execution time provenance. A signed import or verified file does not establish original time.",
+            "nullable": true
+          },
+          "timeAssessment": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OfflineTimeAssessment"
+              }
+            ],
             "nullable": true
           }
         },
@@ -86751,6 +86963,15 @@
               "$ref": "#/components/schemas/OfflineCaptureReadback"
             },
             "nullable": true
+          },
+          "timeAssessment": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OfflineTimeAssessment"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -88339,6 +88560,267 @@
           },
           "actorUnavailableReason": {
             "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OfflineTimeAnchorInput": {
+        "type": "object",
+        "properties": {
+          "deviceRegistrationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestSentMonotonicMilliseconds": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "unit": {
+            "enum": [
+              "MILLISECONDS"
+            ],
+            "type": "string",
+            "description": "Unit of request-send monotonic counter.",
+            "nullable": true
+          },
+          "continuityKind": {
+            "enum": [
+              "ANDROID_BOOT_COUNT",
+              "UNAVAILABLE"
+            ],
+            "type": "string",
+            "description": "Platform boot count if available; otherwise UNAVAILABLE with null value.",
+            "nullable": true
+          },
+          "continuityValue": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OfflineTimeAnchor": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deviceRegistrationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deviceRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "keyFingerprint": {
+            "type": "string",
+            "nullable": true
+          },
+          "serverObservedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "serverIssuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requestSentMonotonicMilliseconds": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "unit": {
+            "type": "string",
+            "nullable": true
+          },
+          "continuityKind": {
+            "type": "string",
+            "nullable": true
+          },
+          "continuityValue": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "string",
+            "nullable": true
+          },
+          "validity": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OfflineTimeObservation": {
+        "type": "object",
+        "properties": {
+          "anchorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "anchorVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "unit": {
+            "enum": [
+              "MILLISECONDS"
+            ],
+            "type": "string",
+            "description": "Elapsed realtime including device sleep, not wall-clock time.",
+            "nullable": true
+          },
+          "anchorReceivedMonotonicMilliseconds": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "eventMonotonicMilliseconds": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "continuityKind": {
+            "enum": [
+              "ANDROID_BOOT_COUNT",
+              "UNAVAILABLE"
+            ],
+            "type": "string",
+            "description": "Client-declared platform boot count; not hardware attestation. Never invent a random boot ID.",
+            "nullable": true
+          },
+          "continuityValue": {
+            "type": "string",
+            "nullable": true
+          },
+          "originalExchangeObserved": {
+            "type": "boolean",
+            "description": "True only when the original issuance response and its receive counter were recorded. A later GET/replay is not the original exchange; otherwise false and estimate is unavailable."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OfflineTimeAssessment": {
+        "type": "object",
+        "properties": {
+          "algorithm": {
+            "enum": [
+              "OFFLINE_MONOTONIC_ESTIMATE_V1"
+            ],
+            "type": "string",
+            "description": "Conditional midpoint estimate; no finite drift/asymmetry bound.",
+            "nullable": true
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "enum": [
+              "METADATA_MISSING",
+              "INSUFFICIENT",
+              "CONSISTENT_UNDER_ASSUMPTIONS",
+              "CONTRADICTORY",
+              "SOURCE_INVALID"
+            ],
+            "type": "string",
+            "description": "Diagnostic at admission; never independently verified original event time.",
+            "nullable": true
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "anchorId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "anchorVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "signedObservation": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OfflineTimeObservation"
+              }
+            ],
+            "nullable": true
+          },
+          "serverObservedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "estimatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "roundTripMilliseconds": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "serverProcessingMilliseconds": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "claimedMinusEstimateMilliseconds": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "uncertaintyMilliseconds": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "uncertaintyStatus": {
+            "type": "string",
+            "nullable": true
+          },
+          "trust": {
+            "type": "string",
+            "nullable": true
+          },
+          "originalTimeVerified": {
+            "type": "boolean"
+          },
+          "admissionId": {
+            "type": "string",
+            "format": "uuid",
             "nullable": true
           }
         },

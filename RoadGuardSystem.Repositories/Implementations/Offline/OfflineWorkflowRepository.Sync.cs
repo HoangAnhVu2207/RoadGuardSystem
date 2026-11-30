@@ -90,15 +90,20 @@ public sealed partial class OfflineWorkflowRepository
                     .AsNoTracking().SingleOrDefaultAsync(token);
                 if (admission is null)
                 {
-                    admission = OfflineOperationAdmission.Record(Guid.NewGuid(), command.ProjectId, batch.Id, binding.Id,
-                        command.ActorId, command.Role, imported?.GrantId, JsonSerializer.Serialize(new
-                        {
-                            operation.TaskId,
-                            operation.AssignmentId,
-                            operation.SnapshotId,
-                            sourceRegistrationId = source.Id,
-                            claimStatus = "SIGNED_ORIGIN_UNVERIFIED_TIME"
-                        }, Json), clock.GetUtcNow());
+                    var admissionId = Guid.NewGuid();
+                    var timeAssessment = await AssessTimeAsync(command.ProjectId, source, operation, token);
+                    if (timeAssessment is not null) timeAssessment = timeAssessment with { AdmissionId = admissionId };
+                    var scopeFacts = JsonSerializer.SerializeToNode(new
+                    {
+                        operation.TaskId,
+                        operation.AssignmentId,
+                        operation.SnapshotId,
+                        sourceRegistrationId = source.Id,
+                        claimStatus = "SIGNED_ORIGIN_UNVERIFIED_TIME"
+                    }, Json)!.AsObject();
+                    if (timeAssessment is not null) scopeFacts["timeAssessment"] = JsonSerializer.SerializeToNode(timeAssessment, Json);
+                    admission = OfflineOperationAdmission.Record(admissionId, command.ProjectId, batch.Id, binding.Id,
+                        command.ActorId, command.Role, imported?.GrantId, scopeFacts.ToJsonString(Json), clock.GetUtcNow());
                     db.Add(admission); await db.SaveChangesAsync(token);
                 }
                 admissions.Add(operation.OriginId, admission);

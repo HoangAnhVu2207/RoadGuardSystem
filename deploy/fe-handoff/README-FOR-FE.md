@@ -1,3 +1,5 @@
+[Mốc server và estimate Offline cho Mobile/Web](OFFLINE-SERVER-TIME-ANCHORS.md) — không xác minh giờ gốc; tiếp nối nghiệm thu NORMAL Offline.
+
 # RoadGuard FE handoff — preparation
 
 [NORMAL Offline: PM xác nhận kết quả theo chứng cứ](NORMAL-OFFLINE-EVIDENCE-ACCEPTANCE.md) — command review tường minh, giữ original time UNKNOWN và Supervisor final riêng.

@@ -14,7 +14,8 @@ namespace RoadGuardSystem.Repositories.Implementations.Processing;
 /// <summary>SQL boundary for per-video REAL transport; network and model calls stay outside transactions.</summary>
 public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVideoWorkRepository
 {
-    public async Task<AiVideoSource?> NextSourceAsync(string logicalConfigurationIdentity, CancellationToken ct, IReadOnlySet<Guid>? excludedDatasetIds = null)
+    public async Task<AiVideoSource?> NextSourceAsync(string logicalConfigurationIdentity, CancellationToken ct,
+        IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null)
     {
         // Only explicit post-submission intents are eligible; enabling this worker never sweeps historical data.
         var intents = db.OutboxMessages.AsNoTracking().Where(x => x.MessageType == "ai.real.dataset_submitted.v1");
@@ -33,7 +34,11 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
             if (row is null) continue;
             foreach (var fileId in VideoIds(row.SourceManifest))
             {
-                if (await db.Set<AiVideoWorkItem>().AsNoTracking().AnyAsync(x => x.DatasetId == datasetId && x.SourceVideoFileId == fileId && x.LogicalConfigurationIdentity == logicalConfigurationIdentity, ct)) continue;
+                // The durable job with the old frame budget stays in history. Only its frame-limit failure can be redispatched.
+                if (await db.AiVideoWorkItems.AsNoTracking().AnyAsync(x => x.DatasetId == datasetId && x.SourceVideoFileId == fileId &&
+                    (x.LogicalConfigurationIdentity == expandedFrameIdentity ||
+                     x.LogicalConfigurationIdentity == logicalConfigurationIdentity &&
+                     (expandedFrameIdentity == null || x.State != AiVideoWorkState.TerminalFailed || x.ErrorCode != "FRAME_LIMIT_EXCEEDED")), ct)) continue;
                 var rejectedKey = RejectedKey(datasetId, fileId, logicalConfigurationIdentity);
                 if (await db.OutboxMessages.AsNoTracking().AnyAsync(x => x.MessageType == "ai.real.source_rejected.v1" && x.PayloadJson == rejectedKey, ct)) continue;
                 var source = await SourceAsync(datasetId, row.ProjectId, fileId, ct);

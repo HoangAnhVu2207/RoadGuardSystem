@@ -12,7 +12,8 @@ public sealed record AiProposedDetection(Guid Id, Guid FrameArtifactId, string S
     string TypeCode, decimal Confidence, string PayloadJson);
 public interface IAiVideoWorkRepository
 {
-    Task<AiVideoSource?> NextSourceAsync(string logicalConfigurationIdentity, CancellationToken ct, IReadOnlySet<Guid>? excludedDatasetIds = null);
+    Task<AiVideoSource?> NextSourceAsync(string logicalConfigurationIdentity, CancellationToken ct,
+        IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null);
     Task RecordSourceFailureAsync(AiVideoSource source, string logicalConfigurationIdentity, string errorCode, CancellationToken ct);
     Task<Guid> PrepareAsync(AiVideoSource source, AiPreparedVideo p, IReadOnlyDictionary<string, string> classMap, CancellationToken ct);
     Task<AiVideoWorkItem?> ClaimAsync(string owner, DateTimeOffset now, TimeSpan lease, CancellationToken ct);

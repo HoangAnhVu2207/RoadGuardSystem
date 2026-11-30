@@ -18,6 +18,7 @@ public sealed record AiWorkerStatus(Guid AttemptId, string State, bool Cancellat
 /// <summary>Strict private wire parser. Errors deliberately exclude remote values and bodies.</summary>
 public static class AiWorkerWireContract
 {
+    internal const int MaximumFrameCount = 10_000;
     public static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private static readonly string[] AdmissionFields = ["contractVersion", "projectId", "jobId", "attemptId", "datasetId", "sourceVideoFileId", "manifestHash", "modelVersionId", "checkpointSha256", "preprocessingVersion", "configVersion", "inputSha256", "inputBytes", "inputWidth", "inputHeight", "inputDurationMs", "sampleFps", "maxFrames"];
     private static readonly HashSet<string> Classes = ["alligator crack", "longitudinal crack", "oblique crack", "pothole", "repair", "transverse crack"];
@@ -67,7 +68,7 @@ public static class AiWorkerWireContract
             Hash(e.GetProperty("checkpointSha256")), Version(e.GetProperty("preprocessingVersion")), Version(e.GetProperty("configVersion")), Hash(e.GetProperty("inputSha256")),
             Integer(e.GetProperty("inputBytes"), 1, long.MaxValue), (int)Integer(e.GetProperty("inputWidth"), 1, 16384),
             (int)Integer(e.GetProperty("inputHeight"), 1, 16384), (int)Integer(e.GetProperty("inputDurationMs"), 1, int.MaxValue), fps,
-            (int)Integer(e.GetProperty("maxFrames"), 1, 10000));
+            (int)Integer(e.GetProperty("maxFrames"), 1, MaximumFrameCount));
     }
     private static AiWorkerArtifact Artifact(JsonElement e, string media, bool frame = false)
     {

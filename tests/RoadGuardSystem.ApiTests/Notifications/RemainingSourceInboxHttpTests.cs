@@ -259,8 +259,20 @@ public sealed class RemainingSourceInboxHttpTests(AuthenticationSqlServerFixture
         var get = await client.GetAsync(path);
         Assert.True(get.StatusCode == HttpStatusCode.OK, logs.CombinedEntries);
         var dto = await get.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(new[] { "id", "message", "occurredAt", "priority", "priorityEvaluatedAt", "priorityPolicy", "priorityReasonCode", "read", "resourceId", "version" },
+        Assert.Equal(new[] { "id", "message", "metadata", "occurredAt", "priority", "priorityEvaluatedAt", "priorityPolicy", "priorityReasonCode", "read", "resourceId", "version" },
             dto.EnumerateObject().Select(property => property.Name).Order().ToArray());
+        var metadata = dto.GetProperty("metadata");
+        var persistedScope = await db.Set<H6NotificationScopeRow>().AsNoTracking().SingleAsync(x => x.NotificationId == notification.Id);
+        if (persistedScope.OccurrenceId is not null)
+        {
+            Assert.Equal(persistedScope.EventType, metadata.GetProperty("eventCode").GetString());
+            Assert.Equal("SYSTEM", metadata.GetProperty("senderKind").GetString());
+            Assert.Equal(persistedScope.ProjectId, metadata.GetProperty("projectId").GetGuid());
+            var resolvedScope = await client.GetFromJsonAsync<JsonElement>(path + "/scope");
+            Assert.Equal(metadata.GetProperty("eventCode").GetString(), resolvedScope.GetProperty("eventCode").GetString());
+            Assert.Equal(metadata.GetProperty("senderKind").GetString(), resolvedScope.GetProperty("senderKind").GetString());
+        }
+        else Assert.All(metadata.EnumerateObject(), property => Assert.Equal(JsonValueKind.Null, property.Value.ValueKind));
         Assert.Equal(sourceId, dto.GetProperty("resourceId").GetGuid()); Assert.Equal(notification.Body, dto.GetProperty("message").GetString());
         var version0 = dto.GetProperty("version").GetString()!; Assert.Equal("\"" + version0 + "\"", get.Headers.ETag!.Tag);
         var page = await (await client.GetAsync("/api/v1/notifications?limit=1")).Content.ReadFromJsonAsync<JsonElement>();

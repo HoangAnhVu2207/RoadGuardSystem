@@ -16,4 +16,4 @@ public sealed record SurveyPlanV2ResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SurveyPlanOccurrenceDto>? Occurrences = null);
 
 public sealed record SurveyPlanOccurrenceDto(
-    Guid Id, DateTimeOffset PlannedStartAt, DateTimeOffset PlannedEndAt, string Status, Guid? SurveyPlanId);
+    Guid Id, DateTimeOffset PlannedStartAt, DateTimeOffset PlannedEndAt, string Status, Guid? SurveyPlanId, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Version = null);

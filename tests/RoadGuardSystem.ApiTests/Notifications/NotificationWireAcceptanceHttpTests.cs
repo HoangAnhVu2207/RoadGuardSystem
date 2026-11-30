@@ -151,7 +151,14 @@ public sealed class NotificationWireAcceptanceHttpTests(AuthenticationSqlServerF
     private static void Fields(JsonElement json, params string[] names) => Assert.Equal(names.Order(), json.EnumerateObject().Select(p => p.Name).Order());
     private static void AssertNotification(JsonElement value, Notification row, bool read)
     {
-        Fields(value, "id", "message", "resourceId", "read", "occurredAt", "version", "priority", "priorityPolicy", "priorityReasonCode", "priorityEvaluatedAt");
+        if (read) Fields(value, "id", "message", "resourceId", "read", "occurredAt", "version", "priority", "priorityPolicy", "priorityReasonCode", "priorityEvaluatedAt");
+        else
+        {
+            Fields(value, "id", "message", "resourceId", "read", "occurredAt", "version", "priority", "priorityPolicy", "priorityReasonCode", "priorityEvaluatedAt", "metadata");
+            var metadata = value.GetProperty("metadata");
+            Fields(metadata, "eventCode", "senderKind", "projectId", "taskId", "taskProjectId", "taskCode", "datasetId", "assessmentId");
+            foreach (var field in metadata.EnumerateObject()) Assert.Equal(JsonValueKind.Null, field.Value.ValueKind);
+        }
         Assert.Equal(read ? null : "UNKNOWN", value.GetProperty("priority").GetString());
         Assert.Equal(row.Id, value.GetProperty("id").GetGuid()); Assert.Equal(row.Body, value.GetProperty("message").GetString());
         Assert.Equal(row.SourceEntityId, value.GetProperty("resourceId").GetGuid()); Assert.Equal(read, value.GetProperty("read").GetBoolean());

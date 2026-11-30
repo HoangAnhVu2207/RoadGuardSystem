@@ -22,12 +22,12 @@ public sealed partial class H6ProtectedNotificationRepository : INotificationRep
     public Task<NotificationReadView?> GetAsync(Guid recipientUserId, Guid notificationId, CancellationToken cancellationToken = default)
         => ReadAsync<NotificationReadView?>(recipientUserId, async (role, token) =>
         {
-            var view = await Visible(recipientUserId, role).AsNoTracking().Where(row => row.Id == notificationId)
-                .Select(row => new NotificationReadView(row.Id, row.Body, row.SourceEntityId, row.ReadAt != null, row.OccurredAtUtc, row.RowVersion))
-                .SingleOrDefaultAsync(token);
-            if (view is null) return null;
+            var row = await Visible(recipientUserId, role).AsNoTracking().SingleOrDefaultAsync(row => row.Id == notificationId, token);
+            if (row is null) return null;
+            var view = View(row);
+            var metadata = await ReadMetadataAsync([row], token);
             var priority = await ReadPrioritiesAsync([view.Id], clock.GetUtcNow().ToUniversalTime(), token);
-            return view with { Priority = priority[view.Id] };
+            return view with { Priority = priority[view.Id], Metadata = metadata[view.Id] };
         }, () => null, cancellationToken);
 
     public Task<NotificationPageReadResult> ListAsync(Guid recipientUserId, DateTimeOffset? beforeOccurredAtUtc,
@@ -43,13 +43,13 @@ public sealed partial class H6ProtectedNotificationRepository : INotificationRep
                 query = query.Where(row => row.OccurredAtUtc < at || row.OccurredAtUtc == at && row.Id.CompareTo(id) < 0);
             }
             var rows = await query.OrderByDescending(row => row.OccurredAtUtc).ThenByDescending(row => row.Id).Take(limit + 1)
-                .Select(row => new NotificationReadView(row.Id, row.Body, row.SourceEntityId, row.ReadAt != null, row.OccurredAtUtc, row.RowVersion))
                 .ToListAsync(token);
             var more = rows.Count > limit; if (more) rows.RemoveAt(rows.Count - 1);
             var last = more ? rows[^1] : null;
             var now = clock.GetUtcNow().ToUniversalTime();
             var priorities = await ReadPrioritiesAsync(rows.Select(row => row.Id).ToArray(), now, token);
-            return new NotificationPageReadResult(rows.Select(row => row with { Priority = priorities[row.Id] }).ToArray(),
+            var metadata = await ReadMetadataAsync(rows.ToArray(), token);
+            return new NotificationPageReadResult(rows.Select(row => View(row) with { Priority = priorities[row.Id], Metadata = metadata[row.Id] }).ToArray(),
                 last?.OccurredAtUtc, last?.Id, now);
         }, () => new NotificationPageReadResult([], null, null, clock.GetUtcNow()), cancellationToken);
     }

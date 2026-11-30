@@ -130,6 +130,7 @@ public sealed class NotificationService : INotificationService
             value.OccurredAtUtc,
             Convert.ToBase64String(value.RowVersion))
         {
+            Metadata = value.Metadata is { } m ? new(m.EventCode, m.SenderKind, m.ProjectId, m.TaskId, m.TaskProjectId, m.TaskCode, m.DatasetId, m.AssessmentId) : null,
             Priority = value.Priority?.Value,
             PriorityPolicy = value.Priority is null ? null : NotificationPriorityFact.Policy,
             PriorityReasonCode = value.Priority?.ReasonCode,

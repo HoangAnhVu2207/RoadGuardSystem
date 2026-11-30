@@ -51,6 +51,22 @@ public sealed class SurveyV2Controller : ControllerBase
         };
     }
 
+    [Authorize, RoadGuardSystem.API.Authentication.WebCookieEligible]
+    [HttpPost("survey-plans/{planId:guid}/occurrences/{occurrenceId:guid}/postpone")]
+    [ProducesResponseType<SurveyPlanOccurrenceDto>(200)]
+    public async Task<IActionResult> PostponeOccurrence(Guid planId, Guid occurrenceId, PostponeSurveyOccurrenceRequestDto request,
+        [FromHeader(Name = "Idempotency-Key")] string? key, [FromHeader(Name = "If-Match")] string? version, CancellationToken token)
+    {
+        if (!TryGetActor(out var actor, out var role)) return ProblemResponse(401, ApiErrorCodes.Unauthorized, "Unauthorized");
+        if (Request.Headers["Idempotency-Key"].Count != 1 || Request.Headers.IfMatch.Count != 1 || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(version))
+            return ProblemResponse(428, ApiErrorCodes.ValidationError, "Required precondition headers are missing");
+        var result = await _service.PostponeOccurrenceAsync(actor, role, planId, occurrenceId, request, key, version, CorrelationId(), token);
+        if (result.ScheduleError is { } error) return ScheduleProblem(error);
+        if (result.Code is not null) return ProblemResponse(result.Status, result.Code, "Occurrence postponement failed");
+        if (result.Occurrence is { } occurrence) { Response.Headers.ETag = $"\"{occurrence.Version}\""; return Ok(occurrence); }
+        return ProblemResponse(result.Status, "not_found", "Occurrence not found");
+    }
+
     [Authorize]
     [HttpPost("survey-plans/{planId:guid}/postpone")]
     [RoadGuardSystem.API.Authentication.WebCookieEligible]
@@ -171,6 +187,7 @@ public sealed class SurveyV2Controller : ControllerBase
     {
         if (!TryGetActor(out var actor, out var role)) return ProblemResponse(401, ApiErrorCodes.Unauthorized, "Unauthorized");
         var result = await _service.ReadResourceAsync(actor, role, id, resource, token);
+        if (resource == "plan") Response.Headers.CacheControl = "no-store";
         if (result.Version is not null) Response.Headers.ETag = $"\"{result.Version}\"";
         return result.Status == SurveyV2ServiceStatus.Success ? Ok(result.Value) : result.Status == SurveyV2ServiceStatus.Forbidden ?
             ProblemResponse(403, ApiErrorCodes.AccessForbidden, "Forbidden") : ProblemResponse(404, ApiErrorCodes.NotFound, "Not found");

@@ -1,5 +1,7 @@
 # RoadGuard FE handoff — preparation
 
+[FIELD, lịch bảo hành, DueAt và metadata thông báo](FIELD-SCHEDULE-NOTIFICATION-CLOSEOUT.md) — source tích hợp leader; phân biệt kiểm SQL cô lập với runtime chưa xác minh.
+
 [FIELD Web/Mobile readback và actor coverage](FIELD-WEB-READBACK-COVERAGE-ACTORS.md).
 
 [Đối chiếu phản ánh cho PM trên Web và Mobile](REPORT-POSSIBLE-MATCHES.md).

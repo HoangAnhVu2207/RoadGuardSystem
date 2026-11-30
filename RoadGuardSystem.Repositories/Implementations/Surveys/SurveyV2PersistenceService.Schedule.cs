@@ -67,7 +67,7 @@ public sealed partial class SurveyV2PersistenceService
 
     private static SurveyV2OccurrenceView ToOccurrenceView(SurveyPlanOccurrence occurrence, SurveyPlanStatus? status)
         => new(occurrence.Id, occurrence.PlannedStartAt, occurrence.PlannedEndAt,
-            status?.ToString() ?? "Scheduled", occurrence.SurveyPlanId);
+            status?.ToString() ?? "Scheduled", occurrence.SurveyPlanId, Convert.ToBase64String(occurrence.RowVersion));
 
     private async Task<IReadOnlyList<SurveyV2OccurrenceView>?> ReadOccurrencesAsync(Guid planId, CancellationToken token)
     {

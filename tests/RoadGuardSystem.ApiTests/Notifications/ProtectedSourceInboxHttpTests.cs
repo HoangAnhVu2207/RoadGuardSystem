@@ -86,12 +86,36 @@ public sealed class ProtectedSourceInboxHttpTests(AuthenticationSqlServerFixture
         Assert.Equal(before.Body, dto.GetProperty("message").GetString());
         Assert.Equal(before.SourceEntityId, dto.GetProperty("resourceId").GetGuid());
         Assert.Equal(before.OccurredAtUtc, dto.GetProperty("occurredAt").GetDateTimeOffset());
-        Assert.Equal(new[] { "id", "message", "occurredAt", "priority", "priorityEvaluatedAt", "priorityPolicy", "priorityReasonCode", "read", "resourceId", "version" },
+        Assert.Equal(new[] { "id", "message", "metadata", "occurredAt", "priority", "priorityEvaluatedAt", "priorityPolicy", "priorityReasonCode", "read", "resourceId", "version" },
             dto.EnumerateObject().Select(property => property.Name).Order().ToArray()); // Finite public projection; no recipient, storage URL/key or private report metadata.
         var auditCount = await query.Set<H6NotificationAuditRow>().CountAsync(x => x.NotificationId == notificationId);
         Assert.True(auditCount > 0);
         var scope = await query.Set<H6NotificationScopeRow>().AsNoTracking().SingleAsync(x => x.NotificationId == notificationId);
         Assert.NotEqual("UNKNOWN_PROTECTED", scope.Classification);
+        if (Environment.GetEnvironmentVariable("RG_CLOSEOUT_EVIDENCE") is { } evidenceDirectory)
+        {
+            Directory.CreateDirectory(evidenceDirectory);
+            await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "notification-" + kind + ".json"), dto.GetRawText());
+        }
+        var metadata = dto.GetProperty("metadata");
+        Assert.Equal(new[] { "assessmentId", "datasetId", "eventCode", "projectId", "senderKind", "taskCode", "taskId", "taskProjectId" }, metadata.EnumerateObject().Select(x => x.Name).Order());
+        if (kind == "PASSWORD")
+            foreach (var field in metadata.EnumerateObject()) Assert.Equal(JsonValueKind.Null, field.Value.ValueKind);
+        else
+        {
+            Assert.Equal(scope.EventType, metadata.GetProperty("eventCode").GetString());
+            Assert.Equal("SYSTEM", metadata.GetProperty("senderKind").GetString());
+            Assert.Equal(scope.ProjectId, metadata.GetProperty("projectId").GetGuid());
+            var scopeResponse = await client.GetFromJsonAsync<JsonElement>(path + "/scope");
+            Assert.Equal(metadata.GetProperty("eventCode").GetString(), scopeResponse.GetProperty("eventCode").GetString());
+            Assert.Equal(metadata.GetProperty("taskId").GetGuid(), scopeResponse.GetProperty("taskId").GetGuid());
+            var navigationTaskId = metadata.GetProperty("taskId").GetGuid();
+            var storedCode = await query.FieldInspectionTasks.Where(x => x.Id == navigationTaskId).Select(x => x.TaskCode).SingleAsync();
+            Assert.Equal(storedCode, metadata.GetProperty("taskCode").GetString());
+        }
+        var pageMetadata = (await client.GetFromJsonAsync<JsonElement>("/api/v1/notifications?limit=100")).GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == notificationId).GetProperty("metadata");
+        Assert.Equal(metadata.GetRawText(), pageMetadata.GetRawText());
+
         var version = dto.GetProperty("version").GetString()!; Assert.Equal("\"" + version + "\"", get.Headers.ETag!.Tag);
         Assert.Contains(notificationId.ToString(), await (await client.GetAsync("/api/v1/notifications?limit=1")).Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(notificationId.ToString(), await (await wrong.GetAsync("/api/v1/notifications")).Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);

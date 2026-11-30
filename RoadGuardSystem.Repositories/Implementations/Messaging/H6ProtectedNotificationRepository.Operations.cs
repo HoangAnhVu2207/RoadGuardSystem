@@ -34,6 +34,7 @@ public sealed partial class H6ProtectedNotificationRepository
         {
             var notification = await Visible(actorId, role).AsNoTracking().SingleOrDefaultAsync(row => row.Id == notificationId, token);
             if (notification is null) return null;
+            var metadata = (await ReadMetadataAsync([notification], token))[notificationId];
             var scope = await db.Set<H6NotificationScopeRow>().AsNoTracking().SingleOrDefaultAsync(row => row.NotificationId == notificationId, token);
             var occurrence = scope?.OccurrenceId is Guid occurrenceId
                 ? await db.Set<H6NotificationOccurrenceRow>().AsNoTracking().SingleOrDefaultAsync(row => row.Id == occurrenceId, token) : null;
@@ -75,16 +76,14 @@ public sealed partial class H6ProtectedNotificationRepository
             return new(notificationId, scope?.ProjectId, scope?.OccurrenceId, scope?.Classification ?? "UNRESOLVED",
                 scope?.SourceKind ?? notification.SourceEntityType, scope?.SourceId ?? notification.SourceEntityId,
                 notification.EventType, scope?.ResolverVersion ?? "legacy-visible.v1", notification.Title,
-                NotificationPriorityFact.Policy, occurrence is not null ? "SYSTEM" : "UNKNOWN", deadlines,
+                NotificationPriorityFact.Policy, metadata.SenderKind ?? "UNKNOWN", deadlines,
                 (await ReadPrioritiesAsync([notificationId], clock.GetUtcNow().ToUniversalTime(), token))[notificationId])
             {
                 DatasetId = datasetId,
                 AssessmentId = assessmentId,
                 TaskId = navigationTask,
                 TaskProjectId = navigationProject,
-                EventCode = occurrence is not null && scope is not null && occurrence.SourceId == scope.SourceId &&
-                    occurrence.ProjectId == scope.ProjectId && occurrence.SourceKind == scope.SourceKind && occurrence.EventType == scope.EventType &&
-                    NotificationRegisteredTypes.Owns(occurrence.EventType) ? occurrence.EventType : null
+                EventCode = metadata.EventCode
             };
         }, () => null, cancellationToken, authenticatedRole);
     public Task<H6ClockPageFact> ClocksPageAsync(Guid actorId, UserRoleCode authenticatedRole, Guid projectId,

@@ -87,6 +87,75 @@ public sealed class P2SurveyV2ApiTests
         Assert.Equal(expectedCount, slots.Length);
         Assert.Equal(expectedCount, result.GetProperty("occurrenceCount").GetInt32());
         Assert.Equal(expectedLastDate, result.GetProperty("lastPlannedAt").GetDateTimeOffset().ToOffset(TimeSpan.FromHours(7)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        // Move one unmaterialized occurrence directly, without creating an artificial task/plan.
+        using var webManager = await WebCookieTestClient.Login(factory, manager.Email!);
+        var pending = slots[2]; var pendingId = pending.GetProperty("id").GetGuid();
+        var pendingVersion = "\"" + pending.GetProperty("version").GetString() + "\"";
+        var occurrencePath = $"/api/v1/survey-plans/{planId}/occurrences/{pendingId}/postpone";
+        var moveKey = Guid.NewGuid().ToString();
+        var moveBody = new { plannedAt = pending.GetProperty("plannedStartAt").GetDateTimeOffset().AddDays(1), reason = "Move one pending occurrence" };
+        using var moveRequest = new HttpRequestMessage(HttpMethod.Post, occurrencePath) { Content = JsonContent.Create(moveBody) };
+        moveRequest.Headers.Add("Idempotency-Key", moveKey); moveRequest.Headers.Add("If-Match", pendingVersion);
+        using var webSupervisor = await WebCookieTestClient.Login(factory, supervisor.Email!);
+        using (var denied = await Move(webSupervisor, moveBody, Guid.NewGuid().ToString(), pendingVersion)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        var outsidePm = await _sql.CreateUserAsync("occurrence-outside-" + Guid.NewGuid().ToString("N"), "Current1!", UserRoleCode.ProjectManager);
+        using var webOutside = await WebCookieTestClient.Login(factory, outsidePm.Email!);
+        using (var denied = await Move(webOutside, moveBody, Guid.NewGuid().ToString(), pendingVersion)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        webManager.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using (var denied = await Move(webManager, moveBody, Guid.NewGuid().ToString(), pendingVersion)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        await WebCookieTestClient.RefreshCsrf(webManager);
+        using var movedResponse = await webManager.SendAsync(moveRequest);
+        Assert.True(movedResponse.StatusCode == HttpStatusCode.OK, await movedResponse.Content.ReadAsStringAsync());
+        var moved = await movedResponse.Content.ReadFromJsonAsync<JsonElement>();
+        if (Environment.GetEnvironmentVariable("RG_CLOSEOUT_EVIDENCE") is { } evidenceDirectory)
+        {
+            Directory.CreateDirectory(evidenceDirectory);
+            await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "schedule-" + frequency + ".json"), JsonSerializer.Serialize(new { environment = "ISOLATED_SQL_HTTP", projectId, planId, initial = result, moved }));
+        }
+        Assert.Equal(pendingId, moved.GetProperty("id").GetGuid());
+        Assert.Null(moved.GetProperty("surveyPlanId").GetString());
+        Assert.Equal(moveBody.plannedAt, moved.GetProperty("plannedStartAt").GetDateTimeOffset());
+        Assert.NotEqual(pending.GetProperty("version").GetString(), moved.GetProperty("version").GetString());
+        using var moveReplay = await Post(occurrencePath, moveBody, moveKey, pendingVersion);
+        Assert.Equal(moved.GetRawText(), (await moveReplay.Content.ReadFromJsonAsync<JsonElement>()).GetRawText());
+        using var staleOccurrence = await Post(occurrencePath, moveBody, version: pendingVersion);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, staleOccurrence.StatusCode);
+        using (var outsideWarranty = await Move(webManager, new { plannedAt = "2027-09-02T08:00:00+07:00", reason = "TEST_ONLY outside warranty" }, Guid.NewGuid().ToString(), movedResponse.Headers.ETag!.Tag))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, outsideWarranty.StatusCode);
+            Assert.Equal("survey_outside_warranty", (await outsideWarranty.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        }
+        using (var collision = await Move(webManager, new { plannedAt = slots[1].GetProperty("plannedStartAt").GetDateTimeOffset(), reason = "TEST_ONLY duplicate slot" }, Guid.NewGuid().ToString(), movedResponse.Headers.ETag!.Tag))
+            Assert.Equal(HttpStatusCode.Conflict, collision.StatusCode);
+        using (var materialized = await Post($"/api/v1/survey-plans/{planId}/occurrences/{slots[0].GetProperty("id").GetGuid()}/postpone", moveBody, version: '"' + slots[0].GetProperty("version").GetString() + '"'))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, materialized.StatusCode);
+            Assert.Equal("survey_occurrence_materialized", (await materialized.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        }
+        using var afterMove = await client.GetAsync($"/api/v1/survey-plans/{planId}");
+        var currentSlots = (await afterMove.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("occurrences").EnumerateArray().ToArray();
+        Assert.Equal(expectedCount, currentSlots.Length);
+        foreach (var original in slots.Where(x => x.GetProperty("id").GetGuid() != pendingId))
+        {
+            var current = currentSlots.Single(x => x.GetProperty("id").GetGuid() == original.GetProperty("id").GetGuid());
+            Assert.Equal(original.GetRawText(), current.GetRawText());
+        }
+        await using (var movedDb = _sql.CreateDbContext())
+        {
+            Assert.Single(await movedDb.SurveyPlans.Where(x => x.ProjectId == projectId).ToArrayAsync());
+            Assert.Empty(await movedDb.SurveyRequests.Where(x => x.ProjectId == projectId).ToArrayAsync());
+            Assert.Equal(1, await movedDb.AuditLogs.CountAsync(x => x.EntityId == pendingId && x.EventType == "survey_occurrence_postponed"));
+        }
+        var raceBody = new { plannedAt = moveBody.plannedAt.AddDays(1), reason = "TEST_ONLY concurrent one-slot change" };
+        var raced = await Task.WhenAll(Move(webManager, raceBody, Guid.NewGuid().ToString(), movedResponse.Headers.ETag!.Tag), Move(webManager, raceBody, Guid.NewGuid().ToString(), movedResponse.Headers.ETag!.Tag));
+        Assert.Equal(new[] { 200, 412 }, raced.Select(x => (int)x.StatusCode).Order());
+        foreach (var response in raced) response.Dispose();
+        async Task<HttpResponseMessage> Move(HttpClient session, object input, string receiptKey, string rowVersion)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, occurrencePath) { Content = JsonContent.Create(input) };
+            request.Headers.Add("Idempotency-Key", receiptKey); request.Headers.Add("If-Match", rowVersion);
+            return await session.SendAsync(request);
+        }
         var conflictDate = slots[1].GetProperty("plannedStartAt").GetDateTimeOffset();
         using var reschedule = await Post($"/api/v1/survey-plans/{planId}/postpone",
             new { reason = "New launch window", plannedAt = conflictDate }, version: create.Headers.ETag!.Tag);
@@ -145,6 +214,19 @@ public sealed class P2SurveyV2ApiTests
         Assert.Equal(2, await verify.SurveyPlans.CountAsync(row => row.ProjectId == projectId));
         Assert.Equal(expectedCount, await verify.SurveyPlanOccurrences.CountAsync(row => row.SeriesPlanId == planId));
         Assert.Single(await verify.SurveyRequests.Where(row => row.ProjectId == projectId).ToArrayAsync());
+        // Deliberately incomplete isolated series: GET must not regenerate rows or rewrite the original receipt.
+        await verify.SurveyPlanOccurrences.Where(row => row.SeriesPlanId == planId).ExecuteDeleteAsync();
+        using var incompleteRead = await client.GetAsync($"/api/v1/survey-plans/{planId}");
+        Assert.Equal(HttpStatusCode.OK, incompleteRead.StatusCode);
+        Assert.False((await incompleteRead.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("occurrences", out _));
+        Assert.Equal(0, await verify.SurveyPlanOccurrences.CountAsync(row => row.SeriesPlanId == planId));
+        using var unchangedReceipt = await Post(planPath, planInput, key);
+        Assert.Equal(result.GetRawText(), (await unchangedReceipt.Content.ReadFromJsonAsync<JsonElement>()).GetRawText());
+        await verify.ProjectMembers.Where(x => x.ProjectId == projectId && x.UserId == manager.Id)
+            .ExecuteUpdateAsync(x => x.SetProperty(m => m.Status, ProjectMemberStatus.Ended));
+        using var revokedReplay = await Post(occurrencePath, moveBody, moveKey, pendingVersion);
+        Assert.Equal(HttpStatusCode.Forbidden, revokedReplay.StatusCode);
+
 
         async Task<HttpResponseMessage> Post(string path, object payload, string? idempotencyKey = null, string? version = null)
         {

@@ -92,6 +92,7 @@ public sealed class SandboxOfflineRouteCatalogTests
             ("GET", "/api/v1/me/phone-number"),
             ("PATCH", "/api/v1/me/phone-number"),
             ("POST", "/api/v1/survey-plans/{planId}/complete"),
+            ("POST", "/api/v1/survey-plans/{planId}/occurrences/{occurrenceId}/postpone"),
             ("POST", "/api/v1/survey-tasks/{taskId}/complete"),
             ("GET", "/api/v1/survey-tasks/{taskId}/datasets"),
             ("POST", "/api/v1/auth/reporter/password-reset/request"),

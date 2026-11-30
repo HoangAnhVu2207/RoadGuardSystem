@@ -64,6 +64,21 @@ public sealed class SurveyV2Service : ISurveyV2Service
             request.WarrantyId, frequency == "NONE" ? null : frequency), cancellationToken));
     }
 
+    public async Task<SurveyOccurrencePostponementServiceResult> PostponeOccurrenceAsync(Guid actor, UserRoleCode role, Guid planId, Guid occurrenceId, PostponeSurveyOccurrenceRequestDto input, string key, string expectedVersion, Guid? correlationId, CancellationToken token = default)
+    {
+        if (actor == Guid.Empty || role != UserRoleCode.ProjectManager) return new(403, "access_forbidden");
+        if (planId == Guid.Empty || occurrenceId == Guid.Empty || input.PlannedAt == default || string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 2000 ||
+            string.IsNullOrWhiteSpace(key) || key.Length > 150 || key.Any(x => x is < '!' or > '~') || string.IsNullOrWhiteSpace(expectedVersion)) return new(422, "survey_validation_failed");
+        var project = await _repository.GetPlanProjectIdAsync(planId, token);
+        if (project is null) return new(404, "not_found");
+        if (!await InScope(actor, role, project.Value, token)) return new(403, "access_forbidden");
+        var version = expectedVersion.Trim().Trim('"');
+        var fingerprint = Fingerprint(new { planId, occurrenceId, plannedAt = input.PlannedAt.ToUniversalTime(), reason = input.Reason.Trim(), expectedVersion = version });
+        var result = await _repository.PostponeOccurrenceAsync(new(actor, project.Value, planId, occurrenceId, input.PlannedAt, input.Reason.Trim(), version, key, fingerprint, correlationId), token);
+        var item = result.Occurrence;
+        return new(result.Status, result.Code, item is null ? null : new(item.Id, item.Start, item.End, ToApiStatus(item.Status), item.SurveyPlanId, item.Version), result.ScheduleError);
+    }
+
     public async Task<SurveyV2ServiceResult> PostponePlanAsync(Guid actorUserId, UserRoleCode role, Guid planId, PostponeSurveyPlanV2RequestDto request, string idempotencyKey, string expectedVersion, Guid? correlationId, CancellationToken cancellationToken = default)
     {
         if (actorUserId == Guid.Empty || role != UserRoleCode.ProjectManager) return new(SurveyV2ServiceStatus.Forbidden);
@@ -389,7 +404,7 @@ public sealed class SurveyV2Service : ISurveyV2Service
         try
         {
             var occurrences = value.Occurrences?.Select(item => new SurveyPlanOccurrenceDto(
-                item.Id, item.Start, item.End, ToApiStatus(item.Status), item.SurveyPlanId)).ToArray();
+                item.Id, item.Start, item.End, ToApiStatus(item.Status), item.SurveyPlanId, item.Version)).ToArray();
             return new(value.Id, value.ProjectId, JsonSerializer.Deserialize<IReadOnlyList<BandScopeDto>>(value.ScopeJson, ResponseJsonOptions) ?? [],
                 value.PlannedAt, ToApiStatus(value.Status), value.Version, value.SurveyType,
                 value.Completion is null ? null : new(value.Completion.Id, value.Completion.At, value.Completion.ActorId,

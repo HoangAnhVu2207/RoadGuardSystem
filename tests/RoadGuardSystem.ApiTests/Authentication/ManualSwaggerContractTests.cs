@@ -11,6 +11,25 @@ namespace RoadGuardSystem.ApiTests.Authentication;
 public sealed class ManualSwaggerContractTests
 {
     [Fact]
+    public async Task OccurrencePostponeAndInboxMetadataExposeTypedIndependentReadContract()
+    {
+        using var document = await Document();
+        if (Environment.GetEnvironmentVariable("RG_CLOSEOUT_SWAGGER") is { } output) await File.WriteAllTextAsync(output, document.RootElement.GetRawText());
+        var root = document.RootElement; var schemas = root.GetProperty("components").GetProperty("schemas");
+        var metadata = schemas.GetProperty("NotificationMetadataDto").GetProperty("properties");
+        foreach (var name in new[] { "eventCode", "senderKind", "projectId", "taskId", "taskProjectId", "taskCode", "datasetId", "assessmentId" })
+            Assert.True(metadata.GetProperty(name).GetProperty("nullable").GetBoolean(), name);
+        Assert.True(schemas.GetProperty("NotificationDto").GetProperty("properties").TryGetProperty("metadata", out _));
+        Assert.True(schemas.GetProperty("SurveyPlanOccurrenceDto").GetProperty("properties").TryGetProperty("version", out _));
+        var op = root.GetProperty("paths").GetProperty("/api/v1/survey-plans/{planId}/occurrences/{occurrenceId}/postpone").GetProperty("post");
+        Assert.Contains(op.GetProperty("security").EnumerateArray(), x => x.TryGetProperty("Bearer", out _));
+        Assert.Contains(op.GetProperty("security").EnumerateArray(), x => x.TryGetProperty("WebSession", out _) && x.TryGetProperty("CsrfToken", out _));
+        Assert.True(op.GetProperty("description").GetString()!.Length <= 320);
+        foreach (var name in new[] { "Idempotency-Key", "If-Match" }) Assert.Contains(op.GetProperty("parameters").EnumerateArray(), x => x.GetProperty("name").GetString() == name && x.GetProperty("required").GetBoolean());
+        Assert.Contains("survey_occurrence_materialized", op.GetProperty("responses").GetProperty("409").GetProperty("description").GetString());
+    }
+
+    [Fact]
     public async Task FieldWebReadsAndCoverageActorsExposeAdditiveTypedContract()
     {
         using var document = await Document();

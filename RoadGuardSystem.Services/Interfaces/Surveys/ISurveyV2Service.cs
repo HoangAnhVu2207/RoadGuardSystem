@@ -5,6 +5,7 @@ namespace RoadGuardSystem.Services.Surveys;
 
 public interface ISurveyV2Service
 {
+    Task<SurveyOccurrencePostponementServiceResult> PostponeOccurrenceAsync(Guid actor, UserRoleCode role, Guid planId, Guid occurrenceId, PostponeSurveyOccurrenceRequestDto input, string key, string expectedVersion, Guid? correlationId, CancellationToken token = default) => Task.FromResult(new SurveyOccurrencePostponementServiceResult(404, "not_found"));
     Task<SurveyV2ServiceResult> CompletePlanAsync(Guid actor, UserRoleCode role, Guid planId, CompleteSurveyPlanRequestDto request, string key, string expectedVersion, CancellationToken token = default);
     Task<(SurveyV2ServiceStatus Status, IReadOnlyList<EligibleDroneDto> Items)> ListEligibleDronesAsync(
         Guid actor, UserRoleCode role, Guid taskId, Guid? afterId, int take, CancellationToken cancellationToken = default);

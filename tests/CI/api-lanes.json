@@ -742,7 +742,8 @@
         "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"6437D241B1E855B8\", method: \"GET\", contractRoute: \"/api/v1/cases/{caseId}/routing-decisions\", requestRoute: \"/api/v1/cases/00000000-0000-0000-0000-000000000001\"···)",
         "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"A7CA3E2EEAC69EAB\", method: \"GET\", contractRoute: \"/api/v1/company/road-map\", requestRoute: \"/api/v1/company/road-map\")",
         "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"EE13EDA257D7E6F6\", method: \"GET\", contractRoute: \"/api/v1/cases/{caseId}/routing-candidates\", requestRoute: \"/api/v1/cases/00000000-0000-0000-0000-000000000001\"···)",
-        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"1B103F2401FEAAFD\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/repair-packages/eligi\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)"
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"1B103F2401FEAAFD\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/repair-packages/eligi\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"F51DC182C9B12F9D\", method: \"POST\", contractRoute: \"/api/v1/survey-plans/{planId}/occurrences/{occurre\"···, requestRoute: \"/api/v1/survey-plans/00000000-0000-0000-0000-00000\"···)"
       ]
     },
     {
@@ -958,7 +959,8 @@
         "RoadGuardSystem.ApiTests.Projects.WebPmCoordinationHttpTests.UpgradeFromPreviousMigrationPreservesRowsAndExportsSchemaEvidence",
         "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.FieldCaptureGpsAndSubmissionProofExposeTypedIndependentReadback",
         "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.FieldCurrentRepairRealExportTimelineAndScopeEligibilityMatchRuntimeContract",
-        "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.FieldWebReadsAndCoverageActorsExposeAdditiveTypedContract"
+        "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.FieldWebReadsAndCoverageActorsExposeAdditiveTypedContract",
+        "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.OccurrencePostponeAndInboxMetadataExposeTypedIndependentReadContract"
       ]
     },
     {
@@ -2043,7 +2045,8 @@
         "RoadGuardSystem.ApiTests.Sandbox.SandboxNotificationBoundaryTests",
         "RoadGuardSystem.ApiTests.Sandbox.SandboxRouteAdmissionTests",
         "RoadGuardSystem.ApiTests.Inspections.FieldEvidenceLocationHttpTests",
-        "RoadGuardSystem.ApiTests.Inspections.FieldWebReadHttpTests"
+        "RoadGuardSystem.ApiTests.Inspections.FieldWebReadHttpTests",
+        "RoadGuardSystem.ApiTests.Inspections.FieldDueAtHttpTests"
       ],
       "expectedNames": [
         "RoadGuardSystem.ApiTests.Exports.Anh02ExportHttpTests.Actual_reporting_admission_protected_artifact_replay_expiry_and_revocation",
@@ -2126,7 +2129,9 @@
         "RoadGuardSystem.ApiTests.Inspections.FieldEvidenceLocationHttpTests.IndependentCaptureGpsSurvivesRealUploadReadbackReplayAndValidation",
         "RoadGuardSystem.ApiTests.Inspections.FieldEvidenceLocationHttpTests.SubmissionReadbackPreservesDeclaredProofForExactRevision(chainage: 0)",
         "RoadGuardSystem.ApiTests.Inspections.FieldEvidenceLocationHttpTests.SubmissionReadbackPreservesDeclaredProofForExactRevision(chainage: 5.25)",
-        "RoadGuardSystem.ApiTests.Inspections.FieldWebReadHttpTests.PersistedCodesCurrentStatusesAndFilteredPagesMatchCrewWithoutChangingReceipts"
+        "RoadGuardSystem.ApiTests.Inspections.FieldWebReadHttpTests.PersistedCodesCurrentStatusesAndFilteredPagesMatchCrewWithoutChangingReceipts",
+        "RoadGuardSystem.ApiTests.Inspections.FieldDueAtHttpTests.ProducersPreserveTheirExistingDueAtRulesAndUtcInstants(mode: \"NORMAL\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldDueAtHttpTests.ProducersPreserveTheirExistingDueAtRulesAndUtcInstants(mode: \"FAST_TRACK\")"
       ]
     }
   ]

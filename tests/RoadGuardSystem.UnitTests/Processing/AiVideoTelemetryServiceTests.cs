@@ -21,16 +21,45 @@ public sealed class AiVideoTelemetryServiceTests
         (await call.Should().ThrowAsync<AiRequestException>()).Which.Status.Should().Be(422);
         store.Writes.Should().Be(0); repo.Appends.Should().Be(0);
     }
-    [Fact]
-    public async Task ValidEmbeddedTelemetryRejectsInitialFallbackBeforeWrite()
+    [Theory]
+    [InlineData(2000)]
+    [InlineData(566)]
+    public async Task ValidEmbeddedTelemetryRejectsInitialFallbackBeforeWrite(long durationMs)
     {
         var bytes = Encoding.UTF8.GetBytes(Cue); var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
         var repo = new Repo(); var store = new Store { Bytes = bytes };
-        repo.Scope = repo.Scope with { EmbeddedSrt = new(Guid.NewGuid(), Guid.NewGuid(), "private/embedded.srt", hash, bytes.Length, "application/x-subrip") };
+        repo.Scope = repo.Scope with
+        {
+            DurationMs = durationMs,
+            EmbeddedSrt = new(Guid.NewGuid(), Guid.NewGuid(), "private/embedded.srt", hash, bytes.Length, "application/x-subrip")
+        };
+        var supplement = Cue.Replace("00:00:01,000", "00:00:00,500", StringComparison.Ordinal);
         var call = () => new AiVideoTelemetryService(repo, store).AppendAsync(Guid.NewGuid(), UserRoleCode.DroneOperator, repo.Scope.ProjectId, repo.Scope.WorkId,
-            new("EXTERNAL_SRT", Cue, 0, null, null, null), "test-key", Guid.Empty, default);
+            new("EXTERNAL_SRT", supplement, 0, null, null, null), "test-key", Guid.Empty, default);
         (await call.Should().ThrowAsync<AiRequestException>()).Which.Status.Should().Be(409);
         store.Writes.Should().Be(0); repo.Appends.Should().Be(0);
+    }
+    [Fact]
+    public async Task EmbeddedSrtKeepsGpsWhenFinalCueExtendsBeyondVideoTrack()
+    {
+        const string srt = "1\n00:03:10,000 --> 00:03:11,000\nGPS(106.5, 10.5, 0)\n\n" +
+            "2\n00:03:11,000 --> 00:03:12,000\nGPS(106.6, 10.6, 0)\n";
+        var bytes = Encoding.UTF8.GetBytes(srt);
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+        var repo = new Repo();
+        repo.Scope = repo.Scope with
+        {
+            DurationMs = 191566,
+            EmbeddedSrt = new(Guid.NewGuid(), Guid.NewGuid(), "private/embedded.srt", hash, bytes.Length, "application/x-subrip")
+        };
+        var service = new AiVideoTelemetryService(repo, new Store { Bytes = bytes });
+
+        var view = await service.GetAsync(Guid.NewGuid(), UserRoleCode.ProjectManager, repo.Scope.ProjectId, repo.Scope.WorkId, default);
+
+        view.MeasuredTelemetryStatus.Should().Be("EMBEDDED_SRT");
+        view.Warning.Should().BeNull();
+        view.Intervals.Should().Equal(new AiDroneInterval(190000, 191000, 10.5m, 106.5m),
+            new AiDroneInterval(191000, 191566, 10.6m, 106.6m));
     }
     [Fact]
     public async Task VerifiedPairedSrtWinsOverEmbeddedAndRetainsItsOffset()

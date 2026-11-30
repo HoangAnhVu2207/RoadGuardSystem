@@ -16,7 +16,7 @@ public static class AiVideoTelemetry
     private static readonly Regex Lat = new(@"\[(?:latitude|lat)\s*:\s*([-+]?\d+(?:\.\d+)?)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     private static readonly Regex Lon = new(@"\[(?:longitude|lon)\s*:\s*([-+]?\d+(?:\.\d+)?)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
 
-    public static IReadOnlyList<AiDroneInterval> ParseSrt(string srt, long durationMs, long offsetMs)
+    public static IReadOnlyList<AiDroneInterval> ParseSrt(string srt, long durationMs, long offsetMs, bool trimFinalCueToVideo = false)
     {
         if (string.IsNullOrWhiteSpace(srt) || Encoding.UTF8.GetByteCount(srt) > MaximumSrtBytes || durationMs <= 0 || offsetMs is < -86400000 or > 86400000)
             throw new ArgumentException("Invalid bounded SRT input.");
@@ -33,6 +33,8 @@ public static class AiVideoTelemetry
             if (!timing.Success) throw new ArgumentException("Invalid SRT cue interval.");
             var start = Milliseconds(timing, 1) + offsetMs;
             var end = Milliseconds(timing, 5) + offsetMs;
+            // An embedded subtitle track can outlast the video track by part of its final cue.
+            if (trimFinalCueToVideo && index == blocks.Length) end = Math.Min(end, durationMs);
             var text = string.Join('\n', lines.Skip(2));
             var gps = Gps.Matches(text); var lat = Lat.Matches(text); var lon = Lon.Matches(text);
             decimal latitude; decimal longitude;

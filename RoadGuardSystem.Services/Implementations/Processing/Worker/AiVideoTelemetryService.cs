@@ -96,10 +96,6 @@ public sealed class AiVideoTelemetryService(IAiVideoTelemetryRepository reposito
         return appended.Id;
     }
 
-    private async Task<IReadOnlyList<AiDroneInterval>?> EmbeddedAsync(AiVideoTelemetryScope scope, CancellationToken ct)
-    {
-        return scope.EmbeddedSrt is { } file ? await ReadSrtAsync(file, scope.DurationMs, 0, ct) : null;
-    }
     private async Task<IReadOnlyList<AiDroneInterval>?> ReadPairedAsync(AiPairedTelemetryFile pair, long durationMs, CancellationToken ct)
     {
         if (pair.File.Bytes is <= 0 or > AiVideoTelemetry.MaximumSrtBytes) return null;
@@ -114,16 +110,16 @@ public sealed class AiVideoTelemetryService(IAiVideoTelemetryRepository reposito
         try { return AiVideoTelemetry.ParseSrt(new UTF8Encoding(false, true).GetString(bytes), durationMs, pair.OffsetMs); }
         catch (Exception ex) when (ex is ArgumentException or RegexMatchTimeoutException) { return null; }
     }
-    private async Task<IReadOnlyList<AiDroneInterval>?> ReadSrtAsync(AiEmbeddedTelemetryFile file, long durationMs, long offsetMs, CancellationToken ct)
+    private async Task<IReadOnlyList<AiDroneInterval>?> EmbeddedAsync(AiVideoTelemetryScope scope, CancellationToken ct)
     {
-        if (file.Bytes is <= 0 or > AiVideoTelemetry.MaximumSrtBytes) return null;
+        if (scope.EmbeddedSrt is not { } file || file.Bytes is <= 0 or > AiVideoTelemetry.MaximumSrtBytes) return null;
         await using var read = await artifacts.OpenReadAsync(file.ObjectKey, ct);
         var bytes = new byte[checked((int)file.Bytes)];
         try { await read.Content.ReadExactlyAsync(bytes, ct); }
         catch (EndOfStreamException) { throw new AiRequestException(409, "telemetry_artifact_mismatch"); }
         if (await read.Content.ReadAsync(new byte[1], ct) != 0 || Hash(bytes) != file.Sha256 || read.Metadata.SizeBytes != file.Bytes || read.Metadata.Sha256 != file.Sha256)
             throw new AiRequestException(409, "telemetry_artifact_mismatch");
-        try { return AiVideoTelemetry.ParseSrt(new UTF8Encoding(false, true).GetString(bytes), durationMs, offsetMs); }
+        try { return AiVideoTelemetry.ParseSrt(new UTF8Encoding(false, true).GetString(bytes), scope.DurationMs, 0, trimFinalCueToVideo: true); }
         catch (Exception ex) when (ex is ArgumentException or RegexMatchTimeoutException) { return null; }
     }
     private static AiDroneInterval[] Decode(string json) => JsonSerializer.Deserialize<AiDroneInterval[]>(json, Json) ?? [];

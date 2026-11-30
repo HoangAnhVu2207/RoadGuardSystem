@@ -54,6 +54,10 @@ current attempt has been ingested, GET telemetry returns HTTP 200 with
 `MISSING_TELEMETRY`. The warning is omitted when measured intervals are
 available. The warning is independent of job status and detection availability.
 
+If the final embedded SRT cue ends after the video track, the BE clips its end to
+the video duration. Paired and external cues must fit within the video duration
+after their configured offsets.
+
 POST requires a nonempty `Idempotency-Key` (at most 200 characters) and `If-Match`
 with the exact quoted head UUID. Request body is one of these shapes:
 

@@ -136,3 +136,31 @@ Notification GET trong phiên Web mới, legacy/unresolved đủ8key null:
 Lệnh chính: `dotnet test tests/RoadGuardSystem.ApiTests/RoadGuardSystem.ApiTests.csproj -c Release --no-restore -m:1 -nr:false -p:UseSharedCompilation=false --filter ...`; nhóm đầu filter6class nêu trên, lượt cuối4nhóm46ca; Rf1003 dùng --no-build. TRX/log/JSON gốc ngoài repo có thể cung cấp riêng; không dùng correlation fixture làm bằng chứng runtime. Không có migration/config mới, không thay đổi dữ liệu server hoặc rollout.
 
 **Đã push develop; GitHub CI tự chạy, chưa theo dõi/chưa xác nhận.** Runtime image/release/correlation server vẫn UNKNOWN; cần đầu vào quản trị/phiên test đọc đúng instance để chốt nguyên nhân hai phản ánh readback trên server. Không gắn nhãn cả ba mục FIXED runtime.
+
+## Điều tra tiếp telemetry 401 — 2026-11-30
+
+Base điều tra `b969cf4b551671d20bbc9a9ff95787015fd470ac`. Attachment owner `689f72c9-5726-4831-bf14-bcc19102e187` chỉ cho kiểm đọc runtime; nếu có thay đổi source/test thì push develop, không push huy-review/deploy. Quyền phát hành deploy ở lượt trước không phải quyền restart/rollout trong lượt này.
+
+### Kết nối và runtime
+
+`CURRENT_VERIFIED`: Windows Tailscale thấy node Shared-in; `tailscale ping 100.81.253.113` có pong trực tiếp 11 ms. `Test-NetConnection ... -Port 22` trả `TcpTestSucceeded=False`, `PingSucceeded=True`. SSH user `dev` theo runbook, BatchMode + StrictHostKeyChecking=yes + ConnectTimeout=8 trả **connect timeout trước SSH handshake**. Vì vậy đây là node tới được nhưng TCP22 chưa tới được từ máy kiểm, không phải bằng chứng SSH authentication bị từ chối; chưa xác định ACL, firewall, sshd hay nguyên nhân khác. Không đổi mạng/key/host verification. Public `/health` vẫn HTTP200, TLS verification bật.
+
+Chưa đọc được Funnel/upstream, active release, image ID/digest, binary hay logs. Ba correlation `a658528b-629c-4e4b-984d-15cd50b05ef6`, `1bbcd1f7-7b91-4c0d-a069-64f495feafd5`, `8be2904c-c762-4510-b535-866fd13273a9` **chưa nối được**, không kết luận log hết retention. SHA các nhánh không chứng minh SHA runtime. Nguyên nhân 401 thực tế vẫn `UNKNOWN`; chưa có chuỗi authenticated session/telemetry/session trên server do không có phiên test được cấp và đường quản trị chưa truy cập được. Không dùng correlation local thay correlation FE.
+
+### Session200 không đủ kết luận telemetry đã qua auth
+
+Source `WebAuthController.Session` chọn trực tiếp scheme RoadGuardWeb, `TouchWebSessionAsync(...allowMustChangePassword:true)`. `WebCookieConfiguration` chọn Bearer khi có Authorization header (kể cả rỗng); khi không có header này, chọn cookie nếu endpoint eligible và có cookie đúng tên. Telemetry GET đã có attribute; không thêm lại. Cookie validator kiểm sub/sid/role và authoritative account/session. `MustChangePassword` chỉ được miễn ở các route cho đổi mật khẩu/session/CSRF/logout/me, không ở telemetry.
+
+Test SQL/HTTP mở rộng giữ cùng identity cũ kiểm cùng cookie, không Authorization, GET không CSRF: account bình thường `session200(false) → telemetry200 → session200(false)`; thay flag **chỉ trên DB fixture cô lập**: `session200(true) → telemetry401 auth_unauthorized (không Location) → session200(true)`; khôi phục flag fixture thì telemetry200. Đây là tái hiện chính sách, **không phải xác nhận flag của PM trên server**. Invalid ticket, anonymous, logout/revoked, membership hết hiệu lực, PM ngoài project, Bearer và POST revision cookie tiếp tục được kiểm. Không đổi production guard, request/response/security/OpenAPI hoặc migration.
+
+FE đọc `mustChangePassword` của session đang dùng: nếu true, dùng luồng đổi mật khẩu đã xác thực hiện hành rồi đăng nhập lại; không tự reset/clear flag. Nếu false, loại nhánh đó và tiếp tục trace instance/scheme; không đổi sang Bearer hoặc thêm CSRF cho GET để chữa triệu chứng. Không gửi cookie/password/token vào chat.
+
+### Bước còn cần người quản trị
+
+Cho phép TCP22 từ node Windows tới server theo đường quản trị được duyệt (kiểm ACL/firewall/sshd từ phía server; không mở Internet tùy tiện). Khi vào được, đối chiếu Funnel → upstream → container → image/revision/binary, rồi tìm ba correlation và chỉ ghi metadata auth không chứa credential. Nếu binary cũ: dùng quy trình release được duyệt với expected active SHA và target đã kiểm, bảo toàn image/key ring/DB; chỉ rollout khi có quyền vận hành riêng. Nếu binary đúng: đối chiếu path/endpoint metadata, presence của Authorization/cookie, scheme, validator outcome và instance/session store. Không restart, sửa proxy, DB, migration hay rollout trong lượt điều tra này. Không tuyên bố FIXED runtime khi chưa GET lại đúng instance.
+
+### Kiểm chứng bổ sung, chốt 2026-12-01
+
+Lượt đầu hai class: **7 PASS / 1 FAIL / 0 SKIP**. Fail telemetry ở fixture trước HTTP: `now` lấy trước khâu tạo work; `PrepareAsync` dùng UTC hiện hành cho NextPollAt, nên `ClaimAsync(now+1s)` có thể chưa tới thời điểm được claim. Sửa test lấy giờ sau prepare và assert work khác null; không tăng timeout hoặc đổi production. Chạy lại toàn class telemetry (1 identity): **1 PASS / 0 FAIL / 0 SKIP**; 7 ca `Huy01WebTransportTests` không đổi giữ kết quả trước, không cộng các lượt thành test mới. Test mới kiểm thành công cả chuỗi200/200/200 và200/401/200 nêu trên với SQL thật cô lập, actual HTTP/auth/DI/repository. Không chạy AI inference hoặc MinIO; không cần chúng cho dữ liệu MISSING_TELEMETRY.
+
+SDK10.0.401; `dotnet test ... -c Release --no-restore -m:1 -nr:false -p:UseSharedCompilation=false --filter FullyQualifiedName~TelemetryWebReadSqlHttpTests` build analyzer bật đạt (còn warnings repo), TRX gate `Verify-TestResults.ps1` đạt cho lượt cuối. Format verify file sửa trên `RoadGuardSystem.slnx`, docs/agent guidance và diff check đạt. Lệnh format đầu dùng nhầm tên `.sln` không tồn tại đã chạy lại đúng `.slnx`; không sửa source để bỏ kiểm. Không thêm/đổi identity, manifest hoặc snapshot OpenAPI. Không full API/SQL lane, không kiểm runtime authenticated.

@@ -47,7 +47,8 @@ public sealed class TelemetryWebReadSqlHttpTests(AuthenticationSqlServerFixture 
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(inputManifest))).ToLowerInvariant();
         var admission = JsonSerializer.Serialize(new { projectId = source.Project, datasetId = dataset.Id, sourceVideoFileId = file.Id, jobId = job, attemptId = attempt, modelVersionId = model.Id, inputSha256 = file.Checksum, inputBytes = file.SizeBytes, inputDurationMs = 2000L, manifestHash = hash });
         var workId = await transport.PrepareAsync(video, new(job, attempt, model.Id, "config", admission, inputManifest, hash), map, default);
-        var work = (await transport.ClaimAsync("isolated", now.AddSeconds(1), TimeSpan.FromMinutes(1), default))!;
+        var work = await transport.ClaimAsync("isolated", DateTimeOffset.UtcNow.AddSeconds(1), TimeSpan.FromMinutes(1), default);
+        Assert.NotNull(work);
         work.Transition("isolated", work.CurrentAttemptId, AiVideoWorkState.Admitted, work.UpdatedAt);
         work.Transition("isolated", work.CurrentAttemptId, AiVideoWorkState.ArtifactsReady, work.UpdatedAt); await db.SaveChangesAsync();
         await transport.CompleteAsync(workId, "isolated", work.CurrentAttemptId, [new AiRegisteredArtifact(Guid.NewGuid(), new string('d', 64), 20, "application/json", "RAW_RESULT", "fixture/result.json", null, null)], [], map, work.UpdatedAt.AddSeconds(1), default);
@@ -69,9 +70,26 @@ public sealed class TelemetryWebReadSqlHttpTests(AuthenticationSqlServerFixture 
         var email = (await db.Users.SingleAsync(x => x.Id == source.Pm)).Email!;
         using var web = await WebCookieTestClient.Login(factory, email); web.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         var path = $"/api/v1/projects/{source.Project}/ai-videos/{workId}/telemetry";
+        Assert.False(web.DefaultRequestHeaders.Contains("Authorization"));
+        await AssertSession(web, mustChangePassword: false);
         using var read = await web.GetAsync(path); Assert.True(read.StatusCode == HttpStatusCode.OK, await read.Content.ReadAsStringAsync());
         var body = await read.Content.ReadFromJsonAsync<JsonElement>(); Assert.Equal(workId, body.GetProperty("workId").GetGuid()); Assert.Equal("MISSING_TELEMETRY", body.GetProperty("status").GetString()); Assert.Equal("\"00000000-0000-0000-0000-000000000000\"", read.Headers.ETag!.Tag);
         if (Environment.GetEnvironmentVariable("RG_WEB_READ_EVIDENCE") is { } output) await File.WriteAllTextAsync(output + ".telemetry.json", body.GetRawText());
+        await AssertSession(web, mustChangePassword: false);
+        // Only this isolated fixture account is changed. A session 200 is intentionally
+        // allowed during mandatory password change; it does not authorize telemetry.
+        await db.Users.Where(x => x.Id == source.Pm).ExecuteUpdateAsync(x => x.SetProperty(u => u.MustChangePassword, true));
+        await AssertSession(web, mustChangePassword: true);
+        using var passwordBlocked = await web.GetAsync(path);
+        Assert.Equal(HttpStatusCode.Unauthorized, passwordBlocked.StatusCode);
+        Assert.Null(passwordBlocked.Headers.Location);
+        Assert.Equal("auth_unauthorized", (await passwordBlocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        await AssertSession(web, mustChangePassword: true);
+        await db.Users.Where(x => x.Id == source.Pm).ExecuteUpdateAsync(x => x.SetProperty(u => u.MustChangePassword, false));
+        Assert.Equal(HttpStatusCode.OK, (await web.GetAsync(path)).StatusCode);
+        using var invalid = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), HandleCookies = false, AllowAutoRedirect = false });
+        invalid.DefaultRequestHeaders.Add("Cookie", "__Host-RoadGuardSession=invalid-fixture-ticket");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await invalid.GetAsync(path)).StatusCode);
         using var outside = await WebCookieTestClient.Login(factory, foreign.Email!); Assert.Equal(HttpStatusCode.Forbidden, (await outside.GetAsync(path)).StatusCode);
         using var anonymous = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false }); Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path)).StatusCode);
         using var bearer = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") }); using var login = await bearer.PostAsJsonAsync("/api/v1/auth/login", new { email, password = "Current1!" }); Assert.Equal(HttpStatusCode.OK, login.StatusCode); bearer.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()); Assert.Equal(HttpStatusCode.OK, (await bearer.GetAsync(path)).StatusCode);
@@ -84,5 +102,14 @@ public sealed class TelemetryWebReadSqlHttpTests(AuthenticationSqlServerFixture 
         logoutRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         using var actualLogout = await web.SendAsync(logoutRequest); Assert.True(actualLogout.IsSuccessStatusCode, await actualLogout.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.Unauthorized, (await web.GetAsync(path)).StatusCode);
+    }
+
+    private static async Task AssertSession(HttpClient client, bool mustChangePassword)
+    {
+        using var response = await client.GetAsync("/api/v1/auth/web/session");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+        Assert.Equal(mustChangePassword,
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("mustChangePassword").GetBoolean());
     }
 }

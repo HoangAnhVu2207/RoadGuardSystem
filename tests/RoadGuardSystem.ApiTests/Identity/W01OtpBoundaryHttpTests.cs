@@ -36,9 +36,11 @@ public sealed class W01OtpBoundaryHttpTests(AuthenticationSqlServerFixture sql)
         var code = expired ? sender.Code : (sender.Code == "000000" ? "000001" : "000000");
         SetKey(client);
         var rejected = await client.PostAsJsonAsync("/api/v1/auth/reporter-registrations/verify", new { intentId, otp = code });
-        Assert.Equal(expired ? HttpStatusCode.NotFound : HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Equal(expired ? HttpStatusCode.Gone : HttpStatusCode.BadRequest, rejected.StatusCode);
         Assert.Equal("application/problem+json", rejected.Content.Headers.ContentType?.MediaType);
         var response = await rejected.Content.ReadAsStringAsync();
+        using var problem = JsonDocument.Parse(response);
+        Assert.Equal(expired ? "registration_otp_expired" : "registration_otp_invalid", problem.RootElement.GetProperty("code").GetString());
         Assert.DoesNotContain(sender.Code!, response);
         Assert.DoesNotContain("accessToken", response);
         db.ChangeTracker.Clear();
@@ -75,7 +77,10 @@ public sealed class W01OtpBoundaryHttpTests(AuthenticationSqlServerFixture sql)
         Assert.Equal(original.GetProperty("user").GetProperty("id").GetGuid(), repeated.GetProperty("user").GetProperty("id").GetGuid());
         SetKey(client);
         var rejected = await client.PostAsJsonAsync("/api/v1/auth/reporter-registrations/verify", request);
-        Assert.Equal(HttpStatusCode.NotFound, rejected.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        Assert.Equal("application/problem+json", rejected.Content.Headers.ContentType?.MediaType);
+        var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("registration_intent_consumed", problem.GetProperty("code").GetString());
         Assert.DoesNotContain("accessToken", await rejected.Content.ReadAsStringAsync());
         await using var db = sql.CreateDbContext();
         var intent = await db.ReporterRegistrationIntents.AsNoTracking().SingleAsync(x => x.Id == intentId);

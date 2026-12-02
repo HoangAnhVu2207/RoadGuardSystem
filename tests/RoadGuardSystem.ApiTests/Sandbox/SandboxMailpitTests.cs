@@ -53,15 +53,23 @@ public sealed class SandboxMailpitTests(AuthenticationSqlServerFixture sql)
             if (otp is null) await Task.Delay(100);
         }
         Assert.True(otp is not null, "Isolated Mailpit must contain the synthetic registration OTP.");
-        async Task<HttpStatusCode> Verify(string code, string key)
+        async Task<HttpStatusCode> Verify(string code, string key, string? expectedErrorCode = null)
         {
             client.DefaultRequestHeaders.Remove("Idempotency-Key");
             client.DefaultRequestHeaders.Add("Idempotency-Key", key);
             using var response = await client.PostAsJsonAsync("/api/v1/auth/reporter-registrations/verify", new { intentId = intent, otp = code });
+            if (expectedErrorCode is not null)
+            {
+                Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+                var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(expectedErrorCode, body.GetProperty("code").GetString());
+                Assert.False(body.TryGetProperty("accessToken", out _));
+                Assert.False(body.TryGetProperty("refreshToken", out _));
+            }
             return response.StatusCode;
         }
         var invalid = otp == "000000" ? "000001" : "000000";
-        Assert.Equal(HttpStatusCode.BadRequest, await Verify(invalid, Guid.NewGuid().ToString("N")));
+        Assert.Equal(HttpStatusCode.BadRequest, await Verify(invalid, Guid.NewGuid().ToString("N"), "registration_otp_invalid"));
         await using (var rejectedDb = sql.CreateDbContext())
         {
             var rejected = await rejectedDb.ReporterRegistrationIntents.AsNoTracking().SingleAsync(x => x.Id == intent);
@@ -82,7 +90,8 @@ public sealed class SandboxMailpitTests(AuthenticationSqlServerFixture sql)
         Assert.Equal(1, sessions);
         Assert.Equal(HttpStatusCode.OK, await Verify(otp!, key));
         Assert.Equal(sessions, await db.Sessions.CountAsync(x => x.UserId == persisted.UserId));
-        Assert.Equal(HttpStatusCode.NotFound, await Verify(otp!, Guid.NewGuid().ToString("N")));
+        Assert.Equal(HttpStatusCode.Conflict, await Verify(otp!, Guid.NewGuid().ToString("N"), "registration_intent_consumed"));
+        Assert.Equal(1, await db.RefreshTokens.CountAsync(x => x.Session.UserId == persisted.UserId));
         Assert.True((await db.Users.AsNoTracking().SingleAsync(x => x.Id == persisted.UserId)).EmailConfirmed);
     }
 

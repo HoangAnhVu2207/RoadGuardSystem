@@ -38,12 +38,12 @@ public sealed class Huy01IdentityBoundaryTests(IdentitySqlServerFixture sql) : I
         await using var db = sql.CreateDbContext(); var repository = new IdentityOnboardingRepository(db);
         var (session, token) = Credentials(setup.User, setup.Now);
         for (var attempt = 0; attempt < 5; attempt++)
-            Assert.Equal(IdentityOnboardingPersistenceStatus.InvalidInput, (await repository.VerifyReporterOtpAsync(setup.Intent.Id,
+            Assert.Equal(IdentityOnboardingPersistenceStatus.OtpInvalid, (await repository.VerifyReporterOtpAsync(setup.Intent.Id,
                 new string('0', 64), 5, session, token, Guid.NewGuid().ToString(), new string('a', 64), Guid.NewGuid(), setup.Now.AddMinutes(1))).Status);
-        Assert.Equal(IdentityOnboardingPersistenceStatus.TooManyRequests, (await repository.VerifyReporterOtpAsync(setup.Intent.Id,
+        Assert.Equal(IdentityOnboardingPersistenceStatus.OtpAttemptsExceeded, (await repository.VerifyReporterOtpAsync(setup.Intent.Id,
             setup.Intent.OtpHash, 5, session, token, Guid.NewGuid().ToString(), new string('a', 64), Guid.NewGuid(), setup.Now.AddMinutes(1))).Status);
         var expired = await SeedAsync(); var (expiredSession, expiredToken) = Credentials(expired.User, expired.Now);
-        Assert.Equal(IdentityOnboardingPersistenceStatus.NotFound, (await repository.VerifyReporterOtpAsync(expired.Intent.Id,
+        Assert.Equal(IdentityOnboardingPersistenceStatus.OtpExpired, (await repository.VerifyReporterOtpAsync(expired.Intent.Id,
             expired.Intent.OtpHash, 5, expiredSession, expiredToken, Guid.NewGuid().ToString(), new string('a', 64), Guid.NewGuid(), expired.Intent.ExpiresAt)).Status);
         await using var check = sql.CreateDbContext();
         Assert.Equal(5, (await check.ReporterRegistrationIntents.SingleAsync(i => i.Id == setup.Intent.Id)).FailedAttempts);

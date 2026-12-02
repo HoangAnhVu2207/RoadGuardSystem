@@ -100,13 +100,19 @@ public sealed class IdentityOnboardingService : IIdentityOnboardingService
             CreatedAt = now
         };
         var fingerprint = HashSecret($"{normalizedEmail}|{displayName.Trim()}|{parsedReporterType}|{password}");
+        PendingReporterRecoveryProof? recovery = null;
+        var existing = await _userManager.FindByEmailAsync(email.Trim());
+        if (existing is { RoleCode: UserRoleCode.Reporter, Status: UserStatus.Pending, EmailConfirmed: false } &&
+            existing.PasswordHash is not null &&
+            _passwordHasher.VerifyHashedPassword(existing, existing.PasswordHash, password) != PasswordVerificationResult.Failed)
+            recovery = new PendingReporterRecoveryProof(existing.Id, existing.RowVersion.ToArray());
         var persisted = await _onboardingRepository.RegisterReporterAsync(
             user,
             intent,
             idempotencyKey.Trim(),
             fingerprint,
             operationId,
-            cancellationToken);
+            recovery, cancellationToken);
         if (persisted.Status == IdentityOnboardingPersistenceStatus.Success && persisted.Intent is not null)
         {
             if (!await _messageSender.SendReporterOtpAsync(email.Trim(), otp, cancellationToken))
@@ -117,7 +123,7 @@ public sealed class IdentityOnboardingService : IIdentityOnboardingService
             return new IdentityOnboardingResult(Map(persisted.Status), ToView(persisted.Intent));
         }
 
-        return new IdentityOnboardingResult(Map(persisted.Status));
+        return new IdentityOnboardingResult(Map(persisted.Status), ToView(persisted.Intent));
     }
 
     public async Task<IdentityOnboardingResult> VerifyReporterOtpAsync(
@@ -126,19 +132,19 @@ public sealed class IdentityOnboardingService : IIdentityOnboardingService
         string idempotencyKey,
         CancellationToken cancellationToken = default)
     {
-        if (intentId == Guid.Empty || string.IsNullOrWhiteSpace(otp) || string.IsNullOrWhiteSpace(idempotencyKey))
+        if (intentId == Guid.Empty || otp is null || otp.Length != 6 || otp.Any(c => c is < '0' or > '9') || string.IsNullOrWhiteSpace(idempotencyKey))
         {
             return new IdentityOnboardingResult(IdentityOnboardingStatus.InvalidInput);
         }
 
         var intent = await _onboardingRepository.GetReporterRegistrationIntentAsync(intentId, cancellationToken);
-        if (intent?.UserId is null)
+        if (intent is null)
         {
             return new IdentityOnboardingResult(IdentityOnboardingStatus.NotFound);
         }
 
         var operationId = OperationId("VerifyReporterOtp", idempotencyKey);
-        var credentials = CreateCredentials(intent.UserId.Value, operationId, "reporter-verify", UserRoleCode.Reporter);
+        var credentials = CreateCredentials(intent.UserId ?? Guid.Empty, operationId, "reporter-verify", UserRoleCode.Reporter);
         var fingerprint = HashSecret($"{intentId:N}|{otp}");
         var persisted = await _onboardingRepository.VerifyReporterOtpAsync(
             intentId,
@@ -457,6 +463,10 @@ public sealed class IdentityOnboardingService : IIdentityOnboardingService
 
     private static IdentityOnboardingStatus Map(IdentityOnboardingPersistenceStatus status) => status switch
     {
+        IdentityOnboardingPersistenceStatus.OtpExpired => IdentityOnboardingStatus.OtpExpired,
+        IdentityOnboardingPersistenceStatus.OtpInvalid => IdentityOnboardingStatus.OtpInvalid,
+        IdentityOnboardingPersistenceStatus.IntentConsumed => IdentityOnboardingStatus.IntentConsumed,
+        IdentityOnboardingPersistenceStatus.OtpAttemptsExceeded => IdentityOnboardingStatus.OtpAttemptsExceeded,
         IdentityOnboardingPersistenceStatus.Success => IdentityOnboardingStatus.Success,
         IdentityOnboardingPersistenceStatus.IdempotentReplay => IdentityOnboardingStatus.IdempotentReplay,
         IdentityOnboardingPersistenceStatus.IdempotentConflict => IdentityOnboardingStatus.IdempotencyConflict,
@@ -471,7 +481,8 @@ public sealed class IdentityOnboardingService : IIdentityOnboardingService
         ? null
         : new RegistrationIntentView(
             intent.Id,
-            Math.Max(0, (int)Math.Ceiling((intent.ResendAvailableAt - _timeProvider.GetUtcNow()).TotalSeconds)));
+            Math.Max(0, (int)Math.Ceiling((intent.ResendAvailableAt - _timeProvider.GetUtcNow()).TotalSeconds)),
+            intent.ExpiresAt.ToUniversalTime());
 
     private static InvitationView? ToView(StaffInvitation? invitation) => invitation is null
         ? null

@@ -1,3 +1,6 @@
+using System.Data;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
@@ -60,6 +63,7 @@ public sealed class IdentityOnboardingRepository : IIdentityOnboardingRepository
         string idempotencyKey,
         string requestFingerprint,
         Guid operationId,
+        PendingReporterRecoveryProof? recovery = null,
         CancellationToken cancellationToken = default)
     {
         var replay = await FindRecordAsync(null, RegisterOperation, idempotencyKey, cancellationToken);
@@ -75,22 +79,40 @@ public sealed class IdentityOnboardingRepository : IIdentityOnboardingRepository
                 async attemptCancellationToken =>
                 {
                     _context.ChangeTracker.Clear();
+                    await LockRegistrationAsync(intent.NormalizedEmail, attemptCancellationToken);
                     var winner = await FindRecordAsync(null, RegisterOperation, idempotencyKey, attemptCancellationToken);
                     if (winner is not null)
                     {
                         return await MapReporterReplayAsync(winner, requestFingerprint, attemptCancellationToken);
                     }
 
-                    var emailExists = await _context.Users.AnyAsync(
-                        user => user.NormalizedEmail == intent.NormalizedEmail,
-                        attemptCancellationToken);
-                    if (!emailExists)
-                    {
+                    var existing = await _context.Users.AsNoTracking().SingleOrDefaultAsync(
+                        user => user.NormalizedEmail == intent.NormalizedEmail, attemptCancellationToken);
+                    // Apply the same cooldown to real and opaque registrations, before any
+                    // account-specific branch. A new key cannot produce concurrent emails.
+                    if (await _context.ReporterRegistrationIntents.AnyAsync(x =>
+                        x.NormalizedEmail == intent.NormalizedEmail && x.ConsumedAt == null &&
+                        x.ResendAvailableAt > intent.CreatedAt, attemptCancellationToken))
+                        return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.TooManyRequests);
+                    if (existing is null)
                         _context.Users.Add(pendingUser);
-                    }
                     else
                     {
                         intent.UserId = null;
+                        if (existing is { RoleCode: UserRoleCode.Reporter, Status: UserStatus.Pending, EmailConfirmed: false } &&
+                            recovery is not null && recovery.UserId == existing.Id &&
+                            recovery.UserVersion.AsSpan().SequenceEqual(existing.RowVersion))
+                        {
+                            var previous = await _context.ReporterRegistrationIntents
+                                .Where(x => x.UserId == existing.Id).OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
+                                .ToListAsync(attemptCancellationToken);
+                            if (previous.Count > 0 && previous.All(x => x.ConsumedAt == null && x.ExpiresAt <= intent.CreatedAt))
+                            {
+                                intent.UserId = existing.Id;
+                                intent.ReporterType = previous[0].ReporterType;
+                                foreach (var old in previous) old.UserId = null;
+                            }
+                        }
                     }
 
                     _context.ReporterRegistrationIntents.Add(intent);
@@ -101,7 +123,7 @@ public sealed class IdentityOnboardingRepository : IIdentityOnboardingRepository
                         idempotencyKey,
                         requestFingerprint,
                         operationId,
-                        JsonSerializer.Serialize(new { intentId = intent.Id }),
+                        RegistrationOutcome(intent),
                         intent.CreatedAt));
                     await _context.SaveChangesAsync(attemptCancellationToken);
                     return new ReporterRegistrationPersistenceResult(
@@ -122,7 +144,21 @@ public sealed class IdentityOnboardingRepository : IIdentityOnboardingRepository
         }
     }
 
-    public async Task<ReporterRegistrationPersistenceResult> ResendReporterOtpAsync(
+    public Task<ReporterRegistrationPersistenceResult> ResendReporterOtpAsync(
+        Guid intentId,
+        string otpHash,
+        DateTimeOffset expiresAt,
+        DateTimeOffset resendAvailableAt,
+        int maxResendsPerWindow,
+        TimeSpan resendWindow,
+        string idempotencyKey,
+        string requestFingerprint,
+        Guid operationId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+        => WithRegistrationLockAsync(intentId, () => ResendReporterOtpCoreAsync(intentId, otpHash, expiresAt, resendAvailableAt, maxResendsPerWindow, resendWindow, idempotencyKey, requestFingerprint, operationId, now, cancellationToken), cancellationToken);
+
+    private async Task<ReporterRegistrationPersistenceResult> ResendReporterOtpCoreAsync(
         Guid intentId,
         string otpHash,
         DateTimeOffset expiresAt,
@@ -144,10 +180,9 @@ public sealed class IdentityOnboardingRepository : IIdentityOnboardingRepository
         var intent = await _context.ReporterRegistrationIntents.SingleOrDefaultAsync(
             item => item.Id == intentId,
             cancellationToken);
-        if (intent is null || intent.ConsumedAt is not null || intent.ExpiresAt <= now)
-        {
-            return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.NotFound);
-        }
+        if (intent is null) return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.NotFound);
+        if (intent.ConsumedAt is not null) return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.IntentConsumed);
+        if (intent.ExpiresAt <= now) return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.OtpExpired);
 
         if (intent.ResendAvailableAt > now)
         {
@@ -177,7 +212,7 @@ public sealed class IdentityOnboardingRepository : IIdentityOnboardingRepository
             idempotencyKey,
             requestFingerprint,
             operationId,
-            JsonSerializer.Serialize(new { intentId }),
+            RegistrationOutcome(intent),
             now));
         try
         {
@@ -200,7 +235,20 @@ public sealed class IdentityOnboardingRepository : IIdentityOnboardingRepository
         return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.Success, intent);
     }
 
-    public async Task<ReporterRegistrationPersistenceResult> VerifyReporterOtpAsync(
+    public Task<ReporterRegistrationPersistenceResult> VerifyReporterOtpAsync(
+        Guid intentId,
+        string otpHash,
+        int maxAttempts,
+        UserSession session,
+        RefreshToken refreshToken,
+        string idempotencyKey,
+        string requestFingerprint,
+        Guid operationId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+        => WithRegistrationLockAsync(intentId, () => VerifyReporterOtpCoreAsync(intentId, otpHash, maxAttempts, session, refreshToken, idempotencyKey, requestFingerprint, operationId, now, cancellationToken), cancellationToken);
+
+    private async Task<ReporterRegistrationPersistenceResult> VerifyReporterOtpCoreAsync(
         Guid intentId,
         string otpHash,
         int maxAttempts,
@@ -221,32 +269,33 @@ public sealed class IdentityOnboardingRepository : IIdentityOnboardingRepository
         var intent = await _context.ReporterRegistrationIntents.SingleOrDefaultAsync(
             item => item.Id == intentId,
             cancellationToken);
-        if (intent is null || intent.UserId is null || intent.ConsumedAt is not null || intent.ExpiresAt <= now)
-        {
-            return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.NotFound);
-        }
+        if (intent is null) return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.NotFound);
+        if (intent.ConsumedAt is not null) return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.IntentConsumed);
+        if (intent.ExpiresAt <= now) return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.OtpExpired);
 
         if (intent.FailedAttempts >= maxAttempts)
         {
-            return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.TooManyRequests, intent);
+            return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.OtpAttemptsExceeded, intent);
         }
 
-        if (!string.Equals(intent.OtpHash, otpHash, StringComparison.Ordinal))
+        if (intent.UserId is null || !string.Equals(intent.OtpHash, otpHash, StringComparison.Ordinal))
         {
             intent.FailedAttempts++;
             try
             {
                 await _context.SaveChangesAsync(cancellationToken);
-                return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.InvalidInput, intent);
+                return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.OtpInvalid, intent);
             }
             catch (DbUpdateConcurrencyException)
             {
                 _context.ChangeTracker.Clear();
-                return await RecordInvalidOtpAttemptAfterConcurrencyAsync(intentId, maxAttempts);
+                return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.Conflict);
             }
         }
 
         var user = await _context.Users.SingleAsync(item => item.Id == intent.UserId.Value, cancellationToken);
+        if (user.Status != UserStatus.Pending || user.EmailConfirmed || user.RoleCode != UserRoleCode.Reporter)
+            return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.IntentConsumed);
         user.Status = UserStatus.Active;
         user.EmailConfirmed = true;
         user.LastLoginAt = now;
@@ -283,38 +332,33 @@ public sealed class IdentityOnboardingRepository : IIdentityOnboardingRepository
             session.Id);
     }
 
-    private async Task<ReporterRegistrationPersistenceResult> RecordInvalidOtpAttemptAfterConcurrencyAsync(
-        Guid intentId,
-        int maxAttempts)
+    private static string RegistrationOutcome(ReporterRegistrationIntent intent) => JsonSerializer.Serialize(new
     {
-        for (var attempt = 0; attempt < 3; attempt++)
-        {
-            var current = await _context.ReporterRegistrationIntents
-                .SingleOrDefaultAsync(item => item.Id == intentId, CancellationToken.None);
-            if (current is null)
-            {
-                return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.NotFound);
-            }
+        intentId = intent.Id,
+        expiresAt = intent.ExpiresAt,
+        resendAvailableAt = intent.ResendAvailableAt,
+        otpGeneration = intent.OtpGeneration
+    });
 
-            if (current.FailedAttempts >= maxAttempts)
-            {
-                return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.TooManyRequests, current);
-            }
-
-            current.FailedAttempts++;
-            try
-            {
-                await _context.SaveChangesAsync(CancellationToken.None);
-                return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.InvalidInput, current);
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                _context.ChangeTracker.Clear();
-            }
-        }
-
-        return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.Conflict);
+    private Task<int> LockRegistrationAsync(string email, CancellationToken token)
+    {
+        var resource = "reporter-registration:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email)));
+        return _context.Database.ExecuteSqlInterpolatedAsync($"DECLARE @r int; EXEC @r=sp_getapplock @Resource={resource}, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000; IF @r < 0 THROW 51000, 'REGISTRATION_LOCK_UNAVAILABLE', 1;", token);
     }
+
+    private Task<ReporterRegistrationPersistenceResult> WithRegistrationLockAsync(Guid intentId,
+        Func<Task<ReporterRegistrationPersistenceResult>> action, CancellationToken token) =>
+        _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            _context.ChangeTracker.Clear();
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token);
+            var email = await _context.ReporterRegistrationIntents.AsNoTracking().Where(x => x.Id == intentId)
+                .Select(x => x.NormalizedEmail).SingleOrDefaultAsync(token);
+            await LockRegistrationAsync(email ?? intentId.ToString("N"), token);
+            var result = await action();
+            await transaction.CommitAsync(token);
+            return result;
+        });
 
     public async Task<InvitationPersistenceResult> CreateInvitationAsync(
         StaffInvitation invitation,
@@ -479,6 +523,13 @@ public sealed class IdentityOnboardingRepository : IIdentityOnboardingRepository
         var id = JsonDocument.Parse(record.OutcomeJson).RootElement.GetProperty("intentId").GetGuid();
         var intent = await _context.ReporterRegistrationIntents.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+        using var outcome = JsonDocument.Parse(record.OutcomeJson);
+        if (intent is not null && outcome.RootElement.TryGetProperty("expiresAt", out var expiry))
+        {
+            intent.ExpiresAt = expiry.GetDateTimeOffset();
+            intent.ResendAvailableAt = outcome.RootElement.GetProperty("resendAvailableAt").GetDateTimeOffset();
+            intent.OtpGeneration = outcome.RootElement.GetProperty("otpGeneration").GetInt32();
+        }
         return new ReporterRegistrationPersistenceResult(IdentityOnboardingPersistenceStatus.IdempotentReplay, intent);
     }
 

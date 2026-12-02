@@ -24492,7 +24492,7 @@
         "codes": [
           "validation_error"
         ],
-        "description": "Reporter registration Register -> exact onboarding service/repository method and operation replay mapper; verification does not send mail; Register has no missing-intent/ratelimit branch. Source-inspected possible mapped response; negative HTTP execution not performed."
+        "description": "Onboarding result mapped to ProblemDetails with code and correlationId; see Reporter registration OTP handoff."
       },
       {
         "status": 409,
@@ -24500,19 +24500,28 @@
           "identity_email_conflict",
           "duplicate_request"
         ],
-        "description": "Reporter registration Register -> exact onboarding service/repository method and operation replay mapper; verification does not send mail; Register has no missing-intent/ratelimit branch. Source-inspected possible mapped response; negative HTTP execution not performed."
+        "description": "Onboarding result mapped to ProblemDetails with code and correlationId; see Reporter registration OTP handoff."
       },
       {
         "status": 503,
         "codes": [
           "internal_error"
         ],
-        "description": "Reporter registration Register -> exact onboarding service/repository method and operation replay mapper; verification does not send mail; Register has no missing-intent/ratelimit branch. Source-inspected possible mapped response; negative HTTP execution not performed."
+        "description": "Onboarding result mapped to ProblemDetails with code and correlationId; see Reporter registration OTP handoff."
+      },
+      {
+        "status": 429,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Registration cooldown applies equally to genuine and opaque requests."
       }
     ],
     "instructions": [
       "Caller scope: Anonymous Reporter applicant.",
-      "Prerequisite producers from stable inventory: Runtime / legitimate recipient. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance."
+      "Prerequisite producers from stable inventory: Runtime / legitimate recipient. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance.",
+      "expiresAt is the persisted UTC expiry for the exact OTP/intent generation; resendAfterSeconds is cooldown, not TTL. Replays do not extend expiry or send another email.",
+      "Before expiry, resend after cooldown. At/after expiry, register again with the original email/password; only an unverified Pending Reporter with matching password can be recovered, preserving stored profile/type. See REPORTER-REGISTRATION-OTP.md."
     ],
     "conditionalInputs": [],
     "wireLimitations": [],
@@ -24552,36 +24561,48 @@
       {
         "status": 400,
         "codes": [
+          "registration_otp_invalid",
           "validation_error"
         ],
-        "description": "Reporter registration Verify -> exact onboarding service/repository method and operation replay mapper; verification does not send mail; Register has no missing-intent/ratelimit branch. Source-inspected possible mapped response; negative HTTP execution not performed."
+        "description": "Invalid OTP on a live intent; malformed input remains validation_error."
       },
       {
         "status": 409,
         "codes": [
+          "duplicate_request",
           "identity_email_conflict",
-          "duplicate_request"
+          "registration_intent_consumed"
         ],
-        "description": "Reporter registration Verify -> exact onboarding service/repository method and operation replay mapper; verification does not send mail; Register has no missing-intent/ratelimit branch. Source-inspected possible mapped response; negative HTTP execution not performed."
+        "description": "Intent already consumed; replay receipts are checked first."
       },
       {
         "status": 404,
         "codes": [
           "not_found"
         ],
-        "description": "Reporter registration Verify -> exact onboarding service/repository method and operation replay mapper; verification does not send mail; Register has no missing-intent/ratelimit branch. Source-inspected possible mapped response; negative HTTP execution not performed."
+        "description": "Onboarding result mapped to ProblemDetails with code and correlationId; see Reporter registration OTP handoff."
       },
       {
         "status": 429,
         "codes": [
+          "registration_otp_attempts_exceeded",
           "validation_error"
         ],
-        "description": "Reporter registration Verify -> exact onboarding service/repository method and operation replay mapper; verification does not send mail; Register has no missing-intent/ratelimit branch. Source-inspected possible mapped response; negative HTTP execution not performed."
+        "description": "OTP attempt budget exhausted; no activation occurs."
+      },
+      {
+        "status": 410,
+        "codes": [
+          "registration_otp_expired"
+        ],
+        "description": "OTP/intent expired; register again using original credentials, not resend. Consumed precedes expired."
       }
     ],
     "instructions": [
       "Caller scope: Anonymous Reporter applicant.",
-      "Prerequisite producers from stable inventory: SWG-175. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance."
+      "Prerequisite producers from stable inventory: SWG-175. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance.",
+      "expiresAt is the persisted UTC expiry for the exact OTP/intent generation; resendAfterSeconds is cooldown, not TTL. Replays do not extend expiry or send another email.",
+      "Before expiry, resend after cooldown. At/after expiry, register again with the original email/password; only an unverified Pending Reporter with matching password can be recovered, preserving stored profile/type. See REPORTER-REGISTRATION-OTP.md."
     ],
     "conditionalInputs": [],
     "wireLimitations": [],
@@ -24631,41 +24652,51 @@
         "codes": [
           "validation_error"
         ],
-        "description": "Reporter registration Resend -> exact onboarding service/repository method and operation replay mapper; verification does not send mail; Register has no missing-intent/ratelimit branch. Source-inspected possible mapped response; negative HTTP execution not performed."
+        "description": "Onboarding result mapped to ProblemDetails with code and correlationId; see Reporter registration OTP handoff."
       },
       {
         "status": 409,
         "codes": [
+          "duplicate_request",
           "identity_email_conflict",
-          "duplicate_request"
+          "registration_intent_consumed"
         ],
-        "description": "Reporter registration Resend -> exact onboarding service/repository method and operation replay mapper; verification does not send mail; Register has no missing-intent/ratelimit branch. Source-inspected possible mapped response; negative HTTP execution not performed."
+        "description": "Intent already consumed; replay receipts are checked first."
       },
       {
         "status": 404,
         "codes": [
           "not_found"
         ],
-        "description": "Reporter registration Resend -> exact onboarding service/repository method and operation replay mapper; verification does not send mail; Register has no missing-intent/ratelimit branch. Source-inspected possible mapped response; negative HTTP execution not performed."
+        "description": "Onboarding result mapped to ProblemDetails with code and correlationId; see Reporter registration OTP handoff."
       },
       {
         "status": 429,
         "codes": [
           "validation_error"
         ],
-        "description": "Reporter registration Resend -> exact onboarding service/repository method and operation replay mapper; verification does not send mail; Register has no missing-intent/ratelimit branch. Source-inspected possible mapped response; negative HTTP execution not performed."
+        "description": "Onboarding result mapped to ProblemDetails with code and correlationId; see Reporter registration OTP handoff."
       },
       {
         "status": 503,
         "codes": [
           "internal_error"
         ],
-        "description": "Reporter registration Resend -> exact onboarding service/repository method and operation replay mapper; verification does not send mail; Register has no missing-intent/ratelimit branch. Source-inspected possible mapped response; negative HTTP execution not performed."
+        "description": "Onboarding result mapped to ProblemDetails with code and correlationId; see Reporter registration OTP handoff."
+      },
+      {
+        "status": 410,
+        "codes": [
+          "registration_otp_expired"
+        ],
+        "description": "OTP/intent expired; register again using original credentials, not resend. Consumed precedes expired."
       }
     ],
     "instructions": [
       "Caller scope: Anonymous Reporter applicant.",
-      "Prerequisite producers from stable inventory: SWG-175. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance."
+      "Prerequisite producers from stable inventory: SWG-175. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance.",
+      "expiresAt is the persisted UTC expiry for the exact OTP/intent generation; resendAfterSeconds is cooldown, not TTL. Replays do not extend expiry or send another email.",
+      "Before expiry, resend after cooldown. At/after expiry, register again with the original email/password; only an unverified Pending Reporter with matching password can be recovered, preserving stored profile/type. See REPORTER-REGISTRATION-OTP.md."
     ],
     "conditionalInputs": [],
     "wireLimitations": [],

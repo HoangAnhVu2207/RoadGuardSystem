@@ -6805,6 +6805,11 @@
       "dto": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeObservation",
       "property": "originalExchangeObserved",
       "description": "True only when the original issuance response and its receive counter were recorded. A later GET/replay is not the original exchange; otherwise false and estimate is unavailable."
+    },
+    {
+      "dto": "RoadGuardSystem.DTOs.Authentication.RegistrationIntentResponseDto",
+      "property": "expiresAt",
+      "description": "Persisted UTC expiry of the exact OTP/intent generation. Resend cooldown is separate; retry does not extend expiry."
     }
   ],
   "queryParameters": [

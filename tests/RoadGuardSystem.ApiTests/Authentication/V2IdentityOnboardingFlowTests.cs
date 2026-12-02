@@ -16,7 +16,7 @@ namespace RoadGuardSystem.ApiTests.Authentication;
 
 [Trait("TaskId", "V2-P1-006..010")]
 [Collection(AuthenticationApiFixture.Name)]
-public sealed class V2IdentityOnboardingFlowTests
+public sealed partial class V2IdentityOnboardingFlowTests
 {
     private readonly AuthenticationSqlServerFixture _sql;
 

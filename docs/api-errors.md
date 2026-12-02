@@ -1,5 +1,9 @@
 # API Error Handling and Taxonomy Specification
 
+## Reporter registration OTP — owner-approved 2026-12-02
+
+API-010/011/012 use ProblemDetails with `code` and `correlationId`. HTTP400 `validation_error` remains malformed input;400 `registration_otp_invalid` identifies an invalid six-digit code on a live intent. Missing intent is404 `not_found`; consumed intent409 `registration_intent_consumed`; expired OTP/intent410 `registration_otp_expired`; exhausted attempts429 `registration_otp_attempts_exceeded`. Existing cooldown/resend-window429 `validation_error` and key-conflict409 `duplicate_request` remain. Receipt replay/key conflict precede lifecycle checks; consumed precedes expired. Real and opaque existing-email intents share expiry/cooldown/invalid-code behavior, while opaque intents never activate or issue credentials. See [Mobile contract](../deploy/fe-handoff/REPORTER-REGISTRATION-OTP.md) for recovery, preserved Pending profile/password and receipt expiry semantics.
+
 ## Status
 
 Normative Specification (2026-09-17)

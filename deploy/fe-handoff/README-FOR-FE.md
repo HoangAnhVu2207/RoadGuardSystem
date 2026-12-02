@@ -61,3 +61,6 @@ Current acceptance and missing work are recorded in [the kit checklist](FE-INTEG
 Current functional integration entry points: [business flows](FE-BUSINESS-FLOW-GUIDE.md), [all API functions](FE-API-FUNCTIONAL-GUIDE.md), [test instructions](FE-API-TEST-GUIDE.md). Missing screen names do not block H02; missing mandatory contract, security or runtime evidence does.
 
 Focused 2026-11-28 BE contract: [FIELD current state, approved REAL export, project timeline and formal scope admission](FIELD-REAL-EXPORT-TIMELINE-FORMAL-GUARDS.md). Includes the GPS/proof contract already delivered in d800e35 and separates new read projections from historical snapshots.
+# Reporter registration OTP
+
+[API-010/011/012 expiry, error codes and expired Pending recovery](REPORTER-REGISTRATION-OTP.md) — source update2026-12-02; deployment/runtime update requires separate authorization.

@@ -51378,6 +51378,25 @@
               }
             }
           },
+          "429": {
+            "description": "Error codes: validation_error.",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Request correlation UUID, emitted by middleware on all responses.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected exception; generic internal_error ProblemDetails. No internal implementation details are returned.",
             "headers": {
@@ -51483,7 +51502,7 @@
             }
           },
           "400": {
-            "description": "Error codes: validation_error.",
+            "description": "Error codes: registration_otp_invalid, validation_error.",
             "headers": {
               "X-Correlation-ID": {
                 "description": "Request correlation UUID, emitted by middleware on all responses.",
@@ -51502,7 +51521,7 @@
             }
           },
           "409": {
-            "description": "Error codes: identity_email_conflict, duplicate_request.",
+            "description": "Error codes: duplicate_request, identity_email_conflict, registration_intent_consumed.",
             "headers": {
               "X-Correlation-ID": {
                 "description": "Request correlation UUID, emitted by middleware on all responses.",
@@ -51540,7 +51559,26 @@
             }
           },
           "429": {
-            "description": "Error codes: validation_error.",
+            "description": "Error codes: registration_otp_attempts_exceeded, validation_error.",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Request correlation UUID, emitted by middleware on all responses.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Error codes: registration_otp_expired.",
             "headers": {
               "X-Correlation-ID": {
                 "description": "Request correlation UUID, emitted by middleware on all responses.",
@@ -51689,7 +51727,7 @@
             }
           },
           "409": {
-            "description": "Error codes: identity_email_conflict, duplicate_request.",
+            "description": "Error codes: duplicate_request, identity_email_conflict, registration_intent_consumed.",
             "headers": {
               "X-Correlation-ID": {
                 "description": "Request correlation UUID, emitted by middleware on all responses.",
@@ -51747,6 +51785,25 @@
           },
           "503": {
             "description": "Error codes: internal_error.",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Request correlation UUID, emitted by middleware on all responses.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Error codes: registration_otp_expired.",
             "headers": {
               "X-Correlation-ID": {
                 "description": "Request correlation UUID, emitted by middleware on all responses.",
@@ -80132,6 +80189,11 @@
           "resendAfterSeconds": {
             "type": "integer",
             "format": "int32"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "Persisted UTC expiry of the exact OTP/intent generation. Resend cooldown is separate; retry does not extend expiry.",
+            "format": "date-time"
           }
         },
         "additionalProperties": false
@@ -85918,6 +85980,7 @@
           },
           "otp": {
             "minLength": 1,
+            "pattern": "^[0-9]{6}$",
             "type": "string",
             "description": ""
           }

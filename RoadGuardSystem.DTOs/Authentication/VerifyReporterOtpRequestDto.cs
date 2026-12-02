@@ -8,6 +8,6 @@ public sealed class VerifyReporterOtpRequestDto
 {
     public Guid IntentId { get; init; }
 
-    [Required, MinLength(1)]
+    [Required, RegularExpression("^[0-9]{6}$")]
     public string? Otp { get; init; }
 }

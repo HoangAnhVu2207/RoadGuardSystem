@@ -9,5 +9,9 @@ public enum IdentityOnboardingPersistenceStatus
     Forbidden,
     NotFound,
     Conflict,
-    TooManyRequests
+    TooManyRequests,
+    OtpExpired,
+    OtpInvalid,
+    IntentConsumed,
+    OtpAttemptsExceeded
 }

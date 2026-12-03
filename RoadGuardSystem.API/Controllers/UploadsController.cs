@@ -15,7 +15,7 @@ namespace RoadGuardSystem.API.Controllers;
 [ApiController]
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}")]
-public sealed class UploadsController : ControllerBase
+public sealed partial class UploadsController : ControllerBase
 {
     private readonly IUploadService _service;
 
@@ -35,7 +35,7 @@ public sealed class UploadsController : ControllerBase
     {
         if (!TryGetActor(out var actorUserId, out var role)) return ProblemResponse(401, ApiErrorCodes.Unauthorized, "Unauthorized");
         if (UsesWebSession && (role != UserRoleCode.Supervisor || request.ProjectId is not Guid project ||
-            request.TargetId != project || !string.Equals(request.Purpose?.Trim(), "DOCUMENT", StringComparison.OrdinalIgnoreCase)))
+            request.TargetId != project || !UploadAdmissionPolicy.IsProjectDocument(request.Purpose)))
             return ProblemResponse(403, ApiErrorCodes.AccessForbidden, "Forbidden");
         if (string.IsNullOrWhiteSpace(idempotencyKey)) return ProblemResponse(428, ApiErrorCodes.ValidationError, "Idempotency-Key is required");
         var result = await _service.CreateAsync(actorUserId, role, request, idempotencyKey, CorrelationId(), cancellationToken);

@@ -34,15 +34,19 @@ public sealed record FieldReviewViewFact(Guid Id, Guid TaskId, Guid SubmissionId
 public sealed record FieldStartInputFact(Guid OriginId, DateTimeOffset ClaimedAt, Guid? DeviceId = null,
     long? MonotonicMilliseconds = null, string? BootId = null, string? OfflineProof = null);
 
+public sealed record FieldVisitObservationFact(string Outcome, DateTimeOffset OccurredAt, string Detail, string? InspectedArea = null);
+
 public sealed record FieldSubmissionInputFact(Guid OriginId, Guid StartOriginId, Guid? ParentSubmissionId,
     FieldMeasurementInputFact[]? Measurements, FieldEvidenceDeclarationFact[]? Evidence, FieldPositionProofInputFact? LocationProof,
-    string CaptureType, bool? Repaired, string? UnrepairedReason, Guid? DeviceId = null);
+    string CaptureType, bool? Repaired, string? UnrepairedReason, Guid? DeviceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldVisitObservationFact? VisitObservation = null);
 
 public sealed record FieldSubmissionViewFact(Guid Id, Guid TaskId, Guid RootId, Guid? ParentId, int Revision,
     DateTimeOffset ServerReceivedAt, DateTimeOffset OriginalReviewDueAt, string Readiness,
     string[] MissingReasons, string ContentHash, FieldMeasurementInputFact[] Measurements,
     FieldEvidenceDeclarationFact[] Evidence, string CaptureType, bool? Repaired, string? UnrepairedReason,
-    FieldPositionProofInputFact? LocationProof = null, FieldEvidenceReferenceFact[]? EvidenceReferences = null, FieldSubmissionCurrentRepairFact? CurrentRepair = null);
+    FieldPositionProofInputFact? LocationProof = null, FieldEvidenceReferenceFact[]? EvidenceReferences = null, FieldSubmissionCurrentRepairFact? CurrentRepair = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldVisitObservationFact? VisitObservation = null);
 
 public sealed record FieldTaskActionInputFact(string Reason, Guid? AssignedToUserId = null, FieldHandoverInputFact? Handover = null);
 

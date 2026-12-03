@@ -595,12 +595,13 @@ public sealed partial class UploadPersistenceService : IUploadRepository
                     catch (InvalidOperationException) { return null; }
                 }
                 return real is null ? null : new(real.File.Id, Guid.Empty, real.ProjectId, real.File.StorageUri,
-                    "VERIFIED", real.File.Checksum, real.File.MimeType, real.File.SizeBytes, real.File.Checksum, "AI_REAL_FRAME", real.WorkId);
+                    "VERIFIED", real.File.Checksum, real.File.MimeType, real.File.SizeBytes, real.File.Checksum, "AI_REAL_FRAME", real.WorkId,
+                    real.File.OriginalName);
             }
             return new FileMetadataPersistenceView(
                 frame.File.Id, frame.CreatedBy, frame.ProjectId, frame.File.StorageUri,
                 "VERIFIED", frame.File.Checksum, frame.File.MimeType, frame.File.SizeBytes,
-                frame.File.Checksum, "AI_FRAME", frame.RunId);
+                frame.File.Checksum, "AI_FRAME", frame.RunId, frame.File.OriginalName);
         }
         return new FileMetadataPersistenceView(
                 row.File.Id,
@@ -611,7 +612,7 @@ public sealed partial class UploadPersistenceService : IUploadRepository
                 row.File.Checksum,
                 row.File.MimeType,
                 row.File.SizeBytes,
-                Convert.ToBase64String(row.Session.RowVersion), row.Scope.Purpose, row.Scope.TargetId);
+                Convert.ToBase64String(row.Session.RowVersion), row.Scope.Purpose, row.Scope.TargetId, row.File.OriginalName);
     }
 
     private async Task GuardHandoverStagingAsync(Guid actor, Guid? fileId, CancellationToken token)

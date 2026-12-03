@@ -14,7 +14,7 @@ using RoadGuardSystem.Repositories.Models.Huy01;
 
 namespace RoadGuardSystem.Repositories.Implementations.Defects;
 
-public sealed class CandidateDecisionRepository(RoadGuardDbContext db) : ICandidateDecisionRepository
+public sealed partial class CandidateDecisionRepository(RoadGuardDbContext db) : ICandidateDecisionRepository
 {
     public Task<T?> ReadSnapshotConsistentlyAsync<T>(Func<CancellationToken, Task<T?>> read, CancellationToken ct) where T : class
     {

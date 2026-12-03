@@ -53,7 +53,8 @@ public sealed class LD07RoadCoverageHttpTests(AuthenticationSqlServerFixture fix
         await db.SaveChangesAsync();
         var obligation = RepairObligation.Create(Guid.NewGuid(), project.Id, defect.Id, RepairObligationKind.FormalRepair, true,
             RepairActualScope.Create(Guid.NewGuid(), road.Id, "TEST_ONLY_FRAME_V1", "TEST_ONLY", 1, 2, 0, 1));
-        db.Add(RepairPackage.Create(Guid.NewGuid(), project.Id, defect.Id, [obligation])); await db.SaveChangesAsync();
+        var package = RepairPackage.Create(Guid.NewGuid(), project.Id, defect.Id, [obligation]);
+        db.Add(package); await db.SaveChangesAsync();
         var file = StoredFile.Create(Guid.NewGuid(), "TEST_ONLY/ld07-http/" + Guid.NewGuid(), "basis.pdf", "application/pdf", 4, new string('f', 64), supervisor.Id, now, null);
         var upload = UploadSession.Create(Guid.NewGuid(), file.Id, supervisor.Id, file.StorageUri, "TEST_ONLY_COVERAGE", file.MimeType, 4, file.Checksum, 8388608, now.AddHours(24));
         upload.StartUploading("TEST_ONLY", now); db.AddRange(file, upload, FileScope.Create(Guid.NewGuid(), file.Id, project.Id, project.Id, supervisor.Id, "TEST_ONLY_COVERAGE", now));
@@ -105,11 +106,11 @@ public sealed class LD07RoadCoverageHttpTests(AuthenticationSqlServerFixture fix
         Assert.Equal(HttpStatusCode.OK, noHandover.StatusCode);
         Assert.DoesNotContain((await noHandover.Content.ReadFromJsonAsync<RoadCoverageReadFact>())!.Sources, row => row.Kind == "HANDOVER");
 
-        async Task<(Guid UploadId, Guid FileId)> OpenUpload(Guid projectId)
+        async Task<(Guid UploadId, Guid FileId)> OpenUpload(Guid projectId, string purpose = "DOCUMENT")
         {
             using var create = await Send(web, "/api/v1/uploads", new
             {
-                purpose = "DOCUMENT",
+                purpose,
                 projectId,
                 targetId = projectId,
                 fileName = "handover.pdf",
@@ -159,9 +160,12 @@ public sealed class LD07RoadCoverageHttpTests(AuthenticationSqlServerFixture fix
         Assert.Contains((await newDocument.Content.ReadFromJsonAsync<RoadCoverageReadFact>())!.Sources,
             row => row.Kind == "HANDOVER" && row.FileId == outsideUpload.FileId);
 
-        // A verified DOCUMENT is itself now visible as a maintenance source, so fetch a fresh aggregate ETag.
+        // A verified handover PDF is eligible for attachment only.
         using var beforeAttach = await web.GetAsync(path);
         var attachVersion = beforeAttach.Headers.ETag!.Tag;
+        Assert.Equal(version, attachVersion);
+        Assert.DoesNotContain((await beforeAttach.Content.ReadFromJsonAsync<RoadCoverageReadFact>())!.Sources,
+            row => row.Kind == "MAINTENANCE_BASIS" && row.FileId == uploadIds.FileId);
         using var selectionRequired = await Send(web, attachPath, new { fileId = uploadIds.FileId }, Guid.NewGuid().ToString(), attachVersion);
         Assert.Equal(HttpStatusCode.Conflict, selectionRequired.StatusCode);
         Assert.Equal("handover_document_selection_required", (await selectionRequired.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
@@ -175,7 +179,7 @@ public sealed class LD07RoadCoverageHttpTests(AuthenticationSqlServerFixture fix
         web.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         Assert.Equal(HttpStatusCode.Forbidden, (await Send(web, attachPath, attach, Guid.NewGuid().ToString(), attachVersion)).StatusCode);
         await WebCookieTestClient.RefreshCsrf(web);
-        using var staleAttach = await Send(web, attachPath, attach, Guid.NewGuid().ToString(), version);
+        using var staleAttach = await Send(web, attachPath, attach, Guid.NewGuid().ToString(), $"\"{new string('0', 64)}\"");
         Assert.Equal(HttpStatusCode.Conflict, staleAttach.StatusCode);
         Assert.Equal("concurrency_conflict", (await staleAttach.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
         var attachKey = Guid.NewGuid().ToString();
@@ -189,8 +193,14 @@ public sealed class LD07RoadCoverageHttpTests(AuthenticationSqlServerFixture fix
         Assert.Equal(uploadIds.FileId, afterDocuments.Single(row => row.Id == handover.Id).FileId);
         Assert.False(afterDocuments.Single(row => row.Id == handover.Id).CanAttachFile);
         Assert.Null(afterDocuments.Single(row => row.Id == secondDocument.Id).FileId);
+        var maintenance = await OpenUpload(project.Id, UploadAdmissionPolicy.MaintenanceBasis);
+        using var pendingCoverage = await web.GetAsync(path);
+        Assert.DoesNotContain((await pendingCoverage.Content.ReadFromJsonAsync<RoadCoverageReadFact>())!.Sources,
+            row => row.FileId == maintenance.FileId);
+        await VerifyUpload(maintenance.UploadId);
         var initial = await web.GetAsync(path); Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
         var view = (await initial.Content.ReadFromJsonAsync<RoadCoverageReadFact>())!;
+        Assert.Contains(view.Sources, row => row.Kind == "MAINTENANCE_BASIS" && row.FileId == maintenance.FileId);
         var handoverPin = view.Sources.Single(row => row.Kind == "HANDOVER" && row.Id == handover.Id);
         var sourcePin = view.Sources.Single(row => row.Kind == "MAINTENANCE_BASIS" && row.Id == file.Id);
         var input = new RoadCoverageInputDto(obligation.Id, Assert.Single(view.Scopes).ScopeHash, handover.Id, handoverPin.Version,
@@ -199,6 +209,9 @@ public sealed class LD07RoadCoverageHttpTests(AuthenticationSqlServerFixture fix
         Assert.Equal(HttpStatusCode.Forbidden, (await Send(pmClient, path, input, Guid.NewGuid().ToString(), initial.Headers.ETag!.ToString())).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/projects/{Guid.NewGuid()}/road-coverage")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await Send(client, path, input with { HandoverVersion = new string('0', 64) }, Guid.NewGuid().ToString(), initial.Headers.ETag!.ToString())).StatusCode);
+        using var unclassified = await Send(client, path, input with { SourceId = uploadIds.FileId }, Guid.NewGuid().ToString(), initial.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.Conflict, unclassified.StatusCode);
+        Assert.Equal("coverage_source_stale", (await unclassified.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
         var key = Guid.NewGuid().ToString();
         var confirmed = await Send(web, path, input, key, initial.Headers.ETag!.ToString()); Assert.Equal(HttpStatusCode.Created, confirmed.StatusCode);
         var mapping = Assert.Single((await confirmed.Content.ReadFromJsonAsync<RoadCoverageReadFact>())!.History);
@@ -207,6 +220,10 @@ public sealed class LD07RoadCoverageHttpTests(AuthenticationSqlServerFixture fix
         // GET display metadata is outside immutable mapping facts and aggregate version.
         using var named = await pmClient.GetAsync(path);
         var namedBody = await named.Content.ReadFromJsonAsync<JsonElement>();
+        var scopeView = Assert.Single(namedBody.GetProperty("scopes").EnumerateArray());
+        Assert.Equal(package.Id, scopeView.GetProperty("packageId").GetGuid());
+        Assert.Equal(defect.Id, scopeView.GetProperty("defectId").GetGuid());
+        Assert.Equal(type.Code, scopeView.GetProperty("defectTypeCode").GetString());
         var namedRow = Assert.Single(namedBody.GetProperty("history").EnumerateArray());
         Assert.Equal(supervisor.Id, namedRow.GetProperty("actorId").GetGuid());
         Assert.Equal("CURRENT_ACCOUNT", namedRow.GetProperty("actorDisplaySemantics").GetString());

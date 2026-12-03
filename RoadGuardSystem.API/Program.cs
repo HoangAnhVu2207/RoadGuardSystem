@@ -34,6 +34,15 @@ builder.Services.AddControllers(options => options.Filters.AddService<WebCookieA
 builder.Services.AddApiPlatformServices(builder.Configuration, builder.Environment.IsProduction());
 builder.Services.AddRoadGuardServerDeployment(builder.Configuration, builder.Environment.EnvironmentName);
 builder.Services.AddAiRealWorker(builder.Configuration);
+builder.Services.AddSingleton(sp => new RoadGuardSystem.API.Files.FrameThumbnailStore(
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<FileStorageOptions>>().Value.RootPath));
+builder.Services.AddScoped<RoadGuardSystem.API.Files.VideoPreviewSources>();
+if (builder.Configuration.GetValue("VideoPreview:Enabled", false))
+{
+    builder.Services.AddSingleton(sp => new RoadGuardSystem.API.Files.VideoPreviewStore(
+        sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<FileStorageOptions>>().Value.RootPath));
+    builder.Services.AddHostedService<VideoPreviewWorker>();
+}
 builder.Services.AddRoadGuardSandbox(builder.Configuration, builder.Environment.EnvironmentName);
 builder.Services.AddRoadGuardSeeding(
     includeDevelopmentUsers: builder.Environment.IsDevelopment() &&

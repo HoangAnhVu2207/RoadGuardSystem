@@ -42,7 +42,7 @@ internal static class RepairContractMapping
         value.CaptureType,
         value.Repaired,
         value.UnrepairedReason,
-        value.DeviceId);
+        value.DeviceId, value.VisitObservation);
     public static RepairFieldTaskData ToData(FieldTaskCreateInput value) => new(value.DefectId,
         value.DefectVersion,
         value.SurveyId,

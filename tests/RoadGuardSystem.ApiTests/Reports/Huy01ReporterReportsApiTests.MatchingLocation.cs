@@ -169,6 +169,9 @@ public sealed partial class Huy01ReporterReportsApiTests
         if (includeGps && metricSrid == 0) Assert.InRange(measured.GetProperty("distanceMeters").GetDouble(), 111300, 111340); // WGS84 equator, one degree longitude.
         else if (!includeGps) Assert.Equal(JsonValueKind.Null, measured.GetProperty("distanceMeters").ValueKind);
         Assert.Equal(JsonValueKind.Null, measured.GetProperty("accuracyMeters").ValueKind);
+        var lookup = root + $"/candidate-decisions?sourceKind=REPORT&sourceId={report}";
+        var undecided = await web.GetFromJsonAsync<JsonElement>(lookup);
+        Assert.Equal("UNDECIDED", undecided.GetProperty("status").GetString());
         using var linked = await SendAsync(web, HttpMethod.Post, root + "/candidate-decisions", new
         {
             sourceKind = "REPORT",
@@ -181,6 +184,22 @@ public sealed partial class Huy01ReporterReportsApiTests
             reason = "Explicit PM link, never automatic matching"
         }, Guid.NewGuid().ToString());
         Assert.True(linked.StatusCode == HttpStatusCode.Created, await linked.Content.ReadAsStringAsync());
+        using var freshPm = await WebCookieTestClient.Login(factory, pm.Email!);
+        var decided = await freshPm.GetFromJsonAsync<JsonElement>(lookup);
+        Assert.Equal("DECIDED", decided.GetProperty("status").GetString());
+        Assert.Equal("LINK_EXISTING", decided.GetProperty("decision").GetString());
+        Assert.Equal(targetIds[0], decided.GetProperty("defectId").GetGuid());
+        Assert.Equal(pm.Id, decided.GetProperty("actorId").GetGuid());
+        var sources = await freshPm.GetFromJsonAsync<JsonElement>(root + $"/defects/{targetIds[0]}/sources");
+        var own = sources.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("reportId").GetGuid() == report);
+        Assert.Equal(incident, own.GetProperty("caseId").GetGuid());
+        var pictures = own.GetProperty("evidence").EnumerateArray().ToArray();
+        Assert.Equal(2, pictures.Length);
+        foreach (var picture in pictures)
+        {
+            using var download = await freshPm.GetAsync(picture.GetProperty("contentPath").GetString());
+            Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        }
         var historical = await web.GetFromJsonAsync<JsonElement>(matching);
         Assert.Contains("HISTORICAL_LINK", historical.GetProperty("items")[0].GetProperty("reasonCodes").EnumerateArray().Select(v => v.GetString()));
         Assert.Equal(2, historical.GetProperty("items")[0].GetProperty("evidenceRefs").GetArrayLength());

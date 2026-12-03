@@ -39,7 +39,7 @@ public sealed partial class FieldInspectionWorkflowRepository
                 value.LocationProof.Longitude, value.LocationProof.Latitude, value.LocationProof.ObservedSlabId,
                 value.LocationProof.ObservedSegmentId, value.LocationProof.ObservedRouteVersionId,
                 value.LocationProof.ObservedChainageMeters), value.CaptureType, value.Repaired,
-            value.UnrepairedReason, value.DeviceId);
+            value.UnrepairedReason, value.DeviceId, value.VisitObservation);
     private async Task<FieldWorkflowResultFact> SubmitAsync(FieldWorkflowCommand c, FieldInspectionTask task, FieldInspectionAssignment assignment, CancellationToken token)
     {
         var input = c.Input as FieldSubmissionInputFact ?? throw new ArgumentException("Submission input required.");
@@ -102,6 +102,16 @@ public sealed partial class FieldInspectionWorkflowRepository
     }
     private static GroundTruthMeasurement[] ValidateMeasurements(FieldInspectionTask task, FieldSubmissionInputFact input, Guid session, Guid actor, DateTimeOffset now)
     {
+        if (input.VisitObservation is { } visit)
+        {
+            if (task.TaskMode != "MEASURE_ONLY" || task.Purpose is not (FieldInspectionPurpose.Verification or FieldInspectionPurpose.PreMeasurement) ||
+                input.CaptureType != "MEASUREMENT" || input.Measurements is { Length: > 0 } ||
+                visit.Outcome is not ("DEFECT_NOT_OBSERVED" or "SITE_INACCESSIBLE") || visit.OccurredAt == default ||
+                string.IsNullOrWhiteSpace(visit.Detail) || visit.Detail.Length > 1000 || visit.InspectedArea?.Length > 500 ||
+                (visit.Outcome == "DEFECT_NOT_OBSERVED" && string.IsNullOrWhiteSpace(visit.InspectedArea)) ||
+                (visit.Outcome == "SITE_INACCESSIBLE" && visit.InspectedArea is not null))
+                throw new ArgumentException("Invalid field visit observation.");
+        }
         if (input.CaptureType is not ("MEASUREMENT" or "REPAIR_CLAIM") || input.CaptureType == "MEASUREMENT" && (input.Repaired is not null || input.UnrepairedReason is not null) ||
             input.CaptureType == "REPAIR_CLAIM" && (task.Purpose != FieldInspectionPurpose.PostRepair || input.Repaired is null || input.Repaired == false && string.IsNullOrWhiteSpace(input.UnrepairedReason)))
             throw new ArgumentException("Measurement capture and actual repair claim are distinct.");
@@ -132,6 +142,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         Dictionary<Guid, OfflineEvidenceAdmissionFacts>? resolved = null)
     {
         var missing = new HashSet<string>(StringComparer.Ordinal);
+        if (input.VisitObservation is { } visit) missing.Add(visit.Outcome);
         if (input.Measurements is null || input.Measurements.Length == 0) missing.Add("MEASUREMENT_MISSING");
         else
         {

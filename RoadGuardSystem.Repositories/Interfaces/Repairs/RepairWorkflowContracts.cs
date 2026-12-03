@@ -15,7 +15,8 @@ public sealed record RepairFieldPositionData(string Kind, string? Checklist, dou
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairFieldSubmissionData(Guid OriginId, Guid StartOriginId, Guid? ParentSubmissionId,
     RepairFieldMeasurementData[]? Measurements, RepairFieldEvidenceData[]? Evidence, RepairFieldPositionData? LocationProof,
-    string CaptureType, bool? Repaired, string? UnrepairedReason, Guid? DeviceId = null);
+    string CaptureType, bool? Repaired, string? UnrepairedReason, Guid? DeviceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldVisitObservationFact? VisitObservation = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairFieldTaskData(Guid DefectId, string DefectVersion, Guid? SurveyId, string SourceKind,
     Guid RouteVersionId, Guid? SegmentSetId, Guid? LayoutRevisionId, string? SlabId, string Purpose,

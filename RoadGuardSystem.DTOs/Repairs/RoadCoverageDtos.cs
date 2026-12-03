@@ -17,13 +17,28 @@ public sealed record HandoverDocumentsServiceResult(int Status, string? Code = n
     RoadGuardSystem.BusinessObjects.Projects.HandoverDocumentsReadFact? Value = null);
 
 // Read-only display projection; never used in coverage hashes, preconditions or persisted receipts.
-public sealed record RoadCoverageReadView(Guid ProjectId, RoadCoverageScopeFact[] Scopes,
-    RoadCoverageSourceFact[] Sources, RoadCoverageHistoryView[] History, string Version)
+public sealed record RoadCoverageReadView(Guid ProjectId, RoadCoverageScopeView[] Scopes,
+    RoadCoverageSourceView[] Sources, RoadCoverageHistoryView[] History, string Version)
 {
-    public static RoadCoverageReadView From(RoadCoverageReadFact value, IReadOnlyDictionary<Guid, CoverageActorDisplay> actors)
-        => new(value.ProjectId, value.Scopes, value.Sources, value.History.Select(row => RoadCoverageHistoryView.Project(row, actors.GetValueOrDefault(row.ActorId))).ToArray(), value.Version);
+    public static RoadCoverageReadView From(RoadCoverageReadFact value, IReadOnlyDictionary<Guid, CoverageActorDisplay> actors,
+        IReadOnlyDictionary<Guid, CoverageScopeDisplay> scopes, IReadOnlyDictionary<Guid, CoverageWarrantyDisplay> warranties)
+        => new(value.ProjectId, value.Scopes.Select(row =>
+        {
+            var scope = scopes.GetValueOrDefault(row.ObligationId);
+            return new RoadCoverageScopeView(row.ObligationId, row.RoadSectionId, row.LocationVersion, row.From, row.To,
+                row.OffsetFrom, row.OffsetTo, row.ScopeHash, scope?.PackageId, scope?.PackageName, scope?.DefectId, scope?.DefectTypeCode);
+        }).ToArray(),
+        value.Sources.Select(row => new RoadCoverageSourceView(row.Kind, row.Id, row.FileId, row.Version, row.From, row.To, row.Provenance,
+            row.Kind == "WARRANTY" ? warranties.GetValueOrDefault(row.Id) : null)).ToArray(),
+        value.History.Select(row => RoadCoverageHistoryView.Project(row, actors.GetValueOrDefault(row.ActorId))).ToArray(), value.Version);
 }
 public sealed record CoverageActorDisplay(string? Display, string? Semantics, string? UnavailableReason);
+public sealed record CoverageScopeDisplay(Guid PackageId, string? PackageName, Guid DefectId, string DefectTypeCode);
+public sealed record CoverageWarrantyDisplay(Guid? RoadSectionId, Guid? HandoverDocumentId, DateOnly HandoverDate, string Scope, string Status);
+public sealed record RoadCoverageScopeView(Guid ObligationId, Guid RoadSectionId, string LocationVersion, decimal From, decimal To,
+    decimal OffsetFrom, decimal OffsetTo, string ScopeHash, Guid? PackageId, string? PackageName, Guid? DefectId, string? DefectTypeCode);
+public sealed record RoadCoverageSourceView(string Kind, Guid Id, Guid FileId, string Version, DateOnly? From, DateOnly? To,
+    string Provenance, CoverageWarrantyDisplay? Warranty);
 public sealed record RoadCoverageHistoryView(Guid Id, Guid ProjectId, Guid ScopeObligationId, Guid RoadSectionId, string LocationVersion, decimal From, decimal To, decimal OffsetFrom, decimal OffsetTo, DateTimeOffset ApplicableFromUtc, DateTimeOffset ApplicableToUtc, Guid HandoverDocumentId, string HandoverVersion, string SourceKind, Guid SourceId, string SourceVersion, Guid HandoverFileId, Guid CoverageFileId, string SourceFactsJson, string Provenance, Guid ActorId, DateTimeOffset ConfirmedAtUtc, string Reason, Guid? SupersedesId, string? ActorDisplay, string? ActorDisplaySemantics, string? ActorUnavailableReason)
 {
     public static RoadCoverageHistoryView Project(RoadCoverageMapping row, CoverageActorDisplay? actor)

@@ -116,6 +116,17 @@ public sealed class H3FieldInspectionWorkflowSqlTests(IdentitySqlServerFixture s
             null, null, "PRE_MEASUREMENT", 1, "{}", "Crew measures actual ground damage", s.Crew, now.AddDays(1));
         var result = await Cmd(db, scenario == "other-project" ? s with { Project = otherProject.Id } : s, s.Pm, UserRoleCode.ProjectManager, null, "create", input);
         Assert.Equal(expected, result.Status);
+        if (scenario == "accepted")
+        {
+            var task = AsJson(result).GetProperty("id").GetGuid();
+            await Accept(db, s, task);
+            var start = (await Start(db, s, task)).GetProperty("id").GetGuid();
+            var submission = new FieldSubmissionInput(Guid.NewGuid(), start, null, [], [], null, "MEASUREMENT", null, null,
+                VisitObservation: new("DEFECT_NOT_OBSERVED", now, "Inspected pavement", "Bridge entrance"));
+            var view = await Submit(db, s, task, submission);
+            Assert.Equal("INCOMPLETE", view.GetProperty("readiness").GetString());
+            Assert.Equal("DEFECT_NOT_OBSERVED", view.GetProperty("visitObservation").GetProperty("outcome").GetString());
+        }
         await using var check = sql.CreateDbContext();
         Assert.Equal(expected == 201 ? 1 : 0, await check.FieldInspectionTasks.CountAsync(x => x.DefectId == defectId));
     }
@@ -530,6 +541,62 @@ public sealed class H3FieldInspectionWorkflowSqlTests(IdentitySqlServerFixture s
         db.ChangeTracker.Clear(); durable = await db.Set<BusinessReceivingRequest>().Include(x => x.Clock).SingleAsync(x => x.Id == request.Id);
         Assert.NotNull(durable.CompletedAt); Assert.NotNull(durable.Clock!.CompletedAt); Assert.Equal(originalDue, durable.Clock.OriginalDueAt);
         Assert.Equal(409, (await repository.ExecuteAsync(command with { Key = Guid.NewGuid().ToString() }, default)).Status);
+    }
+    [Fact]
+    public async Task Field_visit_observations_preserve_scope_history_and_require_supplement()
+    {
+        var s = await Seed();
+        await using var db = sql.CreateDbContext();
+        var task = (await Create(db, s, 4)).GetProperty("id").GetGuid();
+        await Accept(db, s, task);
+        var start = (await Start(db, s, task)).GetProperty("id").GetGuid();
+        Guid? parent = null;
+        foreach (var outcome in new[] { "SITE_INACCESSIBLE", "DEFECT_NOT_OBSERVED" })
+        {
+            var occurredAt = DateTimeOffset.UtcNow;
+            var detail = outcome == "SITE_INACCESSIBLE" ? "Road closed at bridge" : "Checked both edges at bridge";
+            var scope = outcome == "SITE_INACCESSIBLE" ? null : "Bridge, north entrance";
+            var raw = JsonSerializer.SerializeToElement(new
+            {
+                originId = Guid.NewGuid(),
+                startOriginId = start,
+                parentSubmissionId = parent,
+                captureType = "MEASUREMENT",
+                visitObservation = new { outcome, occurredAt, detail, inspectedArea = scope }
+            }, Json);
+            var input = raw.Deserialize<FieldSubmissionInput>(Json)!;
+            var version = await Version(db, task);
+            Assert.Equal(403, (await Cmd(db, s, s.OtherCrew, UserRoleCode.RepairCrew, task, "submit", input)).Status);
+            var inconsistent = input with { VisitObservation = input.VisitObservation! with { InspectedArea = scope is null ? "Claimed inspection" : null } };
+            Assert.Equal(400, (await Cmd(db, s, s.Crew, UserRoleCode.RepairCrew, task, "submit", inconsistent)).Status);
+            var measured = input with { Measurements = Input(start, parent, false, null).Measurements };
+            Assert.Equal(400, (await Cmd(db, s, s.Crew, UserRoleCode.RepairCrew, task, "submit", measured)).Status);
+            var key = Guid.NewGuid().ToString();
+            var saved = await Cmd(db, s, s.Crew, UserRoleCode.RepairCrew, task, "submit", input, key, version);
+            Assert.Equal(201, saved.Status);
+            var view = AsJson(saved);
+            var id = view.GetProperty("id").GetGuid();
+            Assert.Equal(outcome, view.GetProperty("visitObservation").GetProperty("outcome").GetString());
+            var reread = await Cmd(db, s, s.Pm, UserRoleCode.ProjectManager, task, "submission", id);
+            Assert.Equal(200, reread.Status);
+            Assert.Equal(detail, AsJson(reread).GetProperty("visitObservation").GetProperty("detail").GetString());
+            Assert.Equal("INCOMPLETE", view.GetProperty("readiness").GetString());
+            Assert.Contains(outcome, view.GetProperty("missingReasons").EnumerateArray().Select(x => x.GetString()));
+            Assert.Empty(view.GetProperty("measurements").EnumerateArray());
+            var replay = await Cmd(db, s, s.Crew, UserRoleCode.RepairCrew, task, "submit", input, key, version);
+            Assert.Equal(id, AsJson(replay).GetProperty("id").GetGuid());
+            foreach (var decision in new[] { "CONFIRM", "NO_DEFECT" })
+            {
+                var review = await Cmd(db, s, s.Pm, UserRoleCode.ProjectManager, task, "review",
+                    new FieldReviewInput(id, decision, "Inspect outcome"));
+                Assert.Equal("field_result_insufficient", review.Code);
+            }
+            Assert.Equal(201, (await Cmd(db, s, s.Pm, UserRoleCode.ProjectManager, task, "review",
+                new FieldReviewInput(id, "SUPPLEMENT", "Verify again with additional landmarks"))).Status);
+            parent = id;
+        }
+        Assert.Equal(2, await db.Set<FieldInspectionSubmission>().CountAsync(x => x.TaskId == task));
+        Assert.Empty(await db.GroundTruthMeasurements.Where(x => x.DefectId == s.Defect).ToArrayAsync());
     }
     [Fact]
     public async Task Reporter_noSurvey_unknown_intake_supplement_zero_AREA_and_real_FIELD_consumer_preserve_original_clock()

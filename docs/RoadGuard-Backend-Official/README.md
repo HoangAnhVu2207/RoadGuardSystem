@@ -1,5 +1,7 @@
 # RoadGuard Backend Official — source-verified documentation baseline
 
+Đã kiểm các contract BE trên local. [Đọc nguồn Defect, quyết định PM, ảnh WebP và độ phủ Fast Track](../../deploy/fe-handoff/VIDEO-FIELD-REVIEW.md) · [Phạm vi kiểm local](../../planning/development/VIDEO-FIELD-CONVERGENCE.md)
+
 <!-- CURRENT-DOCS-SYNC-BEGIN -->
 
 ## Current integration — 2026-10-27

@@ -10,4 +10,5 @@ public sealed record UploadServiceResult(
     Stream? Content = null,
     long? MaxBytes = null,
     long? ActualBytes = null,
-    UploadPartUrlsFailureDto? PartUrlsFailure = null);
+    UploadPartUrlsFailureDto? PartUrlsFailure = null,
+    string? FilePurpose = null);

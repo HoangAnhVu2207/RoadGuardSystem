@@ -118,16 +118,25 @@ public sealed record FieldPositionProofInput(string Kind, string? Checklist, dou
         => value is null ? null! : new(value.Kind, value.Checklist, value.Longitude, value.Latitude, value.ObservedSlabId, value.ObservedSegmentId, value.ObservedRouteVersionId, value.ObservedChainageMeters);
 }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record FieldVisitObservation(string Outcome, DateTimeOffset OccurredAt, string Detail, string? InspectedArea = null)
+{
+    public static implicit operator global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldVisitObservationFact?(FieldVisitObservation? value)
+        => value is null ? null : new(value.Outcome, value.OccurredAt, value.Detail, value.InspectedArea);
+    public static implicit operator FieldVisitObservation?(global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldVisitObservationFact? value)
+        => value is null ? null : new(value.Outcome, value.OccurredAt, value.Detail, value.InspectedArea);
+}
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FieldSubmissionInput(Guid OriginId, Guid StartOriginId, Guid? ParentSubmissionId,
     FieldMeasurementInput[]? Measurements, FieldEvidenceDeclaration[]? Evidence, FieldPositionProofInput? LocationProof,
-    string CaptureType, bool? Repaired, string? UnrepairedReason, Guid? DeviceId = null)
+    string CaptureType, bool? Repaired, string? UnrepairedReason, Guid? DeviceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldVisitObservation? VisitObservation = null)
 {
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldSubmissionInputFact?(FieldSubmissionInput? value)
-        => value is null ? null! : new(value.OriginId, value.StartOriginId, value.ParentSubmissionId, value.Measurements?.Select(item => (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldMeasurementInputFact)item).ToArray(), value.Evidence?.Select(item => (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldEvidenceDeclarationFact)item).ToArray(), (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldPositionProofInputFact?)value.LocationProof, value.CaptureType, value.Repaired, value.UnrepairedReason, value.DeviceId);
+        => value is null ? null! : new(value.OriginId, value.StartOriginId, value.ParentSubmissionId, value.Measurements?.Select(item => (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldMeasurementInputFact)item).ToArray(), value.Evidence?.Select(item => (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldEvidenceDeclarationFact)item).ToArray(), (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldPositionProofInputFact?)value.LocationProof, value.CaptureType, value.Repaired, value.UnrepairedReason, value.DeviceId, value.VisitObservation);
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator FieldSubmissionInput?(global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldSubmissionInputFact? value)
-        => value is null ? null! : new(value.OriginId, value.StartOriginId, value.ParentSubmissionId, value.Measurements?.Select(item => (global::RoadGuardSystem.DTOs.Inspections.FieldMeasurementInput)item).ToArray(), value.Evidence?.Select(item => (global::RoadGuardSystem.DTOs.Inspections.FieldEvidenceDeclaration)item).ToArray(), (global::RoadGuardSystem.DTOs.Inspections.FieldPositionProofInput?)value.LocationProof, value.CaptureType, value.Repaired, value.UnrepairedReason, value.DeviceId);
+        => value is null ? null! : new(value.OriginId, value.StartOriginId, value.ParentSubmissionId, value.Measurements?.Select(item => (global::RoadGuardSystem.DTOs.Inspections.FieldMeasurementInput)item).ToArray(), value.Evidence?.Select(item => (global::RoadGuardSystem.DTOs.Inspections.FieldEvidenceDeclaration)item).ToArray(), (global::RoadGuardSystem.DTOs.Inspections.FieldPositionProofInput?)value.LocationProof, value.CaptureType, value.Repaired, value.UnrepairedReason, value.DeviceId, value.VisitObservation);
 }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FieldReviewInput(Guid SubmissionId, string Decision, string Reason)
@@ -193,14 +202,15 @@ public sealed record FieldSubmissionView(Guid Id, Guid TaskId, Guid RootId, Guid
     DateTimeOffset ServerReceivedAt, DateTimeOffset OriginalReviewDueAt, string Readiness,
     string[] MissingReasons, string ContentHash, FieldMeasurementInput[] Measurements,
     FieldEvidenceDeclaration[] Evidence, string CaptureType, bool? Repaired, string? UnrepairedReason,
-    FieldPositionProofInput? LocationProof = null, FieldEvidenceReference[]? EvidenceReferences = null, FieldSubmissionCurrentRepair? CurrentRepair = null)
+    FieldPositionProofInput? LocationProof = null, FieldEvidenceReference[]? EvidenceReferences = null, FieldSubmissionCurrentRepair? CurrentRepair = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldVisitObservation? VisitObservation = null)
 {
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldSubmissionViewFact?(FieldSubmissionView? value)
-        => value is null ? null! : new(value.Id, value.TaskId, value.RootId, value.ParentId, value.Revision, value.ServerReceivedAt, value.OriginalReviewDueAt, value.Readiness, value.MissingReasons, value.ContentHash, value.Measurements?.Select(item => (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldMeasurementInputFact)item).ToArray()!, value.Evidence?.Select(item => (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldEvidenceDeclarationFact)item).ToArray()!, value.CaptureType, value.Repaired, value.UnrepairedReason, value.LocationProof, value.EvidenceReferences?.Select(item => (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldEvidenceReferenceFact)item).ToArray(), value.CurrentRepair);
+        => value is null ? null! : new(value.Id, value.TaskId, value.RootId, value.ParentId, value.Revision, value.ServerReceivedAt, value.OriginalReviewDueAt, value.Readiness, value.MissingReasons, value.ContentHash, value.Measurements?.Select(item => (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldMeasurementInputFact)item).ToArray()!, value.Evidence?.Select(item => (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldEvidenceDeclarationFact)item).ToArray()!, value.CaptureType, value.Repaired, value.UnrepairedReason, value.LocationProof, value.EvidenceReferences?.Select(item => (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldEvidenceReferenceFact)item).ToArray(), value.CurrentRepair, value.VisitObservation);
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator FieldSubmissionView?(global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldSubmissionViewFact? value)
-        => value is null ? null! : new(value.Id, value.TaskId, value.RootId, value.ParentId, value.Revision, value.ServerReceivedAt, value.OriginalReviewDueAt, value.Readiness, value.MissingReasons, value.ContentHash, value.Measurements?.Select(item => (global::RoadGuardSystem.DTOs.Inspections.FieldMeasurementInput)item).ToArray()!, value.Evidence?.Select(item => (global::RoadGuardSystem.DTOs.Inspections.FieldEvidenceDeclaration)item).ToArray()!, value.CaptureType, value.Repaired, value.UnrepairedReason, value.LocationProof, value.EvidenceReferences?.Select(item => (global::RoadGuardSystem.DTOs.Inspections.FieldEvidenceReference)item).ToArray(), value.CurrentRepair);
+        => value is null ? null! : new(value.Id, value.TaskId, value.RootId, value.ParentId, value.Revision, value.ServerReceivedAt, value.OriginalReviewDueAt, value.Readiness, value.MissingReasons, value.ContentHash, value.Measurements?.Select(item => (global::RoadGuardSystem.DTOs.Inspections.FieldMeasurementInput)item).ToArray()!, value.Evidence?.Select(item => (global::RoadGuardSystem.DTOs.Inspections.FieldEvidenceDeclaration)item).ToArray()!, value.CaptureType, value.Repaired, value.UnrepairedReason, value.LocationProof, value.EvidenceReferences?.Select(item => (global::RoadGuardSystem.DTOs.Inspections.FieldEvidenceReference)item).ToArray(), value.CurrentRepair, value.VisitObservation);
 }
 public sealed record FieldReviewView(Guid Id, Guid TaskId, Guid SubmissionId, string Decision, string ReceiptActivation)
 {

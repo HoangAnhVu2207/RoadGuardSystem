@@ -42,7 +42,7 @@ public sealed class RealAiCandidateFactsReader(IRealAiCandidateRepository reposi
         if (expectedDispositionVersion is not null && expectedDispositionVersion != facts.DispositionVersion) return new(AnhHuyProducerStatus.StaleDisposition);
         return new(AnhHuyProducerStatus.Ready, facts);
     }
-    private static AiCandidateFactsV1 Validate(RealAiCandidateReadFacts f, Guid projectId, Guid detectionId)
+    internal static AiCandidateFactsV1 Validate(RealAiCandidateReadFacts f, Guid projectId, Guid detectionId)
     {
         using var manifest = JsonDocument.Parse(f.Job.ManifestJson);
         using var payload = JsonDocument.Parse(f.Detection.RawPayload);

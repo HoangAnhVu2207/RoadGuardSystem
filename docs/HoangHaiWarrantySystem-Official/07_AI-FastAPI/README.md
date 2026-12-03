@@ -1,5 +1,7 @@
 # FastAPI/YOLO integration handoff
 
+AI tiếp tục đọc video gốc. Preview do BE tạo riêng. 3 và 5 fps là số liệu thử local. [Lấy mẫu theo PTS, trích SRT và liên kết frame vào Defect](../../../deploy/fe-handoff/VIDEO-FIELD-REVIEW.md) · [Phạm vi kiểm local](../../../planning/development/VIDEO-REVIEW-DJI0162-LOCAL.md)
+
 <!-- CURRENT-DOCS-SYNC-BEGIN -->
 
 ## Current integration — 2026-10-27

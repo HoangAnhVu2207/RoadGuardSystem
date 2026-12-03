@@ -178,6 +178,7 @@
         "RoadGuardSystem.IntegrationTests.Identity.IdentityOnboardingPersistenceTests.ExistingReporterEmail_CreatesNoSecondUser_AndReplaysWithoutDisclosure",
         "RoadGuardSystem.IntegrationTests.Identity.IdentityOnboardingPersistenceTests.Invitation_ExpiresOrReplaysWithoutCreatingAnotherAccount",
         "RoadGuardSystem.IntegrationTests.Identity.IdentityOnboardingPersistenceTests.ReporterOtp_ResendAndAttemptLimits_PreserveUnverifiedAccount",
+        "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Field_visit_observations_preserve_scope_history_and_require_supplement",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Actual_SURVEY_lineage_requires_PM_KeepNew_and_partitions_legacy_and_modern_session_purposes",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Actual_V2_validation_pair_consumer_retains_known_zero_and_excludes_unknown_null(unknown: False)",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Actual_V2_validation_pair_consumer_retains_known_zero_and_excludes_unknown_null(unknown: True)",

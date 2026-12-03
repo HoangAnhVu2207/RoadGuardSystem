@@ -350,6 +350,7 @@ public sealed class AiVideoWorkRepositoryTests : IAsyncLifetime, IClassFixture<S
         var files = new RoadGuardSystem.Repositories.Implementations.Files.UploadPersistenceService(db,
             new RoadGuardSystem.Repositories.Idempotency.IdempotencyOperationService(db), null!);
         var frameId = proofs.Single(x => x.Kind == "FRAME").FileId!.Value;
+        firstPage.Items.Concat(lastPage.Items).Should().OnlyContain(item => item.FrameFileId == frameId);
         var metadata = await files.GetFileMetadataAsync(frameId, Ct);
         metadata.Should().NotBeNull();
         metadata!.ProjectId.Should().Be(seed.Sources[0].ProjectId);

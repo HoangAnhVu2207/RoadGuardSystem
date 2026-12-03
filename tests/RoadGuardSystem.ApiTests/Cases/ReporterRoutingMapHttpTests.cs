@@ -478,7 +478,7 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         var obligation = RepairObligation.Create(Guid.NewGuid(), route.ProjectId, defect.Id, RepairObligationKind.FormalRepair, true,
             RepairActualScope.Create(Guid.NewGuid(), version.RoadSectionId, "ROUTING_ISOLATED_FRAME", "Isolated authority fixture", 1, 20, 0, 2));
         db.Add(RepairPackage.Create(Guid.NewGuid(), route.ProjectId, defect.Id, [obligation])); await db.SaveChangesAsync();
-        var purpose = synthetic ? "TEST_ONLY_COVERAGE" : "DOCUMENT";
+        var purpose = synthetic ? "TEST_ONLY_COVERAGE" : UploadAdmissionPolicy.MaintenanceBasis;
         var file = StoredFile.Create(Guid.NewGuid(), (synthetic ? "TEST_ONLY/" : "isolated-routing-authority/") + Guid.NewGuid(), "source.pdf", "application/pdf", 4, new string('b', 64), actor, now, null);
         var upload = UploadSession.Create(Guid.NewGuid(), file.Id, actor, file.StorageUri, purpose, file.MimeType, 4, file.Checksum, 8388608, now.AddHours(1));
         upload.StartUploading("isolated-routing", now); db.AddRange(file, upload, FileScope.Create(Guid.NewGuid(), file.Id, route.ProjectId, route.ProjectId, actor, purpose, now));

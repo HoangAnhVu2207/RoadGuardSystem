@@ -61,6 +61,14 @@ public sealed class H5OfflineCanonicalFixtureTests
         var changed = op with { FieldSubmission = submission with { Evidence = [capture with { Coordinates = point with { Longitude = 107 } }] } };
         Assert.NotEqual(op.CorePayloadHash, OfflineWorkflowEngine.FieldCoreHash(changed));
         Assert.NotEqual(OfflineWorkflowEngine.EnvelopeHash(op), OfflineWorkflowEngine.EnvelopeHash(changed));
+        Assert.DoesNotContain("visitObservation", JsonSerializer.Serialize(op, Json));
+        var observation = new FieldVisitObservation("DEFECT_NOT_OBSERVED", point.AcquiredAt!.Value, "Walked both verges", "Bridge entrance");
+        var visit = op with { FieldSubmission = submission with { VisitObservation = observation } };
+        Assert.NotEqual(op.CorePayloadHash, OfflineWorkflowEngine.FieldCoreHash(visit));
+        var visitData = OfflineContractMapping.ToData(visit);
+        Assert.Equal(observation, OfflineContractMapping.ToWire(visitData).FieldSubmission!.VisitObservation);
+        Assert.Equal(OfflineWorkflowEngine.FieldCoreHash(visit), OfflineWorkflowEngine.FieldCoreHash(OfflineContractMapping.ToWire(visitData)));
+        Assert.Equal(OfflineWorkflowEngine.EnvelopeHash(visit), OfflineContractMapping.RepositoryAlgorithms.EnvelopeHash(visitData));
     }
 
 }

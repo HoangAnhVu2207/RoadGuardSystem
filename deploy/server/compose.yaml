@@ -112,6 +112,7 @@ services:
       AiRealWorker__Enabled: ${RG_AI_ENABLED:-false}
       # The worker remains opt-in through appsettings/maintenance policy. These
       # paths and the private service endpoint are stable container interfaces.
+      VideoPreview__Enabled: ${RG_VIDEO_PREVIEW_ENABLED:-true}
       AiRealWorker__WorkerEndpoint: http://ai:8999/
       AiRealWorker__ServiceTokenFile: /run/secrets/ai-token
       AiRealWorker__TempRoot: /ai-be-spool

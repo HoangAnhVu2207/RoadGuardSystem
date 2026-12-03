@@ -19,7 +19,7 @@ WORKDIR /app
 COPY --from=build /out .
 COPY sandbox/seeds/v1 /catalog
 COPY deploy/fe-handoff/real-ai-seed/accounts.json /catalog/real-accounts.json
-RUN mkdir /keys /ai-be-spool && chown $APP_UID:$APP_UID /keys /ai-be-spool
+RUN mkdir /keys /ai-be-spool /files && chown $APP_UID:$APP_UID /keys /ai-be-spool /files
 USER $APP_UID
 ENV ASPNETCORE_HTTP_PORTS=8080
 ENTRYPOINT ["dotnet", "RoadGuardSystem.eAPI.dll"]

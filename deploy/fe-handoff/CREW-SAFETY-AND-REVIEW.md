@@ -126,3 +126,16 @@ Lượt đầu toàn class gặp 500 ở ca export do local chưa cấp RG_TEST_
 Full API được chạy bằng lệnh workflow `dotnet test tests/RoadGuardSystem.ApiTests/RoadGuardSystem.ApiTests.csproj --no-build --nologo -v q --logger "trx;LogFileName=api.trx"`, dùng SQL/MinIO Testcontainers cô lập, SDK 10.0.401. Windows local dùng `DOTNET_PROCESSOR_COUNT=2` để giới hạn concurrency phù hợp Docker 7.6 GiB; `RG_TEST_UNICODE_FONT=C:\Windows\Fonts\arial.ttf` thay DejaVuSans trên Ubuntu runner. Đây là khác biệt môi trường được báo rõ, không sửa workflow, không bỏ test hoặc đổi assertion. Kết quả full API: **1695 PASS / 0 FAIL / 1 SKIP**, tổng 1696 test, thời gian 16 phút 44 giây. `Verify-TestResults.ps1 -AllowMinioSmokeSkip` PASS, xác nhận 1696 identity duy nhất; skip đúng test MinIO smoke cấu hình ngoài đã nêu. Không có ca fail còn lại của run base trong bản cuối. Kết quả này là local Windows với khác biệt môi trường ở trên, không gọi là CI PASS hoặc nghiệm thu FE. Không chạy lại full Unit/bốn SQL lane vì không đổi logic các nhóm đó; giữ bằng chứng CI base PASS và 6 SQL regression reason đã chạy.
 
 Self-review bổ sung CI: đối chiếu toàn bộ ErrorInfo/stack của 5 ca với source, giữ exact-wire và thêm giá trị cụ thể; giữ schema/model/data preservation. Lượt hai rà staged diff, không có migration, gate/whitelist/workflow, endpoint hoặc quyền mới ngoài reason. Không thay production AI để chiều test cũ. Full API đã kiểm toàn bộ bản code/test cuối; OpenAPI chỉ thêm nullable reason. External review chưa thực hiện.
+
+## Crew kiểm tra nhưng chưa xác định được hư hỏng (bản local)
+
+Crew đang được giao nhiệm vụ xác minh hoặc đo trước sửa dùng `POST /api/v1/projects/{projectId}/field-inspection-tasks/{taskId}/submissions` sau khi nhận và bắt đầu nhiệm vụ. Với `captureType: "MEASUREMENT"`, thêm `visitObservation` theo bảng. Gửi `originId`, `startOriginId` và `parentSubmissionId` theo quy tắc phiên bản hiện hành. Gửi mảng `measurements` rỗng. Ảnh thật có thể gửi bằng `evidence`; chỉ ghi GPS nếu thiết bị đã thu được.
+
+| Người dùng chọn | `visitObservation.outcome` | Thông tin Crew nhập |
+| --- | --- | --- |
+| Đã kiểm tra, chưa thấy lỗi | `DEFECT_NOT_OBSERVED` | `occurredAt` là thời điểm kiểm tra có múi giờ, `inspectedArea` là phạm vi hoặc dấu mốc đã kiểm tra (tối đa 500 ký tự), `detail` mô tả kết quả (tối đa 1.000 ký tự). |
+| Chưa thể kiểm tra | `SITE_INACCESSIBLE` | `occurredAt` là thời điểm gặp trở ngại, `detail` ghi lý do. Bỏ trường `inspectedArea` hoặc gửi null. |
+
+PM mở lại bằng `GET /api/v1/projects/{projectId}/field-inspection-tasks/{taskId}/submissions/{submissionId}`. BE trả lại `visitObservation`, `readiness: "INCOMPLETE"` và lý do trong `missingReasons`. PM yêu cầu kiểm tra lại bằng `POST /api/v1/projects/{projectId}/field-inspection-tasks/{taskId}/reviews` với `decision: "SUPPLEMENT"`, `submissionId` và `reason`. Crew nộp bổ sung với `parentSubmissionId` của lần trước. Hai kết quả này giữ nguyên Defect và Case để PM xử lý tiếp. Khi PM chọn `CONFIRM` hoặc `NO_DEFECT` trên hồ sơ này, BE trả `409 field_result_insufficient`.
+
+Đối với hàng đợi offline, lưu nguyên quan sát cùng nội dung đã ký của `FIELD_SUBMISSION` và sử dụng lại khi retry. Thay đổi thông tin sau khi ký làm thay đổi hash. Phiên bản cũ có thể tiếp tục gửi hồ sơ đo bình thường và bỏ trường tùy chọn.

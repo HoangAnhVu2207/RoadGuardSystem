@@ -158,7 +158,9 @@ public sealed class UploadApiTests
 
         var metadata = await client.GetAsync($"/api/v1/files/{fileId}");
         metadata.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await metadata.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString().Should().Be("VERIFIED");
+        var document = await metadata.Content.ReadFromJsonAsync<JsonElement>();
+        document.GetProperty("status").GetString().Should().Be("VERIFIED");
+        document.GetProperty("originalName").GetString().Should().Be("evidence.pdf");
         var download = await client.GetAsync($"/api/v1/files/{fileId}/content");
         download.StatusCode.Should().Be(HttpStatusCode.OK);
         (await download.Content.ReadAsByteArrayAsync()).Should().Equal(content);

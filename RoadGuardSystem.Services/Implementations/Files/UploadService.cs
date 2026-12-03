@@ -17,7 +17,8 @@ public sealed class UploadService : IUploadService
 {
     private static readonly HashSet<string> Purposes = new(StringComparer.Ordinal)
     {
-        "REPORT_PHOTO", "BEFORE", "AFTER", "MEASUREMENT", "SURVEY_VIDEO", "TELEMETRY", "ROUTE_SOURCE", "DOCUMENT"
+        "REPORT_PHOTO", "BEFORE", "AFTER", "MEASUREMENT", "SURVEY_VIDEO", "TELEMETRY", "ROUTE_SOURCE", "DOCUMENT",
+        UploadAdmissionPolicy.MaintenanceBasis
     };
 
     private readonly IUploadRepository _repository;
@@ -71,6 +72,10 @@ public sealed class UploadService : IUploadService
         {
             return new(UploadServiceStatus.Forbidden);
         }
+
+        if (request.Purpose.Trim().Equals(UploadAdmissionPolicy.MaintenanceBasis, StringComparison.OrdinalIgnoreCase) &&
+            (role != UserRoleCode.Supervisor || request.TargetId != request.ProjectId))
+            return new(UploadServiceStatus.Forbidden);
 
         if (offline is null && IsFieldPurpose(request.Purpose) && (request.TargetId is not Guid fieldTask ||
             !await _repository.IsCurrentFieldActorAsync(actorUserId, role, request.ProjectId.Value, fieldTask, request.Purpose.Trim().ToUpperInvariant(), true, cancellationToken)))
@@ -145,7 +150,7 @@ public sealed class UploadService : IUploadService
     {
         if (role != UserRoleCode.Supervisor) return false;
         var session = await _repository.GetSessionAsync(uploadId, cancellationToken);
-        return session is { Purpose: "DOCUMENT" } && session.OwnerUserId == actorUserId &&
+        return session is not null && UploadAdmissionPolicy.IsProjectDocument(session.Purpose) && session.OwnerUserId == actorUserId &&
             session.TargetId == session.ProjectId;
     }
 
@@ -250,7 +255,7 @@ public sealed class UploadService : IUploadService
         if (webSession && !await CanReadWebFileAsync(role, file, cancellationToken))
             return new(UploadServiceStatus.Forbidden);
         if (!await CanReadFileAsync(actorUserId, role, file, cancellationToken)) return new(UploadServiceStatus.Forbidden);
-        return new(UploadServiceStatus.Success, File: ToDto(file));
+        return new(UploadServiceStatus.Success, File: ToDto(file), FilePurpose: file.Purpose);
     }
 
     public async Task<UploadServiceResult> DownloadAsync(Guid actorUserId, UserRoleCode role, Guid fileId, bool webSession = false, CancellationToken cancellationToken = default)
@@ -275,7 +280,7 @@ public sealed class UploadService : IUploadService
                 }
                 catch { await stream.DisposeAsync(); throw; }
             }
-            return new(UploadServiceStatus.Success, File: ToDto(file), Content: stream);
+            return new(UploadServiceStatus.Success, File: ToDto(file), Content: stream, FilePurpose: file.Purpose);
         }
         catch (FileStorageException)
         {
@@ -298,8 +303,9 @@ public sealed class UploadService : IUploadService
             (file.Purpose is "AI_FRAME" or "AI_REAL_FRAME" ||
              (file.Purpose == "SURVEY_VIDEO" && file.Status == "VERIFIED" && file.ProjectId is Guid videoProject &&
               file.TargetId is Guid task && await _repository.IsSubmittedSurveyVideoAsync(videoProject, task, file.Id, token)) ||
-             (file.Purpose == "DOCUMENT" && file.Status == "VERIFIED" && file.ProjectId is Guid project &&
-              file.TargetId == project && await _repository.IsHandoverDocumentFileAsync(project, file.Id, token)));
+             (UploadAdmissionPolicy.IsProjectDocument(file.Purpose) && file.Status == "VERIFIED" &&
+              file.ProjectId is Guid project && file.TargetId == project &&
+              (file.Purpose == UploadAdmissionPolicy.MaintenanceBasis || await _repository.IsHandoverDocumentFileAsync(project, file.Id, token))));
 
     private async Task<bool> CanReadFileAsync(Guid actor, UserRoleCode role, FileMetadataPersistenceView file, CancellationToken token)
     {
@@ -345,6 +351,8 @@ public sealed class UploadService : IUploadService
     private async Task<bool> CanAccessAssetAsync(Guid actorUserId, UserRoleCode role, Guid? projectId, string? purpose, Guid? targetId, bool mutation, CancellationToken cancellationToken, bool requireActiveTask = true)
     {
         if (projectId is not { } scopedProjectId || !IsSupportedRole(role) || !await InProjectScopeAsync(actorUserId, role, scopedProjectId, cancellationToken)) return false;
+        if (purpose == UploadAdmissionPolicy.MaintenanceBasis)
+            return targetId == projectId && (role == UserRoleCode.Supervisor || !mutation && role == UserRoleCode.ProjectManager);
         if (IsFieldPurpose(purpose)) return targetId is Guid fieldTask &&
             await _repository.IsCurrentFieldActorAsync(actorUserId, role, scopedProjectId, fieldTask, purpose!.Trim().ToUpperInvariant(), mutation && requireActiveTask, cancellationToken);
         if (!IsSurveyPurpose(purpose)) return true;
@@ -405,7 +413,9 @@ public sealed class UploadService : IUploadService
         => new(view.Id, view.FileId, view.Status, view.PartSizeBytes, view.ExpiresAt, view.Version);
 
     private static FileMetadataResponseDto ToDto(FileMetadataPersistenceView view)
-        => new(view.Id, view.Status == "VERIFIED" ? "VERIFIED" : view.Status == "FAILED" ? "FAILED" : "PENDING", view.ChecksumSha256, view.MediaType, view.SizeBytes, view.Version);
+        => new(view.Id, view.Status == "VERIFIED" ? "VERIFIED" : view.Status == "FAILED" ? "FAILED" : "PENDING",
+            view.ChecksumSha256, view.MediaType, view.SizeBytes, view.Version,
+            string.IsNullOrWhiteSpace(view.OriginalName) ? null : view.OriginalName);
 
     private static string Fingerprint(string value)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();

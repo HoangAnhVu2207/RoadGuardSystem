@@ -22,6 +22,8 @@ public sealed class W04ReadCredentialAcceptanceTests(AuthenticationSqlServerFixt
 {
     [Theory]
     [InlineData("API-060", "candidate-decisions/{resource}", 404)]
+    [InlineData("API-SOURCE-LOOKUP", "candidate-decisions?sourceKind=REPORT&sourceId={resource}", 404)]
+    [InlineData("API-DEFECT-SOURCES", "defects/{resource}/sources", 404)]
     [InlineData("API-061", "candidates?sourceKind=REPORT&sourceId={resource}", 404)]
     [InlineData("API-070", "defects", 200)]
     [InlineData("API-071", "defects/{resource}", 404)]

@@ -31,6 +31,7 @@ public static class Huy01ReporterPersistenceExtensions
         services.TryAddScoped<RoadGuardSystem.Repositories.Defects.ICandidateDecisionRepository, RoadGuardSystem.Repositories.Implementations.Defects.CandidateDecisionRepository>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Defects.IReportMatchingLocationRepository, RoadGuardSystem.Repositories.Implementations.Defects.ReportMatchingLocationRepository>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Reports.IReportPossibleMatchesRepository, RoadGuardSystem.Repositories.Implementations.Reports.ReportPossibleMatchesRepository>();
+        services.TryAddScoped<RoadGuardSystem.Repositories.Devices.IDroneRegistryRepository, RoadGuardSystem.Repositories.Implementations.Devices.DroneRegistryRepository>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Defects.IDefectTypeAdminRepository, RoadGuardSystem.Repositories.Implementations.Defects.DefectTypeAdminRepository>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Defects.IDefectWorkflowRepository, RoadGuardSystem.Repositories.Implementations.Defects.DefectWorkflowRepository>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Labels.ITrainingLabelRepository, RoadGuardSystem.Repositories.Implementations.Labels.TrainingLabelRepository>();

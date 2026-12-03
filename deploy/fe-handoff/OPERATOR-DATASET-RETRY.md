@@ -158,3 +158,7 @@ Quyết định eligibility drone đã được chốt và triển khai. Source 
 - Ví dụ danh sách rút gọn: `{"items":[{"id":"<datasetId>","surveyTaskId":"<taskId>","versionNo":1}],"nextCursor":null}`. Tải GET `/api/v1/files/{fileId}/content` với `Authorization: Bearer …`. File phải được xác minh. Xử lý `401` bằng đăng nhập lại, `403` khi hết quyền, `404` khi nguồn chưa sẵn sàng hoặc không tồn tại. GET danh sách trả `400 validation_error` khi limit/cursor không hợp lệ.
 - Sau khi AI xử lý xong, đọc `GET /api/v1/projects/{projectId}/ai-videos/{workId}/telemetry` để xem `EMBEDDED_SRT` khi FFmpeg tách được GPS từ video. Khi thiếu GPS đo được, API trả `MISSING_TELEMETRY` và `warning: "error when get srt"`. Kết quả nhận diện vẫn xem được. GPS là tham chiếu vị trí drone.
 - Endpoint content hiện stream toàn bộ đối tượng. Kiểm phát/tua trên player và hỗ trợ HTTP Range còn mở.
+
+## Supervisor registry management
+
+Supervisor manages the shared registry through [DRONE-REGISTRY.md](DRONE-REGISTRY.md). Operator still reads task-scoped eligible-drones and supplies the actual deviceId. No project/operator device allocation. ACTIVE devices are selectable; MAINTENANCE/RETIRED excluded. New submit rechecks state under transaction-held lock; committed replay/history preserved. Requires separately released backend.

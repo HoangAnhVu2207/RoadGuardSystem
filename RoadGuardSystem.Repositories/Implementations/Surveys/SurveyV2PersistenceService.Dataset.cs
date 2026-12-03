@@ -65,7 +65,7 @@ public sealed partial class SurveyV2PersistenceService
                     {
                         return (Guid.NewGuid(), JsonSerializer.Serialize(new StoredDatasetOutcome(SurveyDatasetPersistenceStatus.Conflict, null)));
                     }
-                    if (!await _context.DroneDevices.AsNoTracking().AnyAsync(d => d.Id == request.DeviceId && d.Status == DroneDeviceStatus.Active, token))
+                    if (!await _context.DroneDevices.FromSqlInterpolated($"SELECT * FROM [DroneDevices] WITH (HOLDLOCK) WHERE [Id]={request.DeviceId}").AsNoTracking().AnyAsync(d => d.Status == DroneDeviceStatus.Active, token))
                         return (Guid.NewGuid(), JsonSerializer.Serialize(new StoredDatasetOutcome(SurveyDatasetPersistenceStatus.InvalidInput, null)));
 
                     if (!TryDecodeVersion(request.ExpectedTaskVersion, out var expectedVersion) || !task.RowVersion.SequenceEqual(expectedVersion))

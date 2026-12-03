@@ -1001,7 +1001,8 @@
         "RoadGuardSystem.ApiTests.Surveys.P122SurveyPlanningTests",
         "RoadGuardSystem.ApiTests.Surveys.P2SurveyV2ApiTests",
         "RoadGuardSystem.ApiTests.Warranties.P120WarrantyCreationTests",
-        "RoadGuardSystem.ApiTests.Reports.Huy01ReporterReportsApiTests"
+        "RoadGuardSystem.ApiTests.Reports.Huy01ReporterReportsApiTests",
+        "RoadGuardSystem.ApiTests.Surveys.DroneRegistryHttpTests"
       ],
       "expectedNames": [
         "RoadGuardSystem.ApiTests.Files.Anh01UploadContractTests.Int64Size_ValidJson_ReachesSemanticValidation(bytes: 2147483648)",
@@ -1248,7 +1249,10 @@
         "RoadGuardSystem.ApiTests.Reports.Huy01ReporterReportsApiTests.Production_binding_denies_protected_outcome_after_preflight(mutation: \"role\", conflict: True)",
         "RoadGuardSystem.ApiTests.Reports.Huy01ReporterReportsApiTests.Production_binding_denies_protected_outcome_after_preflight(mutation: \"version\", conflict: False)",
         "RoadGuardSystem.ApiTests.Reports.Huy01ReporterReportsApiTests.Production_binding_denies_protected_outcome_after_preflight(mutation: \"version\", conflict: True)",
-        "RoadGuardSystem.ApiTests.Reports.Huy01ReporterReportsApiTests.Anh02_training_consumer_observes_typed_contract_without_claiming_Huy_approval(shape: \"mixed-ai-contract-fixture\", expected: 202)"
+        "RoadGuardSystem.ApiTests.Reports.Huy01ReporterReportsApiTests.Anh02_training_consumer_observes_typed_contract_without_claiming_Huy_approval(shape: \"mixed-ai-contract-fixture\", expected: 202)",
+        "RoadGuardSystem.ApiTests.Surveys.DroneRegistryHttpTests.SupervisorCookieWritesAreAuditedVersionedAtomicAndReplaysCheckCurrentAuthority",
+        "RoadGuardSystem.ApiTests.Surveys.DroneRegistryHttpTests.RegistryPaginationAndBearerSerialRacePreserveSharedDeviceStateLocks",
+        "RoadGuardSystem.ApiTests.Surveys.DroneRegistryHttpTests.NullablePatchValidationEmptyRegistryAndEveryNonSupervisorRoleKeepAuthority"
       ]
     },
     {

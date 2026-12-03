@@ -64,3 +64,5 @@ Focused 2026-11-28 BE contract: [FIELD current state, approved REAL export, proj
 # Reporter registration OTP
 
 [API-010/011/012 expiry, error codes and expired Pending recovery](REPORTER-REGISTRATION-OTP.md) — source update2026-12-02; deployment/runtime update requires separate authorization.
+
+Shared Drone registry: [Supervisor create/read/update and Operator selection](DRONE-REGISTRY.md). No device assignment to project/operator; requires separately released backend source.

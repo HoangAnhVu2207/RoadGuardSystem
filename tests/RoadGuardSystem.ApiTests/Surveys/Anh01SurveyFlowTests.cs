@@ -94,11 +94,14 @@ public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
         var segment = (await Body(segmentSet)).GetProperty("segments")[0].GetProperty("id").GetGuid();
         var published = await Command(client, setsPath + $"/{set}/publish", new { expectedPublishedSetId = (Guid?)null, reason = "PM DEMO publication" }, segmentSet.Headers.ETag!.Tag);
         published.StatusCode.Should().Be(HttpStatusCode.OK);
-        var device = Guid.NewGuid();
-        // Registry and project membership provisioning are fixture setup; there is no assigned device allocation API.
+        using var droneAdmin = await WebCookieTestClient.Login(factory, supervisor.Email!);
+        using var registeredDrone = await Command(droneAdmin, "/api/v1/drones", new
+        { serialNo = "DEMO-" + Guid.NewGuid().ToString("N"), model = "Synthetic survey drone", status = "ACTIVE", reason = "Register shared test drone" });
+        registeredDrone.StatusCode.Should().Be(HttpStatusCode.Created);
+        var device = (await Body(registeredDrone)).GetProperty("id").GetGuid();
+        // Only project memberships are fixture setup; there is no device ownership/allocation.
         await using (var db = sql.CreateDbContext())
         {
-            db.DroneDevices.Add(DroneDevice.Create(device, $"DEMO-{device:N}", DroneDeviceStatus.Active));
             foreach (var actor in new[] { first.Id, second.Id })
                 db.ProjectMembers.Add(new ProjectMember
                 {
@@ -110,6 +113,17 @@ public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
                     Status = ProjectMemberStatus.Active
                 });
             await db.SaveChangesAsync();
+        }
+        async Task SetDroneStatus(string status)
+        {
+            using var current = await droneAdmin.GetAsync($"/api/v1/drones/{device}");
+            current.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/drones/{device}")
+            { Content = JsonContent.Create(new { status, reason = "Synthetic survey lifecycle state check" }) };
+            request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+            request.Headers.Add("If-Match", current.Headers.ETag!.Tag);
+            using var updated = await droneAdmin.SendAsync(request);
+            updated.StatusCode.Should().Be(HttpStatusCode.OK);
         }
         object Scope(string band) => new { routeVersionId = route, segmentSetId = set, segmentIds = new[] { segment }, targetBand = band };
         var scopes = new[] { Scope("SURFACE"), Scope("RIGHT_EDGE") };
@@ -308,13 +322,11 @@ public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
         };
         var submitPath = $"/api/v1/survey-tasks/{task}/datasets";
         var submitKey = Guid.NewGuid().ToString("N");
-        await using (var db = sql.CreateDbContext())
-            await db.DroneDevices.Where(d => d.Id == device).ExecuteUpdateAsync(x => x.SetProperty(d => d.Status, DroneDeviceStatus.Maintenance));
+        await SetDroneStatus("MAINTENANCE");
         (await Command(client, submitPath, submit, accepted.Headers.ETag!.Tag)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         (await Body(await client.GetAsync(eligiblePath))).GetProperty("items").EnumerateArray()
             .Select(d => d.GetProperty("id").GetGuid()).Should().NotContain(device);
-        await using (var db = sql.CreateDbContext())
-            await db.DroneDevices.Where(d => d.Id == device).ExecuteUpdateAsync(x => x.SetProperty(d => d.Status, DroneDeviceStatus.Active));
+        await SetDroneStatus("ACTIVE");
         foreach (var date in new[] { "2026-08-30T23:59:59+07:00", "2027-09-02T00:00:00+07:00" })
         {
             using var invalidCapture = await Command(client, submitPath,
@@ -343,8 +355,7 @@ public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
         var dataset = submittedBody.GetProperty("id").GetGuid();
         submittedBody.GetProperty("telemetryStatus").GetString().Should().Be("MISSING");
         // Model a lost response: the client retries the original body, key and If-Match after commit.
-        await using (var db = sql.CreateDbContext())
-            await db.DroneDevices.Where(d => d.Id == device).ExecuteUpdateAsync(x => x.SetProperty(d => d.Status, DroneDeviceStatus.Maintenance));
+        await SetDroneStatus("MAINTENANCE");
         var submitReplay = await Command(client, submitPath, submit, accepted.Headers.ETag!.Tag, submitKey);
         submitReplay.StatusCode.Should().Be(HttpStatusCode.Created);
         (await Body(submitReplay)).GetProperty("id").GetGuid().Should().Be(dataset);

@@ -304,3 +304,7 @@ X-Correlation-ID: 104b901a-cb28-406e-826f-e3952f41b445
   "correlationId": "104b901a-cb28-406e-826f-e3952f41b445"
 }
 ```
+
+### Shared Drone registry
+
+Supervisor-only `/api/v1/drones`: `validation_error`400, `auth_unauthorized`401, `access_forbidden`/cookie `csrf_failed`403, `not_found`404, `drone_serial_conflict`409, `idempotency_key_reused`409, `concurrency_conflict`409(stale strong validator), `precondition_required`428. Weak/malformed If-Match400. See [registry contract](../deploy/fe-handoff/DRONE-REGISTRY.md). Current authority is always rechecked.

@@ -274647,7 +274647,7 @@
         "file": "RoadGuardSystem.DTOs/Files/FileMetadataResponseDto.cs",
         "line": 3,
         "symbol": "FileMetadataResponseDto",
-        "evidence": "public sealed record FileMetadataResponseDto(\n    Guid Id,\n    string Status,\n    string ChecksumSha256,\n    string MediaType,\n    long SizeBytes,\n    string Version,\n    string? OriginalName = null);\n",
+        "evidence": "public sealed record FileMetadataResponseDto(\n    Guid Id,\n    string Status,\n    string ChecksumSha256,\n    string MediaType,\n    long SizeBytes,\n    string Version,\n    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalName = null);\n",
         "label": "CURRENT_VERIFIED"
       }
     ],

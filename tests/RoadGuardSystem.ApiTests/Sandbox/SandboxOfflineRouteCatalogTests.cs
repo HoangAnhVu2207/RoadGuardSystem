@@ -114,7 +114,13 @@ public sealed class SandboxOfflineRouteCatalogTests
             ("GET", "/api/v1/projects/{projectId}/ai-videos"),
             ("GET", "/api/v1/projects/{projectId}/ai-videos/{workId}/telemetry"),
             ("POST", "/api/v1/projects/{projectId}/ai-videos/{workId}/telemetry-revisions"),
-            ("GET", "/api/v1/projects/{projectId}/ai-jobs/{jobId}/detections")
+            ("GET", "/api/v1/projects/{projectId}/ai-jobs/{jobId}/detections"),
+            ("GET", "/api/v1/projects/{projectId}/candidate-decisions"),
+            ("GET", "/api/v1/projects/{projectId}/defects/{defectId}/sources"),
+            ("GET", "/api/v1/files/{fileId}/thumbnail/content"),
+            ("GET", "/api/v1/files/{fileId}/preview"),
+            ("GET", "/api/v1/files/{fileId}/preview/content"),
+            ("POST", "/api/v1/files/{fileId}/preview/retry")
         };
         Assert.Empty(expected.Except(actual));
         Assert.Empty(additions.Except(actual));

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace RoadGuardSystem.DTOs.Files;
 
 public sealed record FileMetadataResponseDto(
@@ -7,4 +9,4 @@ public sealed record FileMetadataResponseDto(
     string MediaType,
     long SizeBytes,
     string Version,
-    string? OriginalName = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalName = null);

@@ -26,3 +26,22 @@ Verification ledger (overlapping runs, NOT additive):
 - Final artifact comparison found positional-record Required missing from Swagger despite correct HTTP validation. Added explicit Create schema required fields/additionalProperties=false and exact schema assertions; rechecked affected Swagger group and exporting HTTP case separately below. No business logic changed after accepted47.
 - schema/schema.trx on final OpenAPI metadata:42 pass/0 fail/0 skip (41 ManualSwagger +1 registry HTTP concurrency/export case); overlaps accepted47, do not add counts. TRX gate PASS. Runtime final 2 Drone paths +4 DTO schemas matched committed handoff snapshot exactly; no Probe or unrelated paths imported. Final schema-only analyzer rebuild0 errors,415 warnings; earlier broader accepted build642 warnings. Build was not warning-free.
 - Final source scope:22 files (4-route vertical slice and DI/domain/submit lock,3 Drone Facts +2 existing Survey theory-case changes,API lane identities/inventory/source excerpts,OpenAPI/errors and handoff/spec). No workflow/gate/package/model/migration change. Source requires separate release before Ubuntu use; no runtime/UI/Mobile/real storage acceptance claimed.
+
+## Drone CI manifest follow-up — 2026-12-03
+
+Owner-assigned baseline482749ee6196683e87b763f4569763a043ce06e5. Scope restricted to tests/CI/api-lanes.json and this evidence section; production API/OpenAPI/security/gates unchanged. Current develop matched baseline at fetch; main16 WIP paths preserved.
+
+CURRENT_VERIFIED cause: run47076285397, API aggregate144152396265 failed Verify-TestLanes.ps1:45 because OpenAPI-fed MemberData generated4 new protected Drone operation cases absent from lane2 expectedNames. All9 original lane jobs had succeeded. Reproduced the exact aggregate failure locally on unmodified GitHub TRX before fixing manifest; not a production authorization failure.
+
+Added exact executed xUnit identities, including every parameter and the xUnit middle-dot truncation suffix where emitted, to the lane owning Milestone2AnonymousBoundaryHttpTests:
+- 8088D4F201C7B1ED GET /api/v1/drones
+- 9EC302B433296CEC POST /api/v1/drones
+- D46DC81F1C4730D4 GET /api/v1/drones/{droneId}
+- F1426E25621156B4 PATCH /api/v1/drones/{droneId}
+No existing expected identity removed or renamed. No wildcard, gate, workflow, generator, security or production code change.
+
+Evidence: downloaded actual api-results-lane-1 through9 archives from run47076285397 with existing authorized Git credential, retained outside repo with SHA256 checksums. Original artifact IDs in lane order:15702814786,15705085088,15703643245,15703953555,15705185069,15703273749,15704627484,15705380040,15705295329. Extracted TRX bytes unmodified; not synthesized or rewritten. Final Verify-ApiLanes.ps1 -ResultsPath <downloaded artifacts> -MatrixResult success:1838 unique identities,1837 passed,1 permitted skip. Skip is UploadApiTests.UploadEndpoints_CompleteMultipartUploadAgainstConfiguredMinio, existing optional externally configured MinIO smoke whitelist, unchanged.
+
+Fresh entire Milestone2AnonymousBoundaryHttpTests via dotnet test --no-build --no-restore --filter FullyQualifiedName~Milestone2AnonymousBoundaryHttpTests:310 pass/0 fail/0 skip,49 seconds, isolated SQL/TestServer. All310 local names exactly equal the class subset of GitHub lane2. Verify-TestResults.ps1 for fresh TRX:PASS. Verify-LaneDiscovery.ps1:252 classes,0 separately assigned methods, PASS. Verify-TestLanes.Tests.ps1:12 gate fixtures PASS. Full expected/observed comparison across9 lanes: no missing/unexpected/duplicate identity after fix. These are overlapping evidence sources, not additional unique tests. No full API/SQL rerun; existing production checks remain applicable because only manifest/docs changed.
+
+Self-review1: traced ProtectedOperations producer to handoff OpenAPI and executed assembly/TRX; copied actual full display names, including truncation, rather than inventing hashes or requestRoute formatting. Self-review2: whole9-lane set reconciliation and existing whitelist remained strict; diff only4 manifest additions plus task evidence. No schema/migration/runtime or FE contract change; no server action. Local reconciliation of the old run does not establish new CI PASS. Push only develop after staged/diff checks; do not release deploy in this follow-up.

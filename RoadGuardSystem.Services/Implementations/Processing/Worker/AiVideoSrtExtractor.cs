@@ -240,7 +240,10 @@ public sealed class AiVideoSrtExtractor
         ct.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(executable)
         {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
         };
         foreach (var arg in args) start.ArgumentList.Add(arg);
 

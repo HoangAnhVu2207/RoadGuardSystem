@@ -160,6 +160,7 @@ public sealed class AiVideoTelemetryRepository(RoadGuardDbContext db, TimeProvid
         try { source = await new AiVideoWorkRepository(db).ReadSourceAsync(work, ct); }
         catch (InvalidOperationException) { throw new AiRequestException(409, "telemetry_source_not_ready"); }
         long duration;
+        long? embeddedEndMs = null;
         try
         {
             using var admission = JsonDocument.Parse(work.AdmissionJson);
@@ -168,6 +169,17 @@ public sealed class AiVideoTelemetryRepository(RoadGuardDbContext db, TimeProvid
             if (duration <= 0 || a.GetProperty("inputSha256").GetString() != source.Sha256 || a.GetProperty("inputBytes").GetInt64() != source.Bytes ||
                 a.GetProperty("attemptId").GetGuid() != work.CurrentAttemptId || a.GetProperty("sourceVideoFileId").GetGuid() != work.SourceVideoFileId)
                 throw new InvalidOperationException();
+            if (a.TryGetProperty("contractVersion", out var version) && version.ValueEquals("rg-ai-worker-v2"))
+            {
+                using var manifest = JsonDocument.Parse(job.ManifestJson);
+                if (manifest.RootElement.TryGetProperty("embeddedTelemetryEndMs", out var end))
+                {
+                    if (!end.TryGetInt64(out var endMs) || endMs <= 0 || endMs > duration ||
+                        a.GetProperty("manifestHash").GetString() != job.ManifestHash)
+                        throw new InvalidOperationException();
+                    embeddedEndMs = endMs;
+                }
+            }
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         { throw new AiRequestException(409, "telemetry_source_not_ready"); }
@@ -183,7 +195,7 @@ public sealed class AiVideoTelemetryRepository(RoadGuardDbContext db, TimeProvid
         }
         var head = await db.AiVideoTelemetryRevisions.AsNoTracking().Where(x => x.WorkId == work.Id).OrderByDescending(x => x.Number).Select(x => x.Id).FirstOrDefaultAsync(ct);
         var paired = await ReadPairedAsync(work, source.OwnerId, ct);
-        return new(work.Id, work.ProjectId, work.CurrentAttemptId, work.SourceVideoFileId, source.Sha256, duration, work.AdmissionJson, head, embedded, paired);
+        return new(work.Id, work.ProjectId, work.CurrentAttemptId, work.SourceVideoFileId, source.Sha256, duration, work.AdmissionJson, head, embedded, paired, embeddedEndMs);
     }
 
     internal async Task<AiPairedTelemetryFile?> ReadPairedAsync(AiVideoWorkItem work, Guid ownerId, CancellationToken ct)

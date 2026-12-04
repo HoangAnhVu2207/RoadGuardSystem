@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace RoadGuardSystem.Services.Processing.Worker;
@@ -6,7 +7,9 @@ namespace RoadGuardSystem.Services.Processing.Worker;
 public sealed record AiWorkerAdmission(string ContractVersion, Guid ProjectId, Guid JobId, Guid AttemptId,
     Guid DatasetId, Guid SourceVideoFileId, string ManifestHash, Guid ModelVersionId, string CheckpointSha256,
     string PreprocessingVersion, string ConfigVersion, string InputSha256, long InputBytes,
-    int InputWidth, int InputHeight, int InputDurationMs, double SampleFps, int MaxFrames);
+    int InputWidth, int InputHeight, int InputDurationMs, double SampleFps, int MaxFrames,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AiWorkerTelemetryInput? TelemetryInput = null);
+public sealed record AiWorkerTelemetryInput(string Outcome, int? StreamIndex, string ExtractorVersion, string? Sha256, long? Bytes);
 public sealed record AiWorkerArtifact(Guid ArtifactId, string Sha256, long Bytes, string MediaType, int? Width = null, int? Height = null);
 public sealed record AiWorkerDetection(Guid DetectionId, Guid FrameArtifactId, int TimestampMs, string SourceClass, double Confidence, IReadOnlyList<double> Bbox);
 public sealed record AiWorkerTelemetry(string Source, string Outcome, string SourceVideoSha256, int? StreamIndex, string ExtractorVersion, AiWorkerArtifact? SrtArtifact);
@@ -21,6 +24,9 @@ public static class AiWorkerWireContract
     internal const int MaximumFrameCount = 10_000;
     public static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private static readonly string[] AdmissionFields = ["contractVersion", "projectId", "jobId", "attemptId", "datasetId", "sourceVideoFileId", "manifestHash", "modelVersionId", "checkpointSha256", "preprocessingVersion", "configVersion", "inputSha256", "inputBytes", "inputWidth", "inputHeight", "inputDurationMs", "sampleFps", "maxFrames"];
+    private static readonly string[] TelemetryOutcomes = ["EXTRACTED_VALID", "NO_SUBTITLE_STREAM", "UNSUPPORTED_STREAM", "INVALID_TELEMETRY", "TELEMETRY_AMBIGUOUS", "EXTRACTION_FAILED"];
+    public const string V1 = "rg-ai-worker-v1";
+    public const string V2 = "rg-ai-worker-v2";
     private static readonly HashSet<string> Classes = ["alligator crack", "longitudinal crack", "oblique crack", "pothole", "repair", "transverse crack"];
     private static void Require(bool valid) { if (!valid) throw new InvalidDataException("INVALID_WORKER_CONTRACT"); }
     internal static bool SafeCode(string? value) => value is not null && Regex.IsMatch(value, "\\A[A-Z][A-Z0-9_]{0,127}\\z", RegexOptions.CultureInvariant);
@@ -57,18 +63,45 @@ public static class AiWorkerWireContract
     }
     public static AiWorkerAdmission ParseAdmission(JsonElement e)
     {
-        Keys(e, AdmissionFields); return ReadAdmission(e);
+        var version = ReadContractVersion(e);
+        Keys(e, AdmissionKeys(version));
+        return ReadAdmission(e, version);
     }
-    private static AiWorkerAdmission ReadAdmission(JsonElement e)
+    private static string ReadContractVersion(JsonElement e)
     {
-        Require(Str(e.GetProperty("contractVersion")) == "rg-ai-worker-v1");
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("contractVersion", out var version))
+            throw new InvalidDataException("INVALID_WORKER_CONTRACT");
+        return Choice(version, V1, V2);
+    }
+    private static IEnumerable<string> AdmissionKeys(string version)
+        => version == V2 ? AdmissionFields.Append("telemetryInput") : AdmissionFields;
+    private static AiWorkerAdmission ReadAdmission(JsonElement e, string version)
+    {
         var fps = Number(e.GetProperty("sampleFps"), 0, 30); Require(fps > 0);
-        return new("rg-ai-worker-v1", Id(e.GetProperty("projectId")), Id(e.GetProperty("jobId")), Id(e.GetProperty("attemptId")),
+        return new(version, Id(e.GetProperty("projectId")), Id(e.GetProperty("jobId")), Id(e.GetProperty("attemptId")),
             Id(e.GetProperty("datasetId")), Id(e.GetProperty("sourceVideoFileId")), Hash(e.GetProperty("manifestHash")), Id(e.GetProperty("modelVersionId")),
             Hash(e.GetProperty("checkpointSha256")), Version(e.GetProperty("preprocessingVersion")), Version(e.GetProperty("configVersion")), Hash(e.GetProperty("inputSha256")),
             Integer(e.GetProperty("inputBytes"), 1, long.MaxValue), (int)Integer(e.GetProperty("inputWidth"), 1, 16384),
             (int)Integer(e.GetProperty("inputHeight"), 1, 16384), (int)Integer(e.GetProperty("inputDurationMs"), 1, int.MaxValue), fps,
-            (int)Integer(e.GetProperty("maxFrames"), 1, MaximumFrameCount));
+            (int)Integer(e.GetProperty("maxFrames"), 1, MaximumFrameCount),
+            version == V2 ? ReadTelemetryInput(e.GetProperty("telemetryInput")) : null);
+    }
+    private static AiWorkerTelemetryInput ReadTelemetryInput(JsonElement e)
+    {
+        Keys(e, ["outcome", "streamIndex", "extractorVersion", "sha256", "bytes"]);
+        var outcome = Choice(e.GetProperty("outcome"), TelemetryOutcomes);
+        var stream = e.GetProperty("streamIndex");
+        var index = stream.ValueKind == JsonValueKind.Null ? (int?)null : (int)Integer(stream, 0, int.MaxValue);
+        var version = Version(e.GetProperty("extractorVersion"));
+        var hash = e.GetProperty("sha256");
+        var size = e.GetProperty("bytes");
+        if (outcome == "EXTRACTED_VALID")
+        {
+            Require(index.HasValue);
+            return new(outcome, index, version, Hash(hash), Integer(size, 1, 16777216));
+        }
+        Require(hash.ValueKind == JsonValueKind.Null && size.ValueKind == JsonValueKind.Null);
+        return new(outcome, index, version, null, null);
     }
     private static AiWorkerArtifact Artifact(JsonElement e, string media, bool frame = false)
     {
@@ -79,8 +112,9 @@ public static class AiWorkerWireContract
     public static AiWorkerResult ParseResult(JsonElement e, AiWorkerAdmission expected)
     {
         Validate(expected);
-        Keys(e, AdmissionFields.Concat(["resultId", "rawArtifact", "frameArtifacts", "detections", "telemetry", "roadMaskStatus", "limitations"]));
-        Require(ReadAdmission(e) == expected);
+        var version = ReadContractVersion(e);
+        Keys(e, AdmissionKeys(version).Concat(["resultId", "rawArtifact", "frameArtifacts", "detections", "telemetry", "roadMaskStatus", "limitations"]));
+        Require(ReadAdmission(e, version) == expected);
         var raw = Artifact(e.GetProperty("rawArtifact"), "application/json");
         var frames = Array(e.GetProperty("frameArtifacts"), expected.MaxFrames).Select(f => Artifact(f, "image/jpeg", true)).ToArray();
         var ids = new HashSet<Guid> { raw.ArtifactId }; foreach (var f in frames) Require(ids.Add(f.ArtifactId));
@@ -97,13 +131,22 @@ public static class AiWorkerWireContract
         }).ToArray();
         var t = e.GetProperty("telemetry"); Keys(t, ["source", "outcome", "sourceVideoSha256", "streamIndex", "extractorVersion", "srtArtifact"]);
         var source = Choice(t.GetProperty("source"), "EMBEDDED", "PAIRED_SRT", "NONE");
-        var outcome = Choice(t.GetProperty("outcome"), "EXTRACTED_VALID", "NO_SUBTITLE_STREAM", "UNSUPPORTED_STREAM", "INVALID_TELEMETRY", "TELEMETRY_AMBIGUOUS", "EXTRACTION_FAILED");
+        var outcome = Choice(t.GetProperty("outcome"), TelemetryOutcomes);
         var hash = Hash(t.GetProperty("sourceVideoSha256")); Require(hash == expected.InputSha256);
-        var version = Str(t.GetProperty("extractorVersion")); Require(version.Length is >= 1 and <= 128);
+        var extractorVersion = Str(t.GetProperty("extractorVersion")); Require(extractorVersion.Length is >= 1 and <= 128);
         var srt = t.GetProperty("srtArtifact").ValueKind == JsonValueKind.Null ? null : Artifact(t.GetProperty("srtArtifact"), "application/x-subrip");
         if (srt is not null) Require(ids.Add(srt.ArtifactId));
         Require(outcome != "EXTRACTED_VALID" || (srt is not null && source != "NONE"));
-        var telemetry = new AiWorkerTelemetry(source, outcome, hash, t.GetProperty("streamIndex").ValueKind == JsonValueKind.Null ? null : (int)Integer(t.GetProperty("streamIndex"), 0, int.MaxValue), version, srt);
+        var telemetry = new AiWorkerTelemetry(source, outcome, hash, t.GetProperty("streamIndex").ValueKind == JsonValueKind.Null ? null : (int)Integer(t.GetProperty("streamIndex"), 0, int.MaxValue), extractorVersion, srt);
+        if (expected.TelemetryInput is { } admitted)
+        {
+            Require(telemetry.StreamIndex == admitted.StreamIndex && telemetry.ExtractorVersion == admitted.ExtractorVersion);
+            if (outcome == "EXTRACTED_VALID")
+                Require(admitted.Outcome == outcome && source == "EMBEDDED" && srt?.Sha256 == admitted.Sha256 && srt?.Bytes == admitted.Bytes);
+            else
+                Require(source == "NONE" && srt is null && (outcome == admitted.Outcome ||
+                    admitted.Outcome == "EXTRACTED_VALID" && outcome is "EXTRACTION_FAILED" or "INVALID_TELEMETRY"));
+        }
         var limitations = Array(e.GetProperty("limitations"), 32).Select(Str).ToArray(); foreach (var code in limitations) Require(SafeCode(code));
         return new(expected, Id(e.GetProperty("resultId")), raw, frames, detections, telemetry, Choice(e.GetProperty("roadMaskStatus"), "AVAILABLE", "NOT_AVAILABLE"), limitations);
     }

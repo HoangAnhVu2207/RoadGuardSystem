@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
 using RoadGuardSystem.BusinessObjects.Processing.Worker;
 using RoadGuardSystem.Repositories.Processing;
 using RoadGuardSystem.Repositories.Storage;
@@ -18,14 +20,22 @@ public sealed class AiVideoCoordinator : IDisposable
     private readonly AiWorkerSettings _settings;
     private readonly TimeProvider _clock;
     private readonly RoadGuardSystem.Repositories.Projects.IGeometryWorkflowRepository? _geometry;
+    private readonly AiVideoSrtExtractor? _srtExtractor;
+    private readonly ILogger<AiVideoCoordinator>? _logger;
+    private static readonly Action<ILogger, Guid, string, Exception?> TelemetryWarning =
+        LoggerMessage.Define<Guid, string>(LogLevel.Warning, new EventId(1, nameof(TelemetryWarning)),
+            "error when get srt for source {VideoId} ({Outcome}).");
     private readonly SemaphoreSlim _gate = new(1, 1);
     public AiVideoCoordinator(IAiVideoWorkRepository repository, IUploadObjectStorage uploads, IAnh02ArtifactStore artifacts,
         AiWorkerClient client, IAiWorkerMediaProbe probe, AiWorkerRuntimeOptions options, TimeProvider? clock = null,
-        RoadGuardSystem.Repositories.Projects.IGeometryWorkflowRepository? geometry = null)
+        RoadGuardSystem.Repositories.Projects.IGeometryWorkflowRepository? geometry = null,
+        AiVideoSrtExtractor? srtExtractor = null, ILogger<AiVideoCoordinator>? logger = null)
     {
         _repository = repository; _uploads = uploads; _artifacts = artifacts; _client = client; _probe = probe;
         _settings = options.Freeze(); _clock = clock ?? TimeProvider.System;
         _geometry = geometry;
+        _srtExtractor = srtExtractor;
+        _logger = logger;
     }
     public bool Enabled => _settings.Enabled;
     public void Dispose() => _gate.Dispose();
@@ -79,14 +89,16 @@ public sealed class AiVideoCoordinator : IDisposable
         var geometry = await AiVideoGeometrySnapshot.CaptureAsync(source, _geometry, ct)
             ?? throw new AiVideoSourceNotReadyException();
         CheckCapacity(source.Bytes + 2L * 1024 * 1024 * 1024);
-        var metadata = await StageAndProbeAsync(source, ct);
+        var (metadata, srt) = await StageAndProbeAsync(source, ct);
+        var contractVersion = srt is null ? AiWorkerWireContract.V1 : AiWorkerWireContract.V2;
+        var telemetryInput = srt is null ? null : new AiWorkerTelemetryInput(srt.Outcome, srt.StreamIndex, srt.ExtractorVersion, srt.Sha256, srt.Bytes);
         var frameBudget = _settings.FrameBudget(metadata.DurationMs);
         var identity = frameBudget > _settings.MaxFrames ? _settings.ExpandedFrameIdentity! : _settings.Identity;
         var reservation = checked(source.Bytes + (long)frameBudget * ((long)metadata.Width * metadata.Height * 3 + 65536) + 64L * 1024 * 1024 + 2L * 1024 * 1024 * 1024);
         CheckCapacity(reservation);
-        var manifest = JsonSerializer.Serialize(new
+        var manifestNode = JsonSerializer.SerializeToNode(new
         {
-            contractVersion = "rg-ai-worker-v1",
+            contractVersion,
             datasetId = source.DatasetId,
             projectId = source.ProjectId,
             sourceVideoFileId = source.FileId,
@@ -105,11 +117,16 @@ public sealed class AiVideoCoordinator : IDisposable
             maxFrames = frameBudget,
             classMap = _settings.ClassMap,
             logicalConfigurationIdentity = identity
-        });
+        })!.AsObject();
+        if (telemetryInput is not null)
+            manifestNode["telemetryInput"] = JsonSerializer.SerializeToNode(telemetryInput, AiWorkerWireContract.JsonOptions);
+        if (srt?.VideoEndMs is int endMs && endMs < metadata.DurationMs)
+            manifestNode["embeddedTelemetryEndMs"] = endMs;
+        var manifest = manifestNode.ToJsonString();
         var manifestHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(manifest))).ToLowerInvariant();
-        var admission = new AiWorkerAdmission("rg-ai-worker-v1", source.ProjectId, Guid.NewGuid(), Guid.NewGuid(), source.DatasetId, source.FileId,
+        var admission = new AiWorkerAdmission(contractVersion, source.ProjectId, Guid.NewGuid(), Guid.NewGuid(), source.DatasetId, source.FileId,
             manifestHash, _settings.ModelVersionId, _settings.CheckpointSha256, _settings.PreprocessingVersion, _settings.ConfigVersion, source.Sha256, source.Bytes,
-            metadata.Width, metadata.Height, metadata.DurationMs, _settings.SampleFps, frameBudget);
+            metadata.Width, metadata.Height, metadata.DurationMs, _settings.SampleFps, frameBudget, telemetryInput);
         AiWorkerWireContract.Validate(admission);
         await _repository.PrepareAsync(source, new(admission.JobId, admission.AttemptId, admission.ModelVersionId, identity,
             JsonSerializer.Serialize(admission, AiWorkerWireContract.JsonOptions), manifest, manifestHash), _settings.ClassMap, ct);
@@ -138,8 +155,12 @@ public sealed class AiVideoCoordinator : IDisposable
                 if (source.ProjectId != admission.ProjectId || source.DatasetId != admission.DatasetId || source.FileId != admission.SourceVideoFileId ||
                     source.Bytes != admission.InputBytes || source.Sha256 != admission.InputSha256)
                     throw new InvalidDataException("SOURCE_IDENTITY_MISMATCH");
-                await using var input = await _uploads.OpenReadAsync(source.ObjectKey, ct);
-                status = await _client.UploadInputAsync(admission, input, ct);
+                status = await TryDeliverTelemetryAsync(admission, status, ct);
+                if (status.State == "AWAITING_INPUT")
+                {
+                    await using var input = await _uploads.OpenReadAsync(source.ObjectKey, ct);
+                    status = await _client.UploadInputAsync(admission, input, ct);
+                }
             }
             if (await TerminalStatusAsync(work, owner, status, ct)) return;
             if (status.State == "AWAITING_INPUT") throw new InvalidDataException("INVALID_WORKER_INPUT_STATE");
@@ -212,7 +233,32 @@ public sealed class AiVideoCoordinator : IDisposable
     {
         var now = _clock.GetUtcNow(); return _repository.ChangeAsync(work.Id, owner, work.CurrentAttemptId, target, code, now, now.Add(delay), ct);
     }
-    private async Task<AiWorkerVideoMetadata> StageAndProbeAsync(AiVideoSource source, CancellationToken ct)
+    private async Task<AiWorkerStatus> TryDeliverTelemetryAsync(AiWorkerAdmission admission, AiWorkerStatus status, CancellationToken ct)
+    {
+        if (admission.TelemetryInput is not { Outcome: "EXTRACTED_VALID" } expected)
+            return status;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        try
+        {
+            var saved = _srtExtractor is null ? null :
+                await _srtExtractor.ReadAsync(admission.SourceVideoFileId, admission.InputSha256, deadline.Token);
+            if (saved is { Content: not null } && saved.Sha256 == expected.Sha256 && saved.Bytes == expected.Bytes &&
+                saved.StreamIndex == expected.StreamIndex && saved.ExtractorVersion == expected.ExtractorVersion)
+            {
+                using var input = new MemoryStream(saved.Content, writable: false);
+                return await _client.UploadTelemetryInputAsync(admission, input, deadline.Token);
+            }
+        }
+        catch (Exception exception) when (!ct.IsCancellationRequested &&
+            exception is AiWorkerHttpException or HttpRequestException or IOException or OperationCanceledException)
+        {
+            // Inference can run without the optional sidecar. The worker reports missing telemetry.
+        }
+        if (_logger is not null) TelemetryWarning(_logger, admission.SourceVideoFileId, "EXTRACTION_FAILED", null);
+        return status;
+    }
+    private async Task<(AiWorkerVideoMetadata Metadata, AiVideoSrt? Srt)> StageAndProbeAsync(AiVideoSource source, CancellationToken ct)
     {
         // Native ffprobe cannot open a Windows delete-pending file. Close our
         // owned handle before invoking it, then remove only this random file.
@@ -223,7 +269,15 @@ public sealed class AiVideoCoordinator : IDisposable
             await using (staged)
             await using (var input = await _uploads.OpenReadAsync(source.ObjectKey, ct))
                 await CopySourceAsync(input, staged, source.Bytes, source.Sha256, ct);
-            try { return await _probe.ProbeAsync(path, ct); }
+            try
+            {
+                var metadata = await _probe.ProbeAsync(path, ct);
+                var srt = _srtExtractor is null ? null :
+                    await _srtExtractor.ExtractAsync(source.FileId, source.Sha256, path, metadata.DurationMs, ct);
+                if (_logger is not null && srt is { Outcome: not "EXTRACTED_VALID" })
+                    TelemetryWarning(_logger, source.FileId, srt.Outcome, null);
+                return (metadata, srt);
+            }
             catch (InvalidDataException) { throw new InvalidDataException("VIDEO_METADATA_INVALID"); }
         }
         finally { await staged.DisposeAsync(); File.Delete(path); }

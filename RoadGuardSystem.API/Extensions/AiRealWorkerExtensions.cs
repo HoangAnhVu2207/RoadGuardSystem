@@ -23,6 +23,10 @@ public static class AiRealWorkerExtensions
         services.RemoveAll<IAiCandidateFactsReader>();
         services.AddScoped<IAiCandidateFactsReader>(provider => new CompositeAiCandidateFactsReader(
             provider.GetRequiredService<RealAiCandidateFactsReader>(), provider.GetRequiredService<Anh02AiService>()));
+        if (options.Enabled || configuration.GetValue("VideoPreview:Enabled", false))
+            services.AddSingleton(provider => new AiVideoSrtExtractor(options, options.Enabled ? null : Path.Combine(
+                provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<RoadGuardSystem.Repositories.Options.FileStorageOptions>>()
+                    .Value.RootPath, "video-srt")));
         if (!options.Enabled) return services;
         if (!Path.IsPathFullyQualified(options.ServiceTokenFile)) throw new InvalidOperationException("AI worker requires an absolute secret file.");
         var token = File.ReadAllText(options.ServiceTokenFile).TrimEnd('\r', '\n');

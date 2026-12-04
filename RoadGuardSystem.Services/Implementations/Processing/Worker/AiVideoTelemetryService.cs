@@ -119,7 +119,7 @@ public sealed class AiVideoTelemetryService(IAiVideoTelemetryRepository reposito
         catch (EndOfStreamException) { throw new AiRequestException(409, "telemetry_artifact_mismatch"); }
         if (await read.Content.ReadAsync(new byte[1], ct) != 0 || Hash(bytes) != file.Sha256 || read.Metadata.SizeBytes != file.Bytes || read.Metadata.Sha256 != file.Sha256)
             throw new AiRequestException(409, "telemetry_artifact_mismatch");
-        try { return AiVideoTelemetry.ParseSrt(new UTF8Encoding(false, true).GetString(bytes), scope.DurationMs, 0, trimFinalCueToVideo: true); }
+        try { return AiVideoTelemetry.ParseSrt(new UTF8Encoding(false, true).GetString(bytes), scope.EmbeddedEndMs ?? scope.DurationMs, 0, trimFinalCueToVideo: true); }
         catch (Exception ex) when (ex is ArgumentException or RegexMatchTimeoutException) { return null; }
     }
     private static AiDroneInterval[] Decode(string json) => JsonSerializer.Deserialize<AiDroneInterval[]>(json, Json) ?? [];

@@ -12,11 +12,11 @@ namespace RoadGuardSystem.UnitTests.Processing;
 /// <summary>Mock transport/fixture evidence only; does not call a production worker.</summary>
 public sealed class AiWorkerClientTests
 {
-    private static string Fixture(string name)
+    private static string Fixture(string name, string version = "ai-worker-v1")
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !Directory.Exists(System.IO.Path.Combine(dir.FullName, "tests", "fixtures", "ai-worker-v1"))) dir = dir.Parent;
-        return File.ReadAllText(System.IO.Path.Combine(dir!.FullName, "tests", "fixtures", "ai-worker-v1", name + ".json"));
+        while (dir is not null && !Directory.Exists(System.IO.Path.Combine(dir.FullName, "tests", "fixtures", version))) dir = dir.Parent;
+        return File.ReadAllText(System.IO.Path.Combine(dir!.FullName, "tests", "fixtures", version, name + ".json"));
     }
     private static AiWorkerAdmission Admission()
     {
@@ -29,6 +29,55 @@ public sealed class AiWorkerClientTests
     private static HttpResponseMessage Json(string value, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = new StringContent(value, Encoding.UTF8, "application/json") };
     private static AiWorkerClient Client(Handler handler) => new(new HttpClient(handler), new Uri("http://127.0.0.1:8999/"), new string('t', 32));
     private static string Status(Guid id) => JsonSerializer.Serialize(new { attemptId = id, state = "QUEUED", cancellationRequested = false, errorCode = (string?)null });
+    [Fact]
+    public void GoldenV2AdmissionRoundTripsWithoutExtendingV1()
+    {
+        var golden = JsonNode.Parse(Fixture("admission", "ai-worker-v2"))!;
+        using var document = JsonDocument.Parse(golden.ToJsonString());
+        var parsed = AiWorkerWireContract.ParseAdmission(document.RootElement);
+        var serialized = JsonSerializer.SerializeToNode(parsed, AiWorkerWireContract.JsonOptions);
+        JsonNode.DeepEquals(golden, serialized).Should().BeTrue();
+
+        golden["contractVersion"] = "rg-ai-worker-v1";
+        using var invalid = JsonDocument.Parse(golden.ToJsonString());
+        Assert.Throws<InvalidDataException>(() => AiWorkerWireContract.ParseAdmission(invalid.RootElement));
+    }
+
+    [Fact]
+    public void V2ResultCannotPublishAnUnadmittedSrt()
+    {
+        var root = JsonNode.Parse(Fixture("result"))!;
+        var admission = JsonNode.Parse(Fixture("admission", "ai-worker-v2"))!;
+        root["contractVersion"] = admission["contractVersion"]!.DeepClone();
+        root["telemetryInput"] = admission["telemetryInput"]!.DeepClone();
+        var telemetry = root["telemetry"]!;
+        telemetry["source"] = "EMBEDDED";
+        telemetry["outcome"] = "EXTRACTED_VALID";
+        telemetry["streamIndex"] = 2;
+        telemetry["extractorVersion"] = "be-ffmpeg-dji-v1";
+        telemetry["srtArtifact"] = new JsonObject
+        {
+            ["artifactId"] = Guid.NewGuid().ToString("D"),
+            ["sha256"] = new string('f', 64),
+            ["bytes"] = admission["telemetryInput"]!["bytes"]!.DeepClone(),
+            ["mediaType"] = "application/x-subrip"
+        };
+        using var admissionDocument = JsonDocument.Parse(admission.ToJsonString());
+        var parsed = AiWorkerWireContract.ParseAdmission(admissionDocument.RootElement);
+        using var wrong = JsonDocument.Parse(root.ToJsonString());
+        Assert.Throws<InvalidDataException>(() => AiWorkerWireContract.ParseResult(wrong.RootElement, parsed));
+
+        telemetry["srtArtifact"]!["sha256"] = admission["telemetryInput"]!["sha256"]!.DeepClone();
+        using var correct = JsonDocument.Parse(root.ToJsonString());
+        AiWorkerWireContract.ParseResult(correct.RootElement, parsed).Telemetry.SrtArtifact.Should().NotBeNull();
+
+        telemetry["source"] = "NONE";
+        telemetry["outcome"] = "EXTRACTION_FAILED";
+        telemetry["srtArtifact"] = null;
+        using var degraded = JsonDocument.Parse(root.ToJsonString());
+        AiWorkerWireContract.ParseResult(degraded.RootElement, parsed).Telemetry.SrtArtifact.Should().BeNull();
+    }
+
     [Fact]
     public void GoldenResultPreservesAllSixClassesAndRepairPatch()
     {
@@ -145,6 +194,27 @@ public sealed class AiWorkerClientTests
             return Json(Status(admission.AttemptId));
         }));
         (await client.UploadInputAsync(admission, input)).State.Should().Be("QUEUED"); input.CanRead.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task UploadTelemetryBindsBytesToItsAttempt()
+    {
+        using var document = JsonDocument.Parse(Fixture("admission", "ai-worker-v2"));
+        var admission = AiWorkerWireContract.ParseAdmission(document.RootElement);
+        var srt = "1\n00:00:00,000 --> 00:00:01,000\nGPS (106.5039, 10.946, 0)\n\n"u8.ToArray();
+        using var stream = new MemoryStream(srt, writable: false);
+        var client = Client(new Handler(async (request, ct) =>
+        {
+            request.Method.Should().Be(HttpMethod.Put);
+            request.RequestUri!.AbsolutePath.Should().Be($"/internal/v1/jobs/{admission.AttemptId:D}/telemetry-input");
+            request.Content!.Headers.ContentType!.MediaType.Should().Be("application/x-subrip");
+            request.Content.Headers.ContentLength.Should().Be(admission.TelemetryInput!.Bytes);
+            request.Content.Headers.GetValues("X-Content-SHA256").Single().Should().Be(admission.TelemetryInput.Sha256);
+            (await request.Content.ReadAsByteArrayAsync(ct)).Should().Equal(srt);
+            return Json(Status(admission.AttemptId).Replace("QUEUED", "AWAITING_INPUT", StringComparison.Ordinal));
+        }));
+        (await client.UploadTelemetryInputAsync(admission, stream)).State.Should().Be("AWAITING_INPUT");
+        stream.CanRead.Should().BeTrue();
     }
     [Theory]
     [InlineData("short")]

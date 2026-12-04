@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using RoadGuardSystem.Repositories.Storage;
+using RoadGuardSystem.Services.Processing.Worker;
 
 namespace RoadGuardSystem.API.Files;
 
@@ -13,7 +14,7 @@ public sealed class SurveyPreviewEncoder
     private const int MaximumTargetKbps = 18_000;
 
     public static async Task EncodeAsync(PreviewSource source, IUploadObjectStorage storage,
-        VideoPreviewStore.Lease lease, CancellationToken token)
+        VideoPreviewStore.Lease lease, CancellationToken token, AiVideoSrtExtractor? srtExtractor = null)
     {
         if (source.SizeBytes is <= 0 or > MaximumInputBytes) throw new InvalidDataException("preview_source_size");
         var maximumOutputBytes = Math.Max(MinimumOutputBudgetBytes, source.SizeBytes * 3 / 4);
@@ -38,6 +39,9 @@ public sealed class SurveyPreviewEncoder
                 throw new InvalidDataException("preview_source_integrity");
         }
         var original = await Probe(lease.Input, token);
+        if (srtExtractor is not null)
+            await srtExtractor.ExtractAsync(source.Id, source.Checksum, lease.Input,
+                checked((int)Math.Round(1000 * (original.Start + original.Duration))), token);
         if (original.HasAudio) throw new InvalidDataException("preview_audio_policy_unset");
         var targetKbps = (int)Math.Clamp(Math.Round(source.SizeBytes * .004 / original.Duration), 1, MaximumTargetKbps);
         var peakKbps = targetKbps * 13 / 10;

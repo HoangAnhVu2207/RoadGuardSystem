@@ -1,5 +1,6 @@
 using RoadGuardSystem.API.Files;
 using RoadGuardSystem.Repositories.Storage;
+using RoadGuardSystem.Services.Processing.Worker;
 
 namespace RoadGuardSystem.API.Workers;
 
@@ -33,6 +34,7 @@ public sealed class VideoPreviewWorker(IServiceScopeFactory scopes, VideoPreview
         await using var scope = scopes.CreateAsyncScope();
         var sources = scope.ServiceProvider.GetRequiredService<VideoPreviewSources>();
         var storage = scope.ServiceProvider.GetRequiredService<IUploadObjectStorage>();
+        var srtExtractor = scope.ServiceProvider.GetRequiredService<AiVideoSrtExtractor>();
         const int pageSize = 64;
         for (var offset = 0; ; offset += pageSize)
         {
@@ -44,7 +46,7 @@ public sealed class VideoPreviewWorker(IServiceScopeFactory scopes, VideoPreview
                 if (lease is null) continue;
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                 deadline.CancelAfter(TimeSpan.FromMinutes(45));
-                try { await SurveyPreviewEncoder.EncodeAsync(source, storage, lease, deadline.Token); }
+                try { await SurveyPreviewEncoder.EncodeAsync(source, storage, lease, deadline.Token, srtExtractor); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {

@@ -7,6 +7,9 @@ replacement for public processing DTOs or historical worker contracts. Adoption
 evidence is the Python validator and shared golden fixtures; actual BE transport,
 SQL registration, real inference and deployment require their own executed checks.
 
+New BE admissions use [private worker v2](worker-v2.md). This v1 document describes
+the stored admissions that BE and AI still process during upgrades or retries.
+
 ## Admission and authentication
 
 Every route requires a dedicated mounted-secret service bearer token. Compare

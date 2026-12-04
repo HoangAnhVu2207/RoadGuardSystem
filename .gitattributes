@@ -28,6 +28,7 @@ docs/history/refactor/** -text
 planning/refactor/evidence/** -text
 planning/refactor/reports/*-evidence/** -text
 tests/Tooling/Write-Rf06aSchemaDocs.ps1 text eol=lf
+tests/fixtures/ai-worker-v2/telemetry.srt -text whitespace=-blank-at-eof
 # This generated page embeds the original SQL catalog definition line endings.
 docs/backend/data/current-triggers.md -text
 

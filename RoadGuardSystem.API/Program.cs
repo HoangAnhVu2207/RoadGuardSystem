@@ -11,11 +11,6 @@ if (Environment.GetEnvironmentVariable("ROADGUARD_HANDOFF") == "1")
 {
     if (!builder.Environment.IsDevelopment()) throw new InvalidOperationException("Handoff is Development only.");
     builder.Configuration.AddJsonFile("/handoff/config.json", optional: false, reloadOnChange: false);
-    var handoffOrigins = HandoffBootstrap.ResolveOrigins(Environment.GetEnvironmentVariable("RG_FE_ORIGINS"), builder.Configuration.GetSection("Handoff:AllowedOrigins").Get<string[]>()
-        ?? ["http://localhost:5173", "http://localhost:8081"]);
-    builder.Services.AddCors(options => options.AddPolicy("HandoffLocal", policy => policy
-        .WithOrigins(handoffOrigins)
-        .AllowAnyMethod().AllowAnyHeader().AllowCredentials()));
 }
 
 if (builder.Environment.IsDevelopment())
@@ -30,6 +25,7 @@ if (builder.Environment.IsDevelopment())
 }
 
 // Add services to the container.
+builder.Services.AddDevelopmentBrowserCors(builder.Configuration, builder.Environment);
 builder.Services.AddControllers(options => options.Filters.AddService<WebCookieActivityFilter>());
 builder.Services.AddApiPlatformServices(builder.Configuration, builder.Environment.IsProduction());
 builder.Services.AddRoadGuardServerDeployment(builder.Configuration, builder.Environment.EnvironmentName);
@@ -123,7 +119,7 @@ if (app.Environment.IsDevelopment())
 
 // The isolated handoff intentionally exposes HTTP for internal health and bearer clients.
 if (Environment.GetEnvironmentVariable("ROADGUARD_HANDOFF") != "1") app.UseHttpsRedirection();
-if (Environment.GetEnvironmentVariable("ROADGUARD_HANDOFF") == "1") app.UseCors("HandoffLocal");
+if (app.Environment.IsDevelopment()) app.UseCors(DevelopmentCors.Policy);
 if (app.Configuration.GetValue("ServerDeployment:Enabled", false)) app.UseCors(ServerDeployment.CorsPolicy);
 app.UseAuthentication();
 app.UseAuthorization();

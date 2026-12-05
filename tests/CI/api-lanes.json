@@ -273,7 +273,9 @@
         "RoadGuardSystem.ApiTests.Retention.RetentionBasisReadbackHttpTests",
         "RoadGuardSystem.ApiTests.Sandbox.SandboxNotificationConcurrencyTests",
         "RoadGuardSystem.ApiTests.Startup.ApiStartupTests",
-        "RoadGuardSystem.ApiTests.Startup.ServerDeploymentTests"
+        "RoadGuardSystem.ApiTests.Startup.ServerDeploymentTests",
+        "RoadGuardSystem.ApiTests.Authentication.DevelopmentCorsHttpTests",
+        "RoadGuardSystem.ApiTests.Authentication.DevelopmentCorsPolicyTests"
       ],
       "expectedNames": [
         "H1: a revoked persistent session rejects a still-valid JWT",
@@ -751,7 +753,11 @@
         "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"D46DC81F1C4730D4\", method: \"GET\", contractRoute: \"/api/v1/drones/{droneId}\", requestRoute: \"/api/v1/drones/00000000-0000-0000-0000-00000000000\"···)",
         "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"F1426E25621156B4\", method: \"PATCH\", contractRoute: \"/api/v1/drones/{droneId}\", requestRoute: \"/api/v1/drones/00000000-0000-0000-0000-00000000000\"···)",
         "RoadGuardSystem.ApiTests.Authentication.V2IdentityOnboardingFlowTests.ReporterOtpExpiryRecoveryAndGenerationReplayAreDurable",
-        "RoadGuardSystem.ApiTests.Authentication.V2IdentityOnboardingFlowTests.ReporterOtpVerifyResendAndRecoveryRacesRemainSingleActivation"
+        "RoadGuardSystem.ApiTests.Authentication.V2IdentityOnboardingFlowTests.ReporterOtpVerifyResendAndRecoveryRacesRemainSingleActivation",
+        "RoadGuardSystem.ApiTests.Authentication.DevelopmentCorsHttpTests.TwoLocalPortsAndExplicitVercelKeepCookieCsrfAndAuthority",
+        "RoadGuardSystem.ApiTests.Authentication.DevelopmentCorsPolicyTests.ParsedOriginsAndEnvironmentKeepProductionExplicit",
+        "RoadGuardSystem.ApiTests.Authentication.DevelopmentCorsPolicyTests.ActualDevelopmentPipelineReturnsCorsWithoutBypassingCsrfOrAnonymousAuthority",
+        "RoadGuardSystem.ApiTests.Authentication.DevelopmentCorsPolicyTests.ServerOptInUsesParserButDefaultProductionPolicyIsUnchanged"
       ]
     },
     {

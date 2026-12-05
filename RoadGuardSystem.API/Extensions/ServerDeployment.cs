@@ -35,8 +35,12 @@ public static class ServerDeployment
                 uri.Host.Contains('*', StringComparison.Ordinal) || uri.AbsolutePath != "/" || uri.UserInfo.Length != 0 ||
                 uri.Query.Length != 0 || uri.Fragment.Length != 0 || origin.EndsWith('/')))
             throw new InvalidOperationException("Server deployment requires Production, persistent keys, explicit HTTPS origins and no mock/sandbox.");
-        services.AddCors(options => options.AddPolicy(CorsPolicy, policy => policy
-            .WithOrigins(origins).AllowAnyMethod().AllowAnyHeader().AllowCredentials()));
+        var allowLoopbackTestOrigins = configuration.GetValue("ServerDeployment:AllowLoopbackTestOrigins", false);
+        services.AddCors(options => options.AddPolicy(CorsPolicy, policy =>
+        {
+            if (allowLoopbackTestOrigins) DevelopmentCors.Configure(policy, origins, true);
+            else policy.WithOrigins(origins).AllowAnyMethod().AllowAnyHeader().AllowCredentials();
+        }));
         services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keys)).SetApplicationName("RoadGuardSystem.Server");
         services.AddSingleton<ServerDependencyHealthCheck>();
         services.AddHealthChecks().AddCheck<ServerDependencyHealthCheck>(DependencyHealthCheck);

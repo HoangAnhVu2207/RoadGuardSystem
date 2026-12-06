@@ -152,9 +152,13 @@ internal sealed partial class Fixture(RoadGuardDbContext db, string owner, Accou
         var checksum = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         object input = purpose == "REPORT_PHOTO" ? new { fileName = "synthetic-local.png", mediaType = mime, sizeBytes = bytes.Length, checksumSha256 = checksum } : new
         {
-            purpose, projectId = purpose == "REPORT_PHOTO" ? (Guid?)null : project, targetId = target,
+            purpose,
+            projectId = purpose == "REPORT_PHOTO" ? (Guid?)null : project,
+            targetId = target,
             fileName = mime == "application/pdf" ? "SYNTHETIC-LOCAL-NOT-REAL.pdf" : "synthetic-local.png",
-            mediaType = mime, sizeBytes = bytes.Length, checksumSha256 = checksum
+            mediaType = mime,
+            sizeBytes = bytes.Length,
+            checksumSha256 = checksum
         };
         var uploadRoot = purpose == "REPORT_PHOTO" ? "/api/v1/reporter-evidence/uploads" : "/api/v1/uploads";
         var opened = await OnceAsync(actor, name + ":open", uploadRoot, input);
@@ -167,13 +171,17 @@ internal sealed partial class Fixture(RoadGuardDbContext db, string owner, Accou
             var parts = await SendAsync(actor, path + "/part-urls", new { partNumbers = new[] { 1 } }, Guid.NewGuid().ToString());
             var signed = new Uri(parts.Body.GetProperty("parts")[0].GetProperty("url").GetString()!);
             Require(signed.Scheme == "http" && signed.Host == "10.0.2.2" && signed.Port == int.Parse(Environment.GetEnvironmentVariable("RG_SIGNED_STORAGE_PORT")!, CultureInfo.InvariantCulture), "Unexpected signed storage authority.");
-            using var handler = new SocketsHttpHandler { UseProxy = false, ConnectCallback = async (context, cancellation) =>
+            using var handler = new SocketsHttpHandler
+            {
+                UseProxy = false,
+                ConnectCallback = async (context, cancellation) =>
             {
                 Require(context.DnsEndPoint.Host == "10.0.2.2", "Unexpected storage connection.");
                 var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
                 try { await socket.ConnectAsync("host.docker.internal", context.DnsEndPoint.Port, cancellation); return new NetworkStream(socket, ownsSocket: true); }
                 catch { socket.Dispose(); throw; }
-            } };
+            }
+            };
             using var storage = new HttpClient(handler); using var content = new ByteArrayContent(bytes);
             using var put = await storage.PutAsync(signed, content);
             Require((int)put.StatusCode == 200 && put.Headers.ETag is not null, "Unmodified signed URL PUT/ETag failed; capability omitted.");

@@ -64,8 +64,12 @@ internal sealed partial class Fixture
         foreach (var key in new[] { "supervisor", "crew-a" })
             db.Add(new ProjectMember
             {
-                Id = Id(key + "-member"), ProjectId = project, UserId = Actor(key).Id,
-                RoleCode = (UserRoleCode)Actor(key).Role, Status = ProjectMemberStatus.Active, ValidFrom = new(2000, 1, 1)
+                Id = Id(key + "-member"),
+                ProjectId = project,
+                UserId = Actor(key).Id,
+                RoleCode = (UserRoleCode)Actor(key).Role,
+                Status = ProjectMemberStatus.Active,
+                ValidFrom = new(2000, 1, 1)
             });
         await db.SaveChangesAsync(); await transaction.CommitAsync();
     }
@@ -154,9 +158,21 @@ internal sealed partial class Fixture
             Require(eligibility.Body.GetProperty("missingReasons").GetArrayLength() == 0, "Fast Track is not execution-ready; inspect manifest and sources.");
         }
         taskRead = await SendAsync("crew-a", field + "/" + task);
-        return new { name, kind, projectId = project, defectId = defect, taskId = task,
-            task = taskRead.Body, packageId = package, itemId = item, policyRevisionId = policy, assessmentId = assessment,
-            firstStartOriginId = first, createdAt = DateTimeOffset.UtcNow };
+        return new
+        {
+            name,
+            kind,
+            projectId = project,
+            defectId = defect,
+            taskId = task,
+            task = taskRead.Body,
+            packageId = package,
+            itemId = item,
+            policyRevisionId = policy,
+            assessmentId = assessment,
+            firstStartOriginId = first,
+            createdAt = DateTimeOffset.UtcNow
+        };
     }
 
     private async Task CoverageAsync(string name, Guid obligation)
@@ -202,16 +218,24 @@ internal sealed partial class Fixture
             }
         var manifest = new
         {
-            owner, createdBy = "RoadGuardSystem.MobileFixture", sourceSha = Environment.GetEnvironmentVariable("RG_SIGNED_SHA"),
-            sourceTree = Environment.GetEnvironmentVariable("RG_SIGNED_TREE"), generatedAt = DateTimeOffset.UtcNow,
+            owner,
+            createdBy = "RoadGuardSystem.MobileFixture",
+            sourceSha = Environment.GetEnvironmentVariable("RG_SIGNED_SHA"),
+            sourceTree = Environment.GetEnvironmentVariable("RG_SIGNED_TREE"),
+            generatedAt = DateTimeOffset.UtcNow,
             apiHost = "http://127.0.0.1:" + Environment.GetEnvironmentVariable("RG_SIGNED_API_PORT") + "/api/v1",
             apiAndroidEmulator = "http://10.0.2.2:" + Environment.GetEnvironmentVariable("RG_SIGNED_API_PORT") + "/api/v1",
             storageAndroidEmulator = "http://10.0.2.2:" + Environment.GetEnvironmentVariable("RG_SIGNED_STORAGE_PORT"),
-            projectId = project, roadId = road, routeVersionId = route, segmentSetId = set,
+            projectId = project,
+            roadId = road,
+            routeVersionId = route,
+            segmentSetId = set,
             actors = accounts.Where(a => a.Key is "supervisor" or "pm-a" or "crew-a" or "reporter-a").Select(a => new { a.Id, a.Key, a.Email, a.Role }),
             data = "Synthetic owned local fixture. No TEST_ONLY promotion, no external document authenticity claim.",
             appDevice = "App creates/retains its own private key, registers public keys and requests fresh snapshots; no fixture key is an app key.",
-            cases, smoke = journal.Smoke, coverage = (await SendAsync("supervisor", root + "/road-coverage")).Body
+            cases,
+            smoke = journal.Smoke,
+            coverage = (await SendAsync("supervisor", root + "/road-coverage")).Body
         };
         await File.WriteAllTextAsync("/progress/manifest.json", JsonSerializer.Serialize(manifest, Json));
         await File.WriteAllTextAsync("/progress/last-http-checks.json", JsonSerializer.Serialize(checks, Json));

@@ -26,7 +26,8 @@ internal sealed partial class Fixture
             using var encryption = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             await File.WriteAllTextAsync(keyPath, JsonSerializer.Serialize(new
             {
-                owner, signingPrivate = Convert.ToBase64String(signing.ExportPkcs8PrivateKey()),
+                owner,
+                signingPrivate = Convert.ToBase64String(signing.ExportPkcs8PrivateKey()),
                 encryptionPublic = Convert.ToBase64String(encryption.ExportSubjectPublicKeyInfo())
             }, Json));
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(keyPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);

@@ -1,9 +1,9 @@
 namespace RoadGuardSystem.cRepositories.Migrations;
 
-internal static class FieldDiscoveryExecutionSql
+public partial class CrewFieldDiscovery
 {
     // Keep these guards when rolling the application back while retaining the migrated database.
-    internal const string FieldStartUp = """
+    private const string FieldDiscoveryFieldStartTrigger = """
         CREATE OR ALTER TRIGGER [TR_FieldTaskStartOrigins_DiscoveryOnline] ON [dbo].[FieldTaskStartOrigins]
         AFTER INSERT AS
         BEGIN
@@ -18,7 +18,7 @@ internal static class FieldDiscoveryExecutionSql
         END
         """;
 
-    internal const string RepairStartUp = """
+    private const string FieldDiscoveryRepairStartTrigger = """
         CREATE OR ALTER TRIGGER [TR_RepairExecutionStarts_DiscoveryAdmission] ON [dbo].[RepairExecutionStarts]
         AFTER INSERT AS
         BEGIN
@@ -47,7 +47,7 @@ internal static class FieldDiscoveryExecutionSql
         END
         """;
 
-    internal const string Down = """
+    private const string DropFieldDiscoveryStartTriggers = """
         DROP TRIGGER IF EXISTS [dbo].[TR_FieldTaskStartOrigins_DiscoveryOnline];
         DROP TRIGGER IF EXISTS [dbo].[TR_RepairExecutionStarts_DiscoveryAdmission];
         """;

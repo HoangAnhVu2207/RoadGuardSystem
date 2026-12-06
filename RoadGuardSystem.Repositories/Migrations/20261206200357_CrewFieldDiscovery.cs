@@ -340,9 +340,9 @@ namespace RoadGuardSystem.cRepositories.Migrations
                 principalColumn: "Id",
                 onDelete: ReferentialAction.Restrict);
 
-            migrationBuilder.Sql(FieldDiscoveryTaskSourceSql.Up);
-            migrationBuilder.Sql(FieldDiscoveryExecutionSql.FieldStartUp);
-            migrationBuilder.Sql(FieldDiscoveryExecutionSql.RepairStartUp);
+            migrationBuilder.Sql(FieldDiscoveryTaskTrigger(includeFieldDiscovery: true));
+            migrationBuilder.Sql(FieldDiscoveryFieldStartTrigger);
+            migrationBuilder.Sql(FieldDiscoveryRepairStartTrigger);
         }
 
         /// <inheritdoc />
@@ -354,8 +354,8 @@ namespace RoadGuardSystem.cRepositories.Migrations
                     OR EXISTS (SELECT 1 FROM [dbo].[FieldDiscoveryGrants])
                     THROW 51137, 'Cannot remove the field discovery schema after it has recorded workflow data.', 1;
                 """);
-            migrationBuilder.Sql(FieldDiscoveryExecutionSql.Down);
-            migrationBuilder.Sql(FieldDiscoveryTaskSourceSql.Down);
+            migrationBuilder.Sql(DropFieldDiscoveryStartTriggers);
+            migrationBuilder.Sql(FieldDiscoveryTaskTrigger(includeFieldDiscovery: false));
 
 
             migrationBuilder.DropForeignKey(

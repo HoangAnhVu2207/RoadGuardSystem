@@ -70,7 +70,8 @@ public sealed class FieldMeasurementTriggerHttpTests
             // Controlled full definition models only an equivalent 1–6 patch, not any unknown external patch.
             var patch = new RoadGuardSystem.cRepositories.Migrations.FieldTaskMeasurementDimensions();
             await setup.Database.ExecuteSqlRawAsync(Assert.Single(patch.UpOperations.OfType<SqlOperation>()).Sql);
-            await InsertPriorTask(5);
+            var patchedId = await InsertPriorTask(5);
+            Assert.Equal(5, await setup.FieldInspectionTasks.Where(x => x.Id == patchedId).Select(x => x.RequiredMeasurementType).SingleAsync());
         }
         await setup.Database.MigrateAsync();
         var before = (await setup.Database.GetAppliedMigrationsAsync()).ToArray();

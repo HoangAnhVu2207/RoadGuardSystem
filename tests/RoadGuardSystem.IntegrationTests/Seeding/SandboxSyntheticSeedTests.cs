@@ -87,7 +87,11 @@ public sealed class SandboxSyntheticSeedTests : IClassFixture<SqlServerTestFixtu
             await using var db = SandboxSeedTestSupport.CreateSafeContext(fixture);
             await SandboxSeedGuard.ValidateTargetAsync(db, target);
             var schema = await SandboxSeedGuard.ReadSchemaAsync(db);
-            Assert.Equal(204, schema.Tables.Length);
+            Assert.Equal(208, schema.Tables.Length);
+            Assert.Contains("dbo.FieldDiscoveries", schema.Tables);
+            Assert.Contains("dbo.FieldDiscoveryEntries", schema.Tables);
+            Assert.Contains("dbo.FieldDiscoveryEvidence", schema.Tables);
+            Assert.Contains("dbo.FieldDiscoveryGrants", schema.Tables);
             Assert.Contains("dbo.SurveyPlanOccurrences", schema.Tables);
             Assert.Contains("dbo.CaseRoutingEvents", schema.Tables);
             // Each execution owns its output; CI must not depend on a developer's historical handoff directory.

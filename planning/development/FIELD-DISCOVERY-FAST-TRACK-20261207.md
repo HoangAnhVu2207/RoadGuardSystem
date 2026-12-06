@@ -70,4 +70,6 @@ Grant gắn với `projectId`, `parentTaskId`, `parentAssignmentId`, `crewUserId
 - Rà soát phạm vi đã kiểm quyền dự án và assignment, bằng chứng, dữ liệu thiếu, giao dịch và replay. Rà soát tương thích đã kiểm source cũ, schema, hàng rào SQL khi chạy ứng dụng cũ, và GET sau khi hạng mục mất binding hiện hành. Kiểm thử tương thích dùng câu lệnh theo schema trước, chưa chạy nguyên bản BE cũ. Bộ test mới dùng SQL thật với kho đối tượng mô phỏng.
 - Xung đột được xét theo nghĩa vụ sửa chữa hoặc an toàn đang mở trên cùng đường. Phạm vi theo tấm bê tông hoặc chỉ có GPS ảnh được chuyển PM. Mobile giữ nháp local và gọi BE trực tuyến để được phép sửa.
 
+- Kiểm tra lại sau lỗi CI ban đầu đạt 16/16 test API và 34/34 test SQL trên máy local. Các bài kiểm bao gồm danh mục seed cho 208 bảng, truy xuất nguồn trigger, đường dẫn API, và nâng cấp nhiệm vụ Reporter/SURVEY có trước migration. EF model và snapshot khớp.
+
 [Bàn giao FE](../../deploy/fe-handoff/FIELD-DISCOVERY-FAST-TRACK.md)

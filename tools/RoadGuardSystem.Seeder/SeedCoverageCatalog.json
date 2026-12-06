@@ -3818,5 +3818,71 @@
     "Source": [
       "RoadGuardSystem.BusinessObjects/Surveys/SurveyWarrantyCalendar.cs"
     ]
+  },
+  {
+    "Table": "dbo.FieldDiscoveries",
+    "Group": "field",
+    "DependencyOrder": 94,
+    "Prerequisites": [
+      "dbo.Projects",
+      "dbo.Users",
+      "dbo.FieldInspectionTasks"
+    ],
+    "Producer": "Record a new defect from a current field assignment.",
+    "EmptyReason": "Development seed does not create field discoveries or delegate repair authorization.",
+    "Scenario": "Crew drafts a field observation during an assigned measurement or repair.",
+    "Source": [
+      "planning/development/FIELD-DISCOVERY-FAST-TRACK-20261207.md",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.cs"
+    ]
+  },
+  {
+    "Table": "dbo.FieldDiscoveryEntries",
+    "Group": "field",
+    "DependencyOrder": 95,
+    "Prerequisites": [
+      "dbo.FieldDiscoveries",
+      "dbo.Users"
+    ],
+    "Producer": "Submit an observation or record a PM decision.",
+    "EmptyReason": "Development seed does not create field discoveries or delegate repair authorization.",
+    "Scenario": "Crew submits a field observation and PM records a decision when required.",
+    "Source": [
+      "planning/development/FIELD-DISCOVERY-FAST-TRACK-20261207.md",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.cs"
+    ]
+  },
+  {
+    "Table": "dbo.FieldDiscoveryEvidence",
+    "Group": "field",
+    "DependencyOrder": 95,
+    "Prerequisites": [
+      "dbo.FieldDiscoveries",
+      "dbo.Files"
+    ],
+    "Producer": "Attach verified before-repair photos to an observation.",
+    "EmptyReason": "Development seed does not create field discoveries or delegate repair authorization.",
+    "Scenario": "Crew uploads a private photo, verifies it and references it in the submission.",
+    "Source": [
+      "planning/development/FIELD-DISCOVERY-FAST-TRACK-20261207.md",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.cs"
+    ]
+  },
+  {
+    "Table": "dbo.FieldDiscoveryGrants",
+    "Group": "field",
+    "DependencyOrder": 94,
+    "Prerequisites": [
+      "dbo.Projects",
+      "dbo.FieldInspectionTasks",
+      "dbo.Users"
+    ],
+    "Producer": "Authorize Fast Track for a field assignment.",
+    "EmptyReason": "Development seed does not create field discoveries or delegate repair authorization.",
+    "Scenario": "PM grants and revokes scoped permission on the current assignment.",
+    "Source": [
+      "planning/development/FIELD-DISCOVERY-FAST-TRACK-20261207.md",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.cs"
+    ]
   }
 ]

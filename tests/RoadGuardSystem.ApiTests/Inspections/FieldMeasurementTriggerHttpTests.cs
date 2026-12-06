@@ -60,17 +60,29 @@ public sealed class FieldMeasurementTriggerHttpTests
             request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
             return await client.SendAsync(request);
         }
-        using var old = await Post(Input(source.Defect, version, 4));
-        Assert.Equal(HttpStatusCode.Created, old.StatusCode);
-        var oldId = (await Json(old)).GetProperty("id").GetGuid();
-        var oldVersion = (await Json(old)).GetProperty("version").GetString();
+        // Use the historic schema before upgrade. The current API expects FieldDiscoveryId.
+        async Task<Guid> InsertHistoricalReporterTask(byte type)
+        {
+            var id = Guid.NewGuid();
+            await setup.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO FieldInspectionTasks (Id, TaskCode, ProjectId, DefectId, RoadSectionVersionId, SegmentSetId,
+                    LifecycleVersion, TaskMode, SourceKind, Purpose, RequiredMeasurementType, MeasurementScope, DueAt, Status, AssignedByUserId)
+                VALUES ({id}, {"HISTORIC-" + id.ToString("N")}, {source.Project}, {source.Defect}, {source.Route}, {source.Set},
+                    2, 'MEASURE_ONLY', 'REPORTER', {(byte)FieldInspectionPurpose.PreMeasurement}, {type}, {"{}"},
+                    {DateTimeOffset.UtcNow.AddDays(1)}, {(byte)FieldInspectionTaskStatus.NewAssigned}, {source.Pm})
+                """);
+            return id;
+        }
+
+        var oldId = await InsertHistoricalReporterTask(4);
+        var oldVersion = await setup.FieldInspectionTasks.Where(x => x.Id == oldId).Select(x => x.RowVersion).SingleAsync();
         if (equivalentPatch)
         {
             // Controlled full definition models only an equivalent 1–6 patch, not any unknown external patch.
             var patch = new RoadGuardSystem.cRepositories.Migrations.FieldTaskMeasurementDimensions();
             await setup.Database.ExecuteSqlRawAsync(Assert.Single(patch.UpOperations.OfType<SqlOperation>()).Sql);
-            using var patched = await Post(Input(source.Defect, version, 5));
-            Assert.Equal(HttpStatusCode.Created, patched.StatusCode);
+            var patchedId = await InsertHistoricalReporterTask(5);
+            Assert.Equal(5, await setup.FieldInspectionTasks.Where(x => x.Id == patchedId).Select(x => x.RequiredMeasurementType).SingleAsync());
         }
         await setup.Database.MigrateAsync();
         var before = (await setup.Database.GetAppliedMigrationsAsync()).ToArray();
@@ -114,7 +126,7 @@ public sealed class FieldMeasurementTriggerHttpTests
         Assert.Equal(HttpStatusCode.Conflict, wrongSet.StatusCode);
         await setup.Database.MigrateAsync();
         Assert.Equal(before, await setup.Database.GetAppliedMigrationsAsync());
-        Assert.Equal(oldVersion, Convert.ToBase64String(await setup.FieldInspectionTasks.Where(x => x.Id == oldId).Select(x => x.RowVersion).SingleAsync()));
+        Assert.Equal(oldVersion, await setup.FieldInspectionTasks.Where(x => x.Id == oldId).Select(x => x.RowVersion).SingleAsync());
         Assert.False(setup.Database.HasPendingModelChanges());
         var output = Environment.GetEnvironmentVariable("RG_FIELD_SAFETY_SCHEMA_EVIDENCE");
         if (output is not null) await File.WriteAllTextAsync(output, JsonSerializer.Serialize(await SandboxSeedGuard.ReadSchemaAsync(setup)));

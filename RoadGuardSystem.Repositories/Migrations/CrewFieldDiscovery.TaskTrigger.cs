@@ -1,11 +1,8 @@
 namespace RoadGuardSystem.cRepositories.Migrations;
 
-internal static class FieldDiscoveryTaskSourceSql
+public partial class CrewFieldDiscovery
 {
-    internal static readonly string Up = Build(includeFieldDiscovery: true);
-    internal static readonly string Down = Build(includeFieldDiscovery: false);
-
-    private static string Build(bool includeFieldDiscovery)
+    private static string FieldDiscoveryTaskTrigger(bool includeFieldDiscovery)
     {
         var fieldSourceCheck = includeFieldDiscovery
             ? """

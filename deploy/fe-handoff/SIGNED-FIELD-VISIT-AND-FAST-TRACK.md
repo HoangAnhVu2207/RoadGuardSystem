@@ -54,6 +54,8 @@ Normal image-free FIELD without an observation remains rejected (`evidence_decla
 
 ## Fast Track: sources and reproducible Docker harness
 
+**Persistent Android follow-up:** use [the persistent fixture guide](../mobile-signed/README.md) and `scripts/Mobile-SignedFixture.ps1`. The Testcontainers harness below remains useful for regression, but is no longer the only supplied option. Persistent Start/AddCases/Smoke/Status/Cleanup operate a separate owned Compose project and retain API/data for Android after the command exits. No existing local stack is reset.
+
 Run from the repository with Docker Desktop Linux containers, .NET 8 runtime/compatible SDK, SQL Server test image available and a locally approved MinIO image:
 
 ```powershell
@@ -107,3 +109,45 @@ TRX gates passed separately for focused API, final delta, SQL and unit. API disc
 API build/analyzer succeeds; the final incremental build reports 0 warnings / 0 errors. Earlier test compilation reports existing analyzer warnings elsewhere in the repository. Changed C# files pass whitespace format verification; `git diff --check` passes. The wrapper script passes PowerShell AST parsing; its underlying dotnet-test scopes have been executed as above. The wrapper itself was not used to produce an additional separate result set. Evidence TRX/logs are stored outside Git and can be provided separately without credentials.
 
 No migration, OpenAPI schema/security change, new route or production configuration change. No Ubuntu action. No Android/UI acceptance or full CI claim. Testcontainers SQL and MinIO are real dependencies; TestServer is in-process HTTP, fixture business documents/geometry are synthetic.
+
+## Persistent fixture + CI repair follow-up
+
+The same worktree continued from `4a3b124e81d13684be07cd2a6a73dc2f7f648651`. This follow-up supplies **persistent Docker Kestrel HTTP**, in addition to the earlier in-process tests. See [complete Start/AddCases/Smoke/Status/Cleanup instructions](../mobile-signed/README.md). No new production behavior, public contract or migration is introduced.
+
+### CI diagnosis, exact evidence
+
+Run [#531 / 47615370012](https://github.com/HoangAnhVu2207/RoadGuardSystem/actions/runs/47615370012), attempt **1**, head SHA **4a3b124e81d13684be07cd2a6a73dc2f7f648651**, completed/failure:
+
+| Failure | Evidence / cause / correction |
+|---|---|
+| API lane 3, [job 145974177516](https://github.com/HoangAnhVu2207/RoadGuardSystem/actions/runs/47615370012/job/145974177516), Run API tests | Original [artifact 15973665987](https://github.com/HoangAnhVu2207/RoadGuardSystem/actions/runs/47615370012/artifacts/15973665987): 180 pass / 1 fail. `ManualSwaggerContractTests.ProductionInventoryAndEvidenceExcerptsMatchCurrentSource`, line 1045, expected the old full `FieldInspectionWorkflowRepository.Intake.cs` text, first exposed by SWG-041. The validator extraction changed that source. Updated seven exact evidence copies (SWG-041/043/044/045/051/055/056); inventory and exact-source assertions remain unchanged. No business/security fix or identity change was needed. |
+| API aggregate, [job 145975851720](https://github.com/HoangAnhVu2207/RoadGuardSystem/actions/runs/47615370012/job/145975851720) | Log stops at `Verify-TestLanes.ps1:11`, `api matrix result was failure`; it fails on the child lane, before identity checking. Not evidence of a manifest mismatch. |
+
+All nine original API TRX were downloaded and read without editing: **1842 PASS / 1 FAIL / 1 SKIP**. Skip: `RoadGuardSystem.ApiTests.Files.UploadApiTests.UploadEndpoints_CompleteMultipartUploadAgainstConfiguredMinio`, explicitly optional when `ROADGUARD_MINIO_SMOKE != 1`, already allowed by the unchanged gate. Unit, source contracts, all ten SQL lanes and SQL aggregate succeeded in that run. No workflow, allow-skip list or gate was changed.
+
+Local CI checks on the corrected source evidence:
+
+- Full `ManualSwaggerContractTests`: **41 PASS**, included in the later lane; not 41 extra unique tests.
+- Corrected lane 3 through `Invoke-ApiLane.ps1`, real SQL/MinIO and configured licensed Unicode font: **181 PASS / 0 FAIL / 0 SKIP**. The first local lane attempt had two export failures because `RG_TEST_UNICODE_FONT` was missing (`InvalidOperationException: A licensed Unicode font is required`); setting the existing test dependency resolved them without production/assertion changes. An interrupted font-enabled attempt yielded no completed TRX and is not counted as PASS.
+- `Verify-ApiLanes.ps1` passes against **eight unchanged original GitHub TRX + the completed local lane-3 TRX**: 1844 exact unique identities, 1843 passed and the existing optional skip. Copy hashes were checked. This is local mixed-evidence reconciliation, **not a new all-lane execution or proof that new GitHub CI passed**.
+- No tests were added/renamed in the API assembly in this follow-up, and no OpenAPI operation/security changed; `api-lanes.json` and SQL manifest remain unchanged.
+
+### Persistent HTTP verification and limits
+
+The owned local stack uses host API `http://127.0.0.1:18194/api/v1`, Android Emulator API `http://10.0.2.2:18194/api/v1` and signed MinIO authority `http://10.0.2.2:19194`. These are **local machine addresses**, not Ubuntu or an Internet endpoint. Another developer runs Start on their own machine to obtain their own IDs/private accounts; no shared machine path or credentials are required.
+
+The initial prepare used real HTTP for six unmodified signed URL PUTs, ETag/complete and worker VERIFIED, including Reporter photos, BEFORE evidence, handover PDF and MAINTENANCE_BASIS. The storage socket probe preserves the signed authority/path/query and reaches the host-published port through Docker's host alias. It does not validate Android networking by itself.
+
+The initial three tasks remain reserved for the app: two MEASURE_ONLY tasks accepted, and one CONDITIONAL_FT task with first FIELD start, READY assessment and eligibility missingReasons `[]`; repair execution has not been started on that initial item. A separate `smoke-online-001` set was created and consumed over Kestrel HTTP: both image-free signed observation batches and signed Fast Track REPAIR_EXECUTION_START returned 200/durable acknowledgment; the same signed payload was replayed and GET origin read back a durable receipt. SQL checks assert exactly one durable result per origin and one FT execution-start. Observations remain INCOMPLETE/Submitted. This verifies signed **start**, not the entire repair finish/PM/final-confirmation journey.
+
+Start was rerun against the same persistent volumes and reused existing IDs/credentials without reset. Adding the second case set exposed a fixture bug (`409 handover_document_exists`): the tool now reuses exactly its journal-produced handover file/source rather than trying to create another project document; no guard, existing mapping or source record was changed. Additional sets have disjoint exact road scopes and independent obligations/items; use them after a positive consumes state or its original window expires.
+
+Private-init tooling tests: **5/5 pass** (idempotent state, partial-state refusal, owner/endpoint mismatch, invalid authority/port and missing credentials). Docker cleanup test passes conflicting-owner refusal before deletion, preservation of unrelated resources, owned-only deletion and repeat cleanup. API/CI Compose/source-guidance gates, build/analyzer, changed-file format and diff checks are recorded with the final delivery. No full API/SQL local suite was repeated for this tooling/evidence-only follow-up.
+
+`AddCases android-round-002` also completed through HTTP with READY assessment and coverage confirmation, reusing the exact owned handover. Thus the persistent DB retains **nine tasks in three sets**: six reserved for Android (`initial`, `android-round-002`) and three consumed by the separate CLI signed smoke. AddCases replay and Status readback preserve the original task IDs and do not generate another set. Runtime build evidence records the parent source SHA plus a fingerprint of the actual final API/tool/build inputs; source HEAD and image labels must not be conflated when testing an uncommitted build. The script checks the running image labels/fingerprint before declaring a subsequent action valid.
+
+Final tool/API image build succeeds with analyzers; a clean tool build retains the allowed CA1861 array-allocation warning and no errors. Changed-tool `dotnet format --verify-no-changes --no-restore` succeeds. Docker Compose/environment verification, CI workflow verification and agent guidance verification pass; the complete exact-source scan checks **2522 distinct excerpts**, none stale. No test filter/gate/skip-list was changed. Local evidence is retained outside Git, including raw original artifacts and separately labelled mixed reconciliation.
+
+The manifest exposes IDs/current versions/roles/status and sanitized HTTP evidence only. Random passwords remain in a separate local private accounts file; SQL/storage secrets and CLI private key remain in owned private volumes. App private keys are generated and retained by the app; fresh app device registration/snapshot is required. Synthetic PDFs explicitly identify themselves; local wire REAL_SOURCE coverage only exercises source-linked guards under controlled synthetic input, never promotes TEST_ONLY or certifies a real-world document. No production data or configuration changed.
+
+No Android device/emulator app was available for acceptance. No Android/UI/Funnel/Ubuntu or real-world repair acceptance is claimed. On GitHub, push triggers CI normally; **Đã push; chưa xác nhận CI mới** until a later explicit check of the new SHA.

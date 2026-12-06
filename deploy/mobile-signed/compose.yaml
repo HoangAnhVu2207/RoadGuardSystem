@@ -1,0 +1,87 @@
+# A new uniquely owned project only; never applied to an existing FE/production stack.
+x-owned: &owned
+  roadguard.mobile-signed.owner: ${RG_SIGNED_OWNER:?required}
+x-build: &build
+  context: ../..
+  dockerfile: deploy/mobile-signed/Dockerfile
+  args:
+    GIT_SHA: ${RG_SIGNED_SHA:?required}
+    SOURCE_TREE: ${RG_SIGNED_TREE:?required}
+services:
+  init:
+    build: {<<: *build, target: init}
+    labels: *owned
+    environment:
+      RG_SIGNED_OWNER: ${RG_SIGNED_OWNER}
+      RG_SIGNED_STORAGE_PUBLIC: http://10.0.2.2:${RG_SIGNED_STORAGE_PORT:?required}
+    volumes: [state:/state]
+    network_mode: none
+  sql:
+    build: {<<: *build, target: sql}
+    labels: *owned
+    hostname: roadguard-handoff
+    environment: {ACCEPT_EULA: Y, MSSQL_MEMORY_LIMIT_MB: '1024'}
+    mem_limit: 2304m
+    volumes: [sql-data:/var/opt/mssql, state:/handoff:ro]
+    depends_on: {init: {condition: service_completed_successfully}}
+    healthcheck:
+      test: [CMD-SHELL, '/opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "$$(cat /handoff/sql-password)" -Q "SELECT 1" -b -o /dev/null']
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    networks: [internal]
+  minio:
+    image: ${RG_SIGNED_MINIO_IMAGE:?required}
+    labels: *owned
+    entrypoint: [/bin/sh, -c]
+    command: ['set -a; . /handoff/storage.env; exec minio server /data']
+    mem_limit: 384m
+    volumes: [objects:/data, state:/handoff:ro]
+    ports: ['127.0.0.1:${RG_SIGNED_STORAGE_PORT}:9000']
+    depends_on: {init: {condition: service_completed_successfully}}
+    networks: [internal, edge]
+  mailpit:
+    image: axllent/mailpit@sha256:23fe39e81bde596a918000b3135c0f85dc8bb4c9ea6be274b051143f3e300387
+    labels: *owned
+    mem_limit: 128m
+    volumes: [mail:/data]
+    networks: [internal]
+  api:
+    build: {<<: *build, target: api}
+    labels: *owned
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ROADGUARD_HANDOFF: '1'
+      FileStorage__RootPath: /files
+    mem_limit: 768m
+    volumes: [state:/handoff:ro, keys:/keys, files:/files]
+    ports: ['127.0.0.1:${RG_SIGNED_API_PORT:?required}:8080']
+    depends_on:
+      sql: {condition: service_healthy}
+      minio: {condition: service_started}
+      mailpit: {condition: service_started}
+    networks: [internal, edge]
+  fixture:
+    build: {<<: *build, target: fixture}
+    labels: *owned
+    profiles: [tools]
+    environment:
+      RG_SIGNED_OWNER: ${RG_SIGNED_OWNER}
+      RG_SIGNED_SHA: ${RG_SIGNED_SHA}
+      RG_SIGNED_TREE: ${RG_SIGNED_TREE}
+      RG_SIGNED_API_PORT: ${RG_SIGNED_API_PORT}
+      RG_SIGNED_STORAGE_PORT: ${RG_SIGNED_STORAGE_PORT}
+    volumes: [state:/handoff:ro, progress:/progress]
+    networks: [internal, edge]
+    extra_hosts: ['host.docker.internal:host-gateway']
+networks:
+  internal: {internal: true, labels: *owned}
+  edge: {labels: *owned}
+volumes:
+  state: {labels: *owned}
+  sql-data: {labels: *owned}
+  objects: {labels: *owned}
+  mail: {labels: *owned}
+  keys: {labels: *owned}
+  files: {labels: *owned}
+  progress: {labels: *owned}

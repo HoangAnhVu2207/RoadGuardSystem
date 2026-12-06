@@ -17,7 +17,13 @@ public sealed partial class OfflineWorkflowRepository
     {
         var declarations = CaptureDeclarations(operation);
         if (operation.Kind == "FIELD_SUBMISSION" && declarations.Length == 0)
-            throw new OfflineAdmissionRejectedException(409, "evidence_declaration_required");
+        {
+            var input = operation.FieldSubmission;
+            var task = await db.FieldInspectionTasks.AsNoTracking().SingleAsync(row => row.Id == operation.TaskId && row.ProjectId == project, token);
+            if (input is null || !RoadGuardSystem.Repositories.Implementations.Inspections.FieldVisitObservationValidation.Validate(task, input.CaptureType,
+                input.Measurements?.Length ?? 0, input.Repaired, input.UnrepairedReason, input.VisitObservation))
+                throw new OfflineAdmissionRejectedException(409, "evidence_declaration_required");
+        }
         if (declarations.Length > 100 || declarations.Any(d => d is null || d.CaptureOriginId == Guid.Empty ||
                 d.Purpose is not ("BEFORE" or "AFTER" or "MEASUREMENT") || d.MediaType is not ("image/png" or "image/jpeg") ||
                 d.ChecksumSha256 is not { Length: 64 } || d.ChecksumSha256.Any(c => !char.IsAsciiHexDigit(c)) || d.SizeBytes is <= 0) ||

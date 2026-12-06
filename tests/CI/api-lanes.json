@@ -2120,6 +2120,8 @@
         "RoadGuardSystem.ApiTests.Offline.H5OfflinePositiveHttpTests.BearerSignedSyncAndSupervisorGrantedImportCommitOriginalCrewEffects",
         "RoadGuardSystem.ApiTests.Offline.H5OfflinePositiveHttpTests.SignedCaptureStagesUploadsToRealMinioAndResumesOriginalBatchExactlyOnce(handover: False)",
         "RoadGuardSystem.ApiTests.Offline.H5OfflinePositiveHttpTests.SignedCaptureStagesUploadsToRealMinioAndResumesOriginalBatchExactlyOnce(handover: True)",
+        "RoadGuardSystem.ApiTests.Offline.H5OfflinePositiveHttpTests.SignedVisitObservationCommitsWithoutCapturesAndPreservesIncompleteReview(outcome: \"DEFECT_NOT_OBSERVED\")",
+        "RoadGuardSystem.ApiTests.Offline.H5OfflinePositiveHttpTests.SignedVisitObservationCommitsWithoutCapturesAndPreservesIncompleteReview(outcome: \"SITE_INACCESSIBLE\")",
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ActualBearerSignedSyncCommitsEligibleOriginalWindowFtExactlyOnce(recreateHost: False)",
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ActualBearerSignedSyncCommitsEligibleOriginalWindowFtExactlyOnce(recreateHost: True)",
         "RoadGuardSystem.ApiTests.Repairs.AssignmentExactWireHttpTests.ExactManagementWirePersistsFiniteStateAndReplaysEveryReceiptWithoutRestoration(cookie: False)",

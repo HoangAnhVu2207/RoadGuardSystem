@@ -1,6 +1,7 @@
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Repairs;
+using RoadGuardSystem.Repositories.Implementations.Inspections;
 using Xunit;
 
 namespace RoadGuardSystem.UnitTests.Repairs;
@@ -46,6 +47,32 @@ public sealed class H4RepairTaskFactoryTests
         var item = RepairItem.Propose(Guid.NewGuid(), obligation, RepairMode.FastTrack, actor, UserRoleCode.ProjectManager, At);
         item.Assign(Guid.NewGuid(), actor, UserRoleCode.ProjectManager, At.AddMinutes(1));
         Assert.Throws<InvalidOperationException>(() => Create(item, actor));
+    }
+
+    [Theory]
+    [InlineData(FieldInspectionPurpose.Verification, true)]
+    [InlineData(FieldInspectionPurpose.PreMeasurement, true)]
+    [InlineData(FieldInspectionPurpose.PostRepair, false)]
+    public void ImageFreeVisitIsLimitedToSupportedMeasureOnlyPurposes(FieldInspectionPurpose purpose, bool allowed)
+    {
+        var task = FieldInspectionTask.CreateOperational(Guid.NewGuid(), "visit", Guid.NewGuid(), Guid.NewGuid(),
+            null, "REPORTER", Guid.NewGuid(), null, null, null, purpose, 1, "{}", null, At.AddDays(1), Guid.NewGuid());
+        bool Validate() => FieldVisitObservationValidation.Validate(task, "MEASUREMENT", 0, null, null,
+            new("SITE_INACCESSIBLE", At, "Access closed"));
+        if (allowed) Assert.True(Validate());
+        else Assert.Throws<ArgumentException>(() => Validate());
+    }
+
+    [Theory]
+    [InlineData(RepairMode.Normal)]
+    [InlineData(RepairMode.FastTrack)]
+    public void RepairModeCannotAcquireImageFreeVisitExceptionEvenWithVerificationPurpose(RepairMode mode)
+    {
+        var item = Item(mode, true);
+        var task = FieldInspectionTask.CreateRepair(Guid.NewGuid(), "repair-visit", item, null, "REPORTER", Guid.NewGuid(),
+            null, null, null, FieldInspectionPurpose.Verification, 1, "{}", null, At.AddDays(1), item.AssignedBy!.Value);
+        Assert.Throws<ArgumentException>(() => FieldVisitObservationValidation.Validate(task, "MEASUREMENT", 0, null, null,
+            new("SITE_INACCESSIBLE", At, "Access closed")));
     }
     private static FieldInspectionTask Create(RepairItem item, Guid actor) => FieldInspectionTask.CreateRepair(
         Guid.NewGuid(), "repair", item, null, "REPORTER", Guid.NewGuid(), null, null, null,

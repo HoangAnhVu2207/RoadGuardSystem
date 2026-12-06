@@ -1,13 +1,17 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.ApiTests.Infrastructure;
 using RoadGuardSystem.BusinessObjects.Offline;
 using RoadGuardSystem.BusinessObjects.Repairs;
+using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.Repositories.Offline;
+using RoadGuardSystem.Repositories.Repairs;
+using RoadGuardSystem.Services.Files;
 using RoadGuardSystem.TestFixtures;
 using Xunit;
 using Xunit.Abstractions;
@@ -32,22 +36,27 @@ public sealed class ND01OriginalWindowHttpTests(ITestOutputHelper output) : IAsy
         var supervisor = await fixture.CreateUserAsync("nd01-sup-" + Guid.NewGuid(), "Current1!", UserRoleCode.Supervisor);
         var reporter = await fixture.CreateUserAsync("nd01-reporter-" + Guid.NewGuid(), "Current1!", UserRoleCode.Reporter);
         var source = await new H5OfflinePositiveHttpTests(fixture).SeedAsync(pm.Id, crew.Id, supervisor.Id, reporter.Id);
+        await using var minio = await OwnedWebMinio.StartAsync(createBucket: true);
+        var factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString,
+            allowExternalStorage: true, configureTestServices: minio.Configure);
+        using var producer = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
         await using var db = fixture.CreateDbContext();
         var road = await db.RoadSectionVersions.Where(row => row.Id == source.Route).Select(row => row.RoadSectionId).SingleAsync();
         ND01OriginalWindowFixture.State state;
         try
         {
             state = await ND01OriginalWindowFixture.Prepare(db,
-                new(pm.Id, crew.Id, supervisor.Id, source.Project, road, source.Route, source.Set, source.Defect));
+                new(pm.Id, crew.Id, supervisor.Id, source.Project, road, source.Route, source.Set, source.Defect),
+                verifiedFile: UploadVerified, confirmCoverage: ConfirmCoverage);
         }
         catch
         {
             try { output.WriteLine(await fixture.ReadDeadlockDiagnosticsAsync()); }
             catch (Exception diagnosticsError) { output.WriteLine($"Deadlock diagnostics unavailable: {diagnosticsError.GetType().Name}"); }
+            await factory.DisposeAsync();
             throw;
         }
         using var keys = state.Keys;
-        var factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString);
         var route = $"/api/v1/projects/{source.Project}/offline/sync";
         try
         {
@@ -56,7 +65,8 @@ public sealed class ND01OriginalWindowHttpTests(ITestOutputHelper output) : IAsy
                 if (attempt == 1 && recreateHost)
                 {
                     await factory.DisposeAsync();
-                    factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString);
+                    factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString,
+                        allowExternalStorage: true, configureTestServices: minio.Configure);
                 }
                 using var scope = factory.Services.CreateScope();
                 Assert.NotNull(scope.ServiceProvider.GetRequiredService<IOfflineRepairCommandAdapter>());
@@ -86,6 +96,11 @@ public sealed class ND01OriginalWindowHttpTests(ITestOutputHelper output) : IAsy
                 Assert.True(result.GetProperty("durableAcknowledgment").GetBoolean(), result.GetRawText());
                 Assert.Equal(state.Operation.EffectId, result.GetProperty("effectId").GetGuid());
                 Assert.Equal("UNCERTAIN", result.GetProperty("timeProvenance").GetString());
+                using var receiptResponse = await client.GetAsync($"/api/v1/projects/{source.Project}/offline/origins/{state.Operation.OriginId}");
+                Assert.Equal(HttpStatusCode.OK, receiptResponse.StatusCode);
+                var receipt = await receiptResponse.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.True(receipt.GetProperty("durableAcknowledgment").GetBoolean());
+                Assert.Equal(state.Operation.EffectId, receipt.GetProperty("effectId").GetGuid());
             }
         }
         finally { await factory.DisposeAsync(); }
@@ -94,5 +109,62 @@ public sealed class ND01OriginalWindowHttpTests(ITestOutputHelper output) : IAsy
         var authorization = await db.Set<RepairExecutionAuthorization>().AsNoTracking().SingleAsync(row => row.Id == state.Authorization);
         Assert.Equal(state.First.Id, authorization.FirstStartOriginId); Assert.Equal(state.Expiry, authorization.ExpiresAt);
         Assert.Null((await db.Set<RepairExecutionStart>().AsNoTracking().SingleAsync(row => row.ItemId == state.Item)).VerifiedOriginalAt);
+
+        async Task<StoredFile> UploadVerified(Guid project, Guid target, Guid actor, string purpose, string mime)
+        {
+            await H5OfflinePositiveHttpTests.LoginAsync(producer, actor == crew.Id ? crew.UserName! : supervisor.UserName!);
+            // Explicit synthetic local content, never copied from or relabelled from TEST_ONLY sources.
+            var bytes = mime == "application/pdf" ? System.Text.Encoding.ASCII.GetBytes(
+                "%PDF-1.4\n% Synthetic isolated backend fixture; NOT a real road acceptance document.\n%%EOF")
+                : Convert.FromBase64String("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9oADAMBAAIAAwAAABD/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAEDAQE/EB//xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAECAQE/EB//xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/EB//2Q==");
+            var checksum = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            var created = await Wire(await H5OfflinePositiveHttpTests.PostAsync(producer, "/api/v1/uploads", new
+            {
+                purpose = purpose == "HANDOVER_DOCUMENT" ? "DOCUMENT" : purpose,
+                projectId = project,
+                targetId = target,
+                fileName = mime == "application/pdf" ? "isolated-synthetic.pdf" : "isolated-before.jpg",
+                mediaType = mime,
+                sizeBytes = bytes.Length,
+                checksumSha256 = checksum
+            }), 201);
+            var id = created.GetProperty("id").GetGuid(); var fileId = created.GetProperty("fileId").GetGuid();
+            var path = $"/api/v1/uploads/{id}";
+            var urls = await Wire(await H5OfflinePositiveHttpTests.PostAsync(producer, path + "/part-urls", new { partNumbers = new[] { 1 } }), 200);
+            using var storage = new HttpClient(); using var body = new ByteArrayContent(bytes);
+            using var put = await storage.PutAsync(urls.GetProperty("parts")[0].GetProperty("url").GetString(), body);
+            Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+            var session = await Wire(await producer.GetAsync(path), 200);
+            await Wire(await H5OfflinePositiveHttpTests.PostAsync(producer, path + "/complete", new
+            { parts = new[] { new { partNumber = 1, eTag = put.Headers.ETag!.Tag } }, checksumSha256 = checksum }, session.GetProperty("version").GetString()), 202);
+            await using (var services = factory.Services.CreateAsyncScope())
+                await services.ServiceProvider.GetRequiredService<IUploadService>().ProcessOneVerificationAsync();
+            Assert.Equal("VERIFIED", (await Wire(await producer.GetAsync(path), 200)).GetProperty("status").GetString());
+            // Clear EF's tracked upload facts before repository source resolution.
+            db.ChangeTracker.Clear();
+            return await db.Files.AsNoTracking().SingleAsync(row => row.Id == fileId);
+        }
+
+        async Task<RoadCoverageResult> ConfirmCoverage(RoadCoverageCommand command)
+        {
+            await H5OfflinePositiveHttpTests.LoginAsync(producer, supervisor.UserName!);
+            var path = $"/api/v1/projects/{source.Project}/road-coverage";
+            using var current = await producer.GetAsync(path); Assert.Equal(HttpStatusCode.OK, current.StatusCode);
+            var read = await current.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(command.ExpectedVersion, read.GetProperty("version").GetString());
+            var stale = await Wire(await H5OfflinePositiveHttpTests.PostAsync(producer, path,
+                command.Input with { HandoverVersion = new string('0', 64) }, command.ExpectedVersion), 409);
+            Assert.Equal("coverage_source_stale", stale.GetProperty("code").GetString());
+            var confirmed = await Wire(await H5OfflinePositiveHttpTests.PostAsync(producer, path, command.Input, command.ExpectedVersion), 201);
+            output.WriteLine("ISOLATED_COVERAGE_PRODUCER " + confirmed.GetRawText());
+            return new(201);
+        }
+
+        static async Task<JsonElement> Wire(HttpResponseMessage response, int expected)
+        {
+            var raw = await response.Content.ReadAsStringAsync();
+            Assert.True((int)response.StatusCode == expected, $"Expected {expected}, got {(int)response.StatusCode}: {raw}");
+            return JsonDocument.Parse(raw).RootElement.Clone();
+        }
     }
 }

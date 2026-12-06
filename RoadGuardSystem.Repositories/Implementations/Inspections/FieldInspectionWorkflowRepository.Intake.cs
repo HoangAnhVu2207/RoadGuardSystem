@@ -102,16 +102,8 @@ public sealed partial class FieldInspectionWorkflowRepository
     }
     private static GroundTruthMeasurement[] ValidateMeasurements(FieldInspectionTask task, FieldSubmissionInputFact input, Guid session, Guid actor, DateTimeOffset now)
     {
-        if (input.VisitObservation is { } visit)
-        {
-            if (task.TaskMode != "MEASURE_ONLY" || task.Purpose is not (FieldInspectionPurpose.Verification or FieldInspectionPurpose.PreMeasurement) ||
-                input.CaptureType != "MEASUREMENT" || input.Measurements is { Length: > 0 } ||
-                visit.Outcome is not ("DEFECT_NOT_OBSERVED" or "SITE_INACCESSIBLE") || visit.OccurredAt == default ||
-                string.IsNullOrWhiteSpace(visit.Detail) || visit.Detail.Length > 1000 || visit.InspectedArea?.Length > 500 ||
-                (visit.Outcome == "DEFECT_NOT_OBSERVED" && string.IsNullOrWhiteSpace(visit.InspectedArea)) ||
-                (visit.Outcome == "SITE_INACCESSIBLE" && visit.InspectedArea is not null))
-                throw new ArgumentException("Invalid field visit observation.");
-        }
+        FieldVisitObservationValidation.Validate(task, input.CaptureType, input.Measurements?.Length ?? 0,
+            input.Repaired, input.UnrepairedReason, input.VisitObservation);
         if (input.CaptureType is not ("MEASUREMENT" or "REPAIR_CLAIM") || input.CaptureType == "MEASUREMENT" && (input.Repaired is not null || input.UnrepairedReason is not null) ||
             input.CaptureType == "REPAIR_CLAIM" && (task.Purpose != FieldInspectionPurpose.PostRepair || input.Repaired is null || input.Repaired == false && string.IsNullOrWhiteSpace(input.UnrepairedReason)))
             throw new ArgumentException("Measurement capture and actual repair claim are distinct.");

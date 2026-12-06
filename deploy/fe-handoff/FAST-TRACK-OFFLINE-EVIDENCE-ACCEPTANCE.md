@@ -82,9 +82,11 @@ Code mới 409: fast_track_offline_review_not_applicable, fast_track_offline_rev
 
 ## Triển khai và kiểm chứng
 
-Không migration: tận dụng JSON append-only của RepairAttemptReview hiện có, thêm field optional vào DTO/readback/history. Không chỉnh original execution records, snapshot hoặc receipt cũ. Backend phải được phát hành trước khi FE gửi field mới; backend cũ Disallow unknown fields sẽ từ chối. FE cũ không gửi policy vẫn giữ hành vi cũ. Không cập nhật deploy/Ubuntu trong task này.
+Policy nghiệm thu này không thêm migration: tận dụng JSON append-only của RepairAttemptReview hiện có, thêm field optional vào DTO/readback/history. Không chỉnh original execution records, snapshot hoặc receipt cũ. Backend phải được phát hành trước khi FE gửi field mới; backend cũ Disallow unknown fields sẽ từ chối. FE cũ không gửi policy vẫn giữ hành vi cũ. Không cập nhật deploy/Ubuntu trong task này.
 
-`CURRENT_VERIFIED` ngày 2026-12-07, source cuối trên base nêu trên cộng diff của package này:
+Khi chuẩn bị push, remote develop tiến đến `d38a4b7d8909cb00fcf0757d4826eb5ee93b7b67` (Field Discovery). Đã tích hợp bằng merge giữ lịch sử với commit policy `3fbffa09334ce877637d926373b57b56a4fd001c`. **HEAD tích hợp có migration `20261206200357_CrewFieldDiscovery` của gói đó**, dù riêng policy không cần schema mới. Lượt phát hành sau phải đọc migration/rollback của [gói Field Discovery](FIELD-DISCOVERY-FAST-TRACK.md); không được lấy câu “policy không migration” làm kết luận cho toàn bộ HEAD. FT phát sinh từ delegated discovery vẫn bắt buộc START online, không thuộc đường Full Signed này.
+
+`HISTORICAL` — các lượt ngày 2026-12-07 trước khi tích hợp Field Discovery, trên base nêu trên cộng diff của package này:
 
 | Lượt kiểm | Kết quả riêng từng lượt | Bằng chứng local ngoài Git |
 |---|---|---|
@@ -106,4 +108,18 @@ HTTP TCP thật qua API Docker/SQL/MinIO của stack riêng `rg-signed-99594a477
 
 Self-review 1: rà domain/current authority, original-window admission, signature/evidence/source pin, transaction/replay/concurrency; bổ sung current role/mustChangePassword và boundary tests, giữ thời gian gốc chưa xác minh. Self-review 2: rà DTO/fingerprint cũ, readback/history/correction/export, schema/route/security/source evidence, ownership và diff; giữ optional null fields và cập nhật handoff. Đây là hai lượt tự rà, chưa có external review.
 
-Giới hạn: chưa nghiệm thu Web/Android, chưa kiểm runtime Ubuntu hay CI của commit mới. Policy không giải quyết chứng thực giờ vật lý, không áp dụng mixed online/offline hoặc hồ sơ sync ngoài original admission window/thiếu nguồn hợp lệ. Không có migration; phát hành backend riêng trước khi FE dùng field mới.
+Giới hạn: chưa nghiệm thu Web/Android, chưa kiểm runtime Ubuntu hay CI của commit mới. Policy không giải quyết chứng thực giờ vật lý, không áp dụng mixed online/offline hoặc hồ sơ sync ngoài original admission window/thiếu nguồn hợp lệ. Phát hành backend riêng trước khi FE dùng field mới; kiểm migration của toàn bộ HEAD tích hợp như lưu ý trên.
+
+## Kiểm trên source tích hợp cuối
+
+`CURRENT_VERIFIED`: lượt API cuối `D:/RG-evidence/ft-accept/integrated-api-verified/api.trx` **58/58, 0 fail, 0 skip**, gồm nhóm policy/regression ban đầu, hai class HTTP Field Discovery và hai case migration FIELD trước/sau nâng cấp. Build/analyzer API cuối 0 error, 419 warning; không coi các lượt build incremental 0 warning là toàn source sạch warning. Runner có `RG_MINIO_IMAGE=roadguard-ci/minio:source-pinned` và font Unicode local qua `RG_TEST_UNICODE_FONT`; font không được đóng gói vào Git. TRX gate đạt.
+
+Source evidence được đối chiếu lại theo code mới: sửa 29 vị trí excerpt bị stale do refactor upstream, giữ assertion; 2.523 cặp file/excerpt duy nhất hiện khớp. Discovery assembly tích hợp có 256 class, dùng manifest upstream đã thêm Field Discovery, không nới gate. Format solution verify đạt.
+
+Các lỗi thiết lập đã gặp được phân loại riêng: lượt API đầu thiếu `RG_MINIO_IMAGE` (6 test chưa vào API); lượt sau thiếu font export nên NORMAL đã final nhưng PDF chưa tải được. Cấu hình lại test runner bằng approved MinIO image và font Unicode local, giữ nguyên assertion PDF. Test migration cũ gọi API hiện hành trên schema chưa có `FieldDiscoveryId` nên nhận 500; đã tạo dữ liệu trước nâng cấp bằng SQL theo đúng schema cũ, vẫn giữ native trigger, kiểm version/dữ liệu và toàn bộ HTTP checks sau nâng cấp. Không sửa production để đọc schema cũ.
+
+Catalog seed cũ không khớp migration mới. Đã lấy schema từ SQL cô lập qua `SandboxSeedGuard.ReadSchemaAsync`, cập nhật `sandbox/seeds/v1/table-coverage.json`: 208 bảng, thêm đúng 4 bảng Field Discovery với `NOT_COVERED`, migration mới và structure signature `E846860512265DBD8CD8B57C8CB66F4194F06E2BE62A714B83DD031348D39928`. Không bỏ schema guard/seed marker, không tự seed workflow discovery. Kiểm schema/rollback 1/1 và seed isolation/marker/replay/preserve-developer-edits 9/9 đạt (`ft-accept/schema-catalog`, `ft-accept/integrated-seed`). SQL Field Discovery execution/migration 3/3 đạt (`ft-accept/integrated-sql`), unit tích hợp 79/79 đạt (`ft-accept/integrated-unit`). Các nhóm này khác nhau; không cộng trùng với các lượt trước tích hợp.
+
+Stack evidence cũ `rg-signed-99594a4779a5` giữ data/volume/private state nhưng API không khởi động sau khi schema thay đổi vì catalog/immutable seed marker cũ; không nhận manifest cũ là runtime mới. Tạo state/ports mới để kiểm source tích hợp, theo [hướng dẫn fixture](../mobile-signed/README.md). Stack Android trước đó `rg-signed-e934dc245be7` không bị thay đổi.
+
+TCP proof tích hợp d38a4b7d: stack `rg-signed-a61655a23256`, private state `D:/RG-evidence/ft-accept-integrated-persistent`, case set `evidence-integrated-final`. Full Signed task `8403a78b-2648-4e45-b340-4bc08f7bd96f`, item `d662c6ea-3d61-4f22-b448-04362c232b7f`: sync START/FINISH 200, AFTER complete 202/VERIFIED, review thường 409, policy 201/replay 200, Reviewed và NOT_VERIFIED. Hybrid task `3c87995f-ce9a-43b8-b2b6-bd6b6cd1b4d1`, item `32316526-661d-448e-ae17-d1d512462fa6` vẫn review 201. Public manifest giữ riêng; credentials/key không ở Git. API host/emulator `http://127.0.0.1:18205/api/v1` / `http://10.0.2.2:18205/api/v1`, storage `http://10.0.2.2:19205`. Image `sha256:2926208bb47b5278fbf47914e7bad4b684b2b78150699f3d012637ddb3d9adfa`, revision label là parent `3fbffa09`, exact dirty-source fingerprint `bd44530b8ca63dd44333baebfb16154bdde40ae57f39f403b61e2fb5190ac48f`. Không nhận đây là binary của commit phát hành tương lai. Log `D:/RG-evidence/ft-accept-persistent-integrated-journey.log`; bộ `untouched-mobile` còn nguyên, app giữ private key riêng.

@@ -15,6 +15,8 @@ docker build -f deploy/fe-handoff/Dockerfile.Minio -t roadguard-ci/minio:source-
 
 The path is an example **on the developer's own machine**, not a shared server path. Choose an ordinary directory outside every Git checkout. Windows ACL is restricted to the current user before credentials are written. API/storage ports default to **18194/19194**, bound only to host loopback; SQL and Mailpit have no host ports. Choose free ports at initial creation using `-ApiPort`/`-StoragePort`; existing ports cannot silently change. Initialization refuses incomplete private state or another owner. A named writer lock prevents competing helpers.
 
+When changing to a revision with a different migration/catalog schema, create a **new StateDirectory and free ports**. This profile does not upgrade the immutable sandbox seed marker of an existing database. Do not use `Start` on an older seeded state to cross that boundary: application startup can apply migrations before seed compatibility is checked, then refuse the old marker. Preserve that database and its private state; never clear its marker, reset it, relabel provenance or reuse consumed app cases to work around the refusal. The Field Discovery integration adds four tables in `20261206200357_CrewFieldDiscovery`; its refreshed catalog is verified against 208 actual SQL tables. This is separate from adding a new case set within an already compatible fixture.
+
 | Client | Base URL |
 |---|---|
 | Host API tooling | `http://127.0.0.1:18194/api/v1` |

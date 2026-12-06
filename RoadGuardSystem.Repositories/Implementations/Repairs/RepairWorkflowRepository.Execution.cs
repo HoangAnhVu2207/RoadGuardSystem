@@ -89,9 +89,11 @@ public sealed partial class RepairWorkflowRepository : IRepairExecutionRepositor
             if (item.State != RepairItemState.Assigned || item.CurrentExecutionStartId is not null) Deny(409, "invalid_state_transition");
             Guid? eligibilityId = null;
             DateTimeOffset? offlineFtExpiry = null;
+            DiscoveryExecutionAdmission? discoveryAdmission = null;
             if (item.Mode == RepairMode.FastTrack)
             {
                 var obligation = package.Obligations.Single(row => row.Id == item.ObligationId);
+                discoveryAdmission = await GuardDiscoveryExecutionStartAsync(item, obligation, binding, assessment, ct);
                 var responsibleProject = await ObligationResponsibilityScope.ResolveAsync(db, obligation.Id, obligation.ProjectId, ct);
                 var coverage = await RoadCoverageResolver.Resolve(db, responsibleProject, obligation.Scope, clock.GetUtcNow(), ct);
                 var policy = await db.Set<RepairPolicyRevision>().AsNoTracking().Include(row => row.Measurements).Include(row => row.Revocations)
@@ -130,6 +132,8 @@ public sealed partial class RepairWorkflowRepository : IRepairExecutionRepositor
             var now = clock.GetUtcNow(); var id = RepairEffectId();
             if (offlineFtExpiry is DateTimeOffset expiry && now >= expiry)
                 Deny(409, "fast_track_offline_authority_not_activated");
+            if (discoveryAdmission is not null && now >= discoveryAdmission.ExpiresAt)
+                Deny(409, "field_observation_grant_not_active");
             var admittedTime = RepairExecutionTime(now);
             var start = new RepairExecutionStart(id, command.ProjectId, item.Id, binding.Id, assessment.Id,
                 assessment.FirstStartId, command.ActorId, id, command.Input.OriginId, hash, command.Input.ClaimedAt,
@@ -143,7 +147,9 @@ public sealed partial class RepairWorkflowRepository : IRepairExecutionRepositor
                     item.ApprovedPlanHash,
                     assessmentId = assessment.Id,
                     assessment.ContentHash,
-                    admission = "DIRECT_CURRENT_CREW"
+                    admission = "DIRECT_CURRENT_CREW",
+                    fieldDiscoveryId = discoveryAdmission?.ObservationId,
+                    fieldDiscoveryGrantId = discoveryAdmission?.GrantId
                 }, Json)
                     : JsonSerializer.Serialize(new
                     {

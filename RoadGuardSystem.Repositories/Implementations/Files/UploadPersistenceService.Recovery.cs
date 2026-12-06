@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.BusinessObjects.Files;
+using RoadGuardSystem.BusinessObjects.Inspections;
 using Microsoft.Extensions.Options;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.Repositories.Options;
@@ -53,6 +54,11 @@ public sealed partial class UploadPersistenceService
                 if (!await IsCurrentOfflineFileActorAsync(actor, user.RoleCode, id, token)) throw new UploadNotFoundException();
             }
             else await GuardFieldScopeAsync(actor, project, scope.TargetId, scope.Purpose, freshFieldUpload, token);
+        }
+        if (scope.Purpose == FieldDiscovery.PhotoPurpose)
+        {
+            if (scope.OwnerUserId != actor) throw new UploadNotFoundException();
+            await GuardDiscoveryPhotoAsync(actor, project, scope.TargetId, freshFieldUpload, token);
         }
         if (SurveyPurpose(scope.Purpose))
         {

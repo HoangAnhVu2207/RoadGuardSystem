@@ -53,6 +53,8 @@
         "RoadGuardSystem.IntegrationTests.Notifications.H6NotificationDispatchSqlTests.AlteredAuditOnlyFlagCannotSuppressActualMandatoryNotification",
         "RoadGuardSystem.IntegrationTests.Notifications.H6NotificationDispatchSqlTests.DuplicateActualTransportCommitsTwoReceiptsAndOneRecipientEffect",
         "RoadGuardSystem.IntegrationTests.Notifications.H6NotificationDispatchSqlTests.EndedSourceAssignmentCannotDeliverToItsFormerCrew",
+        "RoadGuardSystem.IntegrationTests.Notifications.H6NotificationDispatchSqlTests.FieldObservationMakesOneProtectedNoticeForCurrentProjectManager",
+        "RoadGuardSystem.IntegrationTests.Notifications.H6NotificationDispatchSqlTests.FieldObservationTransportWithoutPendingSubmissionCannotDeliver",
         "RoadGuardSystem.IntegrationTests.Notifications.H6NotificationDispatchSqlTests.RevokedCrewMembershipRecordsUnresolvedWithoutRetargetingOrNotification",
         "RoadGuardSystem.IntegrationTests.Notifications.H6NotificationDispatchSqlTests.StaleOrExpiredFenceCreatesNoDeliveryOrReceipt(expired: False)",
         "RoadGuardSystem.IntegrationTests.Notifications.H6NotificationDispatchSqlTests.StaleOrExpiredFenceCreatesNoDeliveryOrReceipt(expired: True)",
@@ -461,6 +463,7 @@
         "RoadGuardSystem.IntegrationTests.Processing.AiCallbackCommitRecoveryAcceptanceTests",
         "RoadGuardSystem.IntegrationTests.Projects.P221RoadWarrantySchemaTests",
         "RoadGuardSystem.IntegrationTests.Repairs.H4CorrectionAuthorityTests",
+        "RoadGuardSystem.IntegrationTests.Migrations.Inspections.FieldDiscoveryMigrationTests",
         "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests",
         "RoadGuardSystem.IntegrationTests.Retention.AiRealRetentionInventorySqlTests",
         "RoadGuardSystem.IntegrationTests.Retention.H0RetentionMigrationTests"
@@ -544,6 +547,7 @@
         "RoadGuardSystem.IntegrationTests.Repairs.H4CorrectionAuthorityTests.SameKeyMissBeforeAuthorityLockConvergesOnOneCommittedReplay(mode: Normal, role: Supervisor)",
         "RoadGuardSystem.IntegrationTests.Repairs.H4CorrectionAuthorityTests.UnassignedCurrentCrewCannotRequestReviewForAnotherCrewItem",
         "RoadGuardSystem.IntegrationTests.Repairs.H4CorrectionAuthorityTests.UnresolvedMandatoryCorrectionInvalidatesResolvedDefectWithoutProjectCascade",
+        "RoadGuardSystem.IntegrationTests.Migrations.Inspections.FieldDiscoveryMigrationTests.UpgradePreservesExistingTaskAndRefusesDowngradeWithObservations",
         "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.DecisionHeadsCorrectionRollbackImmutableHistoryAndPopulatedDowngrade",
         "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.FreshCoreGuardsAndEmptyDowngradeRetainPopulatedH3Project",
         "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.GlobalSupervisorReportIncludesCurrentRepairSourceWithoutMembership",
@@ -861,6 +865,7 @@
         "RoadGuardSystem.IntegrationTests.Persistence.Anh02MigrationTests",
         "RoadGuardSystem.IntegrationTests.Persistence.SqlServerSpatialRoundTripTests",
         "RoadGuardSystem.IntegrationTests.Processing.P231ProcessingPersistenceTests",
+        "RoadGuardSystem.IntegrationTests.Repairs.FieldDiscoveryFastTrackSqlTests",
         "RoadGuardSystem.IntegrationTests.Repairs.FastTrackReviewNotificationSqlTests"
       ],
       "methods": [
@@ -945,6 +950,8 @@
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.Quarantine_SkipsOnlyRejectedVideoAndKeepsRemainingVideosEligible",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.RealCandidate_ReadsAppendOnlyAttemptAndLocksWithoutMockProvenance",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.WorkerTransaction_DoesNotSaveUnrelatedCallerChanges",
+        "RoadGuardSystem.IntegrationTests.Repairs.FieldDiscoveryFastTrackSqlTests.CoveredObservationCreatesOneAssignedChildAndRechecksGrantAtStart(revokeBeforeStart: False)",
+        "RoadGuardSystem.IntegrationTests.Repairs.FieldDiscoveryFastTrackSqlTests.CoveredObservationCreatesOneAssignedChildAndRechecksGrantAtStart(revokeBeforeStart: True)",
         "RoadGuardSystem.IntegrationTests.Repairs.FastTrackReviewNotificationSqlTests.GenuineSubmittedEventSnapshotsAllManagersAndRechecksRevocationWithoutAddingNewRecipients(revoke: False, complete: False, assigned: False, deferSupervisor: False, raceFinal: False, delayedIntake: False)",
         "RoadGuardSystem.IntegrationTests.Repairs.FastTrackReviewNotificationSqlTests.GenuineSubmittedEventSnapshotsAllManagersAndRechecksRevocationWithoutAddingNewRecipients(revoke: False, complete: False, assigned: True, deferSupervisor: False, raceFinal: False, delayedIntake: True)",
         "RoadGuardSystem.IntegrationTests.Repairs.FastTrackReviewNotificationSqlTests.GenuineSubmittedEventSnapshotsAllManagersAndRechecksRevocationWithoutAddingNewRecipients(revoke: False, complete: True, assigned: False, deferSupervisor: False, raceFinal: False, delayedIntake: False)",

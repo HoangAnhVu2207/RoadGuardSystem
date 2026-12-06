@@ -60,17 +60,17 @@ public sealed class FieldMeasurementTriggerHttpTests
             request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
             return await client.SendAsync(request);
         }
-        using var old = await Post(Input(source.Defect, version, 4));
-        Assert.Equal(HttpStatusCode.Created, old.StatusCode);
-        var oldId = (await Json(old)).GetProperty("id").GetGuid();
-        var oldVersion = (await Json(old)).GetProperty("version").GetString();
+        // Create the pre-upgrade row using that schema's columns. The current API/model
+        // requires FieldDiscoveryId, which is only added by a later migration.
+        // Native source/measurement triggers still validate both prior-schema inserts.
+        var oldId = await InsertPriorTask(4);
+        var oldVersion = Convert.ToBase64String(await setup.Database.SqlQuery<byte[]>($"SELECT RowVersion AS [Value] FROM dbo.FieldInspectionTasks WHERE Id={oldId}").SingleAsync());
         if (equivalentPatch)
         {
             // Controlled full definition models only an equivalent 1–6 patch, not any unknown external patch.
             var patch = new RoadGuardSystem.cRepositories.Migrations.FieldTaskMeasurementDimensions();
             await setup.Database.ExecuteSqlRawAsync(Assert.Single(patch.UpOperations.OfType<SqlOperation>()).Sql);
-            using var patched = await Post(Input(source.Defect, version, 5));
-            Assert.Equal(HttpStatusCode.Created, patched.StatusCode);
+            await InsertPriorTask(5);
         }
         await setup.Database.MigrateAsync();
         var before = (await setup.Database.GetAppliedMigrationsAsync()).ToArray();
@@ -122,6 +122,23 @@ public sealed class FieldMeasurementTriggerHttpTests
         Assert.Equal(51990, downgrade.Number);
         Assert.Equal(12, await setup.FieldInspectionTasks.CountAsync(x => ids.Contains(x.Id)));
         await setup.Database.MigrateAsync();
+
+        async Task<Guid> InsertPriorTask(byte type)
+        {
+            var id = Guid.NewGuid();
+            var code = "MIG-" + id.ToString("N");
+            var due = DateTimeOffset.UtcNow.AddDays(1);
+            const string scope = "{}";
+            await setup.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT dbo.FieldInspectionTasks (Id, TaskCode, ProjectId, DefectId, LifecycleVersion,
+                    TaskMode, SourceKind, SegmentSetId, Purpose, RoadSectionVersionId, RequiredMeasurementType,
+                    MeasurementScope, DueAt, Status, AssignedByUserId)
+                VALUES ({id}, {code}, {source.Project}, {source.Defect}, 2, 'MEASURE_ONLY', 'REPORTER',
+                    {source.Set}, {(byte)FieldInspectionPurpose.PreMeasurement}, {source.Route}, {type},
+                    {scope}, {due}, {(byte)FieldInspectionTaskStatus.NewAssigned}, {source.Pm})
+                """);
+            return id;
+        }
     }
 
     private static async Task<JsonElement> Json(HttpResponseMessage response) { using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync()); return document.RootElement.Clone(); }

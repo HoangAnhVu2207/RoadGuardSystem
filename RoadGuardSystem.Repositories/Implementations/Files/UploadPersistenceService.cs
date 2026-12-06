@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.BusinessObjects.Auditing;
 using RoadGuardSystem.BusinessObjects.Files;
+using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Processing;
 using RoadGuardSystem.Repositories.Files;
 using RoadGuardSystem.Repositories.Idempotency;
@@ -71,6 +72,8 @@ public sealed partial class UploadPersistenceService : IUploadRepository
                         else await GuardPrivateAsync(request.ActorUserId, null, token);
                     }
                     else if (offline is null && FieldPurpose(request.Purpose)) await GuardFieldScopeAsync(request.ActorUserId, request.ProjectId.Value, request.TargetId, request.Purpose, true, token);
+                    else if (request.Purpose == FieldDiscovery.PhotoPurpose)
+                        await GuardDiscoveryPhotoAsync(request.ActorUserId, request.ProjectId.Value, request.TargetId, true, token);
                     var now = _fieldClock.GetUtcNow();
                     var fileId = Guid.NewGuid();
                     var objectKey = $"uploads/{fileId:N}";
@@ -130,8 +133,10 @@ public sealed partial class UploadPersistenceService : IUploadRepository
                     ? request.Purpose == FileScope.ProjectHandoverStaging
                         ? token => GuardHandoverStagingAsync(request.ActorUserId, null, token)
                         : token => GuardPrivateAsync(request.ActorUserId, null, token)
-                    : FieldPurpose(request.Purpose)
-                        ? token => GuardFieldScopeAsync(request.ActorUserId, request.ProjectId.Value, request.TargetId, request.Purpose, false, token) : null);
+                    : request.Purpose == FieldDiscovery.PhotoPurpose
+                        ? token => GuardDiscoveryPhotoAsync(request.ActorUserId, request.ProjectId.Value, request.TargetId, false, token)
+                        : FieldPurpose(request.Purpose)
+                            ? token => GuardFieldScopeAsync(request.ActorUserId, request.ProjectId.Value, request.TargetId, request.Purpose, false, token) : null);
 
             if (outcome.Status == IdempotencyOperationStatus.Conflict)
             {
@@ -185,7 +190,7 @@ public sealed partial class UploadPersistenceService : IUploadRepository
 
         var allowedPurpose = role switch
         {
-            UserRoleCode.RepairCrew => FieldPurpose(scope.Purpose),
+            UserRoleCode.RepairCrew => FieldPurpose(scope.Purpose) || scope.Purpose == FieldDiscovery.PhotoPurpose,
             UserRoleCode.DroneOperator => SurveyPurpose(scope.Purpose),
             _ => false
         };

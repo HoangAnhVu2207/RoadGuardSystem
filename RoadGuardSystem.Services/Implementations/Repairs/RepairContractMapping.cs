@@ -58,7 +58,8 @@ internal static class RepairContractMapping
         value.AssignedToUserId,
         value.DueAt,
         value.MapPublicationId,
-        value.CrsProfileRevisionId);
+        value.CrsProfileRevisionId,
+        value.FieldDiscoveryId);
     public static RepairActualScopeData ToData(RepairActualScopeInput value) => new(value.PhysicalRoadId,
         value.RouteVersionId,
         value.SegmentSetId,

@@ -10,7 +10,7 @@ namespace RoadGuardSystem.Repositories.Messaging;
 public sealed class H6FieldNotificationSourceAdapter(RoadGuardDbContext db) : IH6NotificationSourceAdapter
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    public bool Supports(string sourceKind) => sourceKind == "FieldTask";
+    public bool Supports(string sourceKind) => sourceKind is "FieldTask" or "FieldObservation";
     public IQueryable<H6SourceScope> ScopeQuery()
         => from task in db.FieldInspectionTasks
            join assignment in db.FieldInspectionAssignments.Where(row => row.Status == FieldInspectionAssignmentStatus.Active && row.EndedAt == null)
@@ -37,6 +37,7 @@ public sealed class H6FieldNotificationSourceAdapter(RoadGuardDbContext db) : IH
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         if (transport is null || !MatchesTransport(transport, plan))
             return new("REJECTED", "notification_transport_relation_invalid");
+        if (source.SourceKind == "FieldObservation") return await ResolveObservationAsync(plan, cancellationToken);
         var task = await db.FieldInspectionTasks.FromSqlInterpolated($"SELECT * FROM [FieldInspectionTasks] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={source.SourceId}")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var sourceEvent = await db.FieldInspectionTaskEvents.FromSqlInterpolated($"SELECT * FROM [FieldInspectionTaskEvents] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={source.OriginEventId}")
@@ -66,6 +67,42 @@ public sealed class H6FieldNotificationSourceAdapter(RoadGuardDbContext db) : IH
         return new("VERIFIED", TaskId: task.Id, AssignmentId: assignment?.Id, ResponsibleUserId: appointed ?? source.ResponsibleUserId,
             ResponsibleRole: source.Kind is "SUPPLEMENT" or "ASSIGNMENT_ENDED" ? UserRoleCode.RepairCrew : appointed != null ? UserRoleCode.ProjectManager : null);
     }
+    private async Task<H6SourceResolution> ResolveObservationAsync(H6DispatchPlan plan, CancellationToken token)
+    {
+        var source = plan.Source;
+        if (plan.MessageType != "field.observation.submitted.v1" || source.Kind != "SUBMITTED" ||
+            source.EventId != source.OriginEventId || source.SourceRevisionId != source.OriginEventId ||
+            source.ResponsibleUserId is not null)
+            return new("REJECTED", "notification_source_relation_invalid");
+
+        var reasonsJson = await (from observation in db.Set<FieldDiscovery>().AsNoTracking()
+                                 join entry in db.Set<FieldDiscoveryEntry>().AsNoTracking() on observation.Id equals entry.ObservationId
+                                 join task in db.FieldInspectionTasks.AsNoTracking() on observation.ParentTaskId equals task.Id
+                                 join assignment in db.FieldInspectionAssignments.AsNoTracking() on observation.ParentAssignmentId equals assignment.Id
+                                 where observation.Id == source.SourceId && observation.ProjectId == source.ProjectId &&
+                                     observation.LatestSubmissionId != null && observation.State != "DRAFT" &&
+                                     entry.Id == source.OriginEventId && entry.ProjectId == observation.ProjectId &&
+                                     entry.ActorId == observation.CrewId && entry.Kind == "SUBMISSION" && entry.RecordedAt == source.OccurredAtUtc &&
+                                     task.ProjectId == observation.ProjectId && assignment.FieldInspectionTaskId == task.Id &&
+                                     assignment.AssignedToUserId == observation.CrewId
+                                 select entry.ReasonsJson).SingleOrDefaultAsync(token);
+        if (reasonsJson is null) return new("REJECTED", "notification_source_relation_invalid");
+
+        try
+        {
+            // Admission reasons are written only for a submission routed to PM.
+            // Read the event's revision so retries still work after PM review or a newer submission.
+            if (JsonSerializer.Deserialize<string[]>(reasonsJson, Json) is { Length: > 0 } reasons &&
+                reasons.All(reason => !string.IsNullOrWhiteSpace(reason)))
+                return new("VERIFIED");
+        }
+        catch (JsonException)
+        {
+            return new("REJECTED", "notification_source_relation_invalid");
+        }
+        return new("REJECTED", "notification_source_relation_invalid");
+    }
+
     internal static bool MatchesTransport(OutboxMessage transport, H6DispatchPlan plan)
     {
         if (plan.Source.SchemaVersion != 1 || transport.Id != plan.Source.EventId ||

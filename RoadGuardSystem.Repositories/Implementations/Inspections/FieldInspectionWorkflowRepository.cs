@@ -302,7 +302,8 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
         var latest = await db.Set<FieldInspectionSubmission>().AsNoTracking().Where(x => x.TaskId == task.Id).OrderByDescending(x => x.Revision).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(token);
         return new(task.Id, task.ProjectId, task.DefectId, task.SurveyId, task.SourceKind, task.RoadSectionVersionId, task.SegmentSetId, task.LayoutRevisionId,
             task.SlabId, task.Purpose.ToString(), task.TaskMode, task.Status.ToString(), assignment?.Id, assignment?.AssignedToUserId,
-            Convert.ToBase64String(task.RowVersion), start, latest, task.MapPublicationId, task.CrsProfileRevisionId, task.RequiredMeasurementType, task.MeasurementScope, task.Instructions, task.DueAt, TaskCode: includeTaskCode ? task.TaskCode : null);
+            Convert.ToBase64String(task.RowVersion), start, latest, task.MapPublicationId, task.CrsProfileRevisionId, task.RequiredMeasurementType, task.MeasurementScope, task.Instructions, task.DueAt,
+            TaskCode: includeTaskCode ? task.TaskCode : null, FieldDiscoveryId: task.FieldDiscoveryId);
     }
     private async Task<FieldSubmissionViewFact> SubmissionViewAsync(FieldInspectionSubmission row, CancellationToken token, bool includeCurrent = false)
     {

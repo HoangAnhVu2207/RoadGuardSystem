@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using RoadGuardSystem.API.Constants;
 using RoadGuardSystem.API.Middlewares;
 using RoadGuardSystem.BusinessObjects.Files;
+using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.DTOs.Files;
 using RoadGuardSystem.Services.Files;
 using RoadGuardSystem.aBusinessObjects.Commons;
@@ -34,9 +35,14 @@ public sealed partial class UploadsController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (!TryGetActor(out var actorUserId, out var role)) return ProblemResponse(401, ApiErrorCodes.Unauthorized, "Unauthorized");
-        if (UsesWebSession && (role != UserRoleCode.Supervisor || request.ProjectId is not Guid project ||
-            request.TargetId != project || !UploadAdmissionPolicy.IsProjectDocument(request.Purpose)))
-            return ProblemResponse(403, ApiErrorCodes.AccessForbidden, "Forbidden");
+        if (UsesWebSession)
+        {
+            var projectDocument = role == UserRoleCode.Supervisor && request.ProjectId is Guid project &&
+                request.TargetId == project && UploadAdmissionPolicy.IsProjectDocument(request.Purpose);
+            var observationPhoto = role == UserRoleCode.RepairCrew && request.ProjectId.HasValue && request.TargetId.HasValue &&
+                string.Equals(request.Purpose?.Trim(), FieldDiscovery.PhotoPurpose, StringComparison.OrdinalIgnoreCase);
+            if (!projectDocument && !observationPhoto) return ProblemResponse(403, ApiErrorCodes.AccessForbidden, "Forbidden");
+        }
         if (string.IsNullOrWhiteSpace(idempotencyKey)) return ProblemResponse(428, ApiErrorCodes.ValidationError, "Idempotency-Key is required");
         var result = await _service.CreateAsync(actorUserId, role, request, idempotencyKey, CorrelationId(), cancellationToken);
         if (result.Status == UploadServiceStatus.InvalidInput && result.MaxBytes is not null)
@@ -72,7 +78,7 @@ public sealed partial class UploadsController : ControllerBase
     public async Task<IActionResult> GetSession(Guid uploadId, CancellationToken cancellationToken)
     {
         if (!TryGetActor(out var actorUserId, out var role)) return ProblemResponse(401, ApiErrorCodes.Unauthorized, "Unauthorized");
-        if (UsesWebSession && !await _service.IsOwnProjectDocumentAsync(actorUserId, role, uploadId, cancellationToken))
+        if (UsesWebSession && !await _service.IsOwnWebUploadAsync(actorUserId, role, uploadId, cancellationToken))
             return ProblemResponse(403, ApiErrorCodes.AccessForbidden, "Forbidden");
         return MapSession(await _service.GetSessionAsync(actorUserId, role, uploadId, cancellationToken), StatusCodes.Status200OK, null);
     }
@@ -101,7 +107,7 @@ public sealed partial class UploadsController : ControllerBase
     {
         Response.Headers.CacheControl = "private, no-store";
         if (!TryGetActor(out var actorUserId, out var role)) return ProblemResponse(401, ApiErrorCodes.Unauthorized, "Unauthorized");
-        if (UsesWebSession && !await _service.IsOwnProjectDocumentAsync(actorUserId, role, uploadId, cancellationToken))
+        if (UsesWebSession && !await _service.IsOwnWebUploadAsync(actorUserId, role, uploadId, cancellationToken))
             return ProblemResponse(403, ApiErrorCodes.AccessForbidden, "Forbidden");
         if (string.IsNullOrWhiteSpace(idempotencyKey)) return ProblemResponse(428, ApiErrorCodes.ValidationError, "Idempotency-Key is required");
         var result = await _service.GetPartUrlsAsync(actorUserId, role, uploadId, request, idempotencyKey, cancellationToken);
@@ -151,7 +157,7 @@ public sealed partial class UploadsController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (!TryGetActor(out var actorUserId, out var role)) return ProblemResponse(401, ApiErrorCodes.Unauthorized, "Unauthorized");
-        if (UsesWebSession && !await _service.IsOwnProjectDocumentAsync(actorUserId, role, uploadId, cancellationToken))
+        if (UsesWebSession && !await _service.IsOwnWebUploadAsync(actorUserId, role, uploadId, cancellationToken))
             return ProblemResponse(403, ApiErrorCodes.AccessForbidden, "Forbidden");
         if (string.IsNullOrWhiteSpace(idempotencyKey) || string.IsNullOrWhiteSpace(ifMatch)) return ProblemResponse(428, ApiErrorCodes.ValidationError, "Required precondition headers are missing");
         return MapSession(

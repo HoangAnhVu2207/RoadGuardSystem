@@ -8,6 +8,7 @@ using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Messaging;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections;
 using RoadGuardSystem.BusinessObjects.Processing.Worker;
+using RoadGuardSystem.Repositories.Implementations.Repairs;
 using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Repositories.Integration;
@@ -26,7 +27,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         => new(value.DefectId, value.DefectVersion, value.SurveyId, value.SourceKind, value.RouteVersionId,
             value.SegmentSetId, value.LayoutRevisionId, value.SlabId, value.Purpose, value.RequiredMeasurementType,
             value.MeasurementScope, value.Instructions, value.AssignedToUserId, value.DueAt,
-            value.MapPublicationId, value.CrsProfileRevisionId);
+            value.MapPublicationId, value.CrsProfileRevisionId, value.FieldDiscoveryId);
     private async Task<FieldWorkflowResultFact> ApplyBusinessAsync(FieldWorkflowCommand c, CancellationToken token)
     {
         if (!await db.Projects.AnyAsync(x => x.Id == c.ProjectId && x.Status == ProjectStatus.Active, token)) Deny(409, "project_not_active");
@@ -36,6 +37,9 @@ public sealed partial class FieldInspectionWorkflowRepository
         if ((task.TaskMode is "NORMAL" or "CONDITIONAL_FT") && (c.Action is "cancel" or "reassign" or "assign" or "review" or "impact"))
             Deny(409, "repair_binding_required");
         var admitted = await ImportedFactsAsync(c, token);
+        if (c.Action == "start" && admitted is not null && task.FieldDiscoveryId is not null &&
+            await RepairWorkflowRepository.IsDelegatedDiscoveryTaskAsync(db, c.ProjectId, task.Id, token))
+            Deny(409, "field_observation_online_start_required");
         if (c.Action == "accept" && admitted is not null)
         {
             var replay = await OriginAsync(c.ProjectId, admitted.EffectId, "FIELD_ACCEPT", admitted.CorePayloadHash, c.Admission.OriginalActorId, task.Id, token);
@@ -131,14 +135,23 @@ public sealed partial class FieldInspectionWorkflowRepository
         var now = clock.GetUtcNow();
         var task = FieldInspectionTask.CreateOperational(Guid.NewGuid(), "FIELD-" + Guid.NewGuid().ToString("N"), c.ProjectId, input.DefectId,
             input.SurveyId, input.SourceKind, input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId, input.SlabId, purpose,
-            input.RequiredMeasurementType, input.MeasurementScope, input.Instructions, input.DueAt, c.Admission.CallerId, input.MapPublicationId, input.CrsProfileRevisionId);
+            input.RequiredMeasurementType, input.MeasurementScope, input.Instructions, input.DueAt, c.Admission.CallerId, input.MapPublicationId, input.CrsProfileRevisionId, input.FieldDiscoveryId);
         var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId, c.Admission.CallerId, now, null, FieldInspectionAssignmentStatus.Active, null);
         db.AddRange(task, assignment); Emit(c, task, assignment, "ASSIGNED", "FIELD measurement assignment", now);
         return new(201, Value: task);
     }
     private async Task ValidateSourceAsync(Guid project, FieldTaskCreateInputFact input, Guid? ai, CancellationToken token)
     {
-        if (input.SourceKind == "REPORTER")
+        if ((input.SourceKind == FieldDiscovery.SourceKind) != input.FieldDiscoveryId.HasValue || input.FieldDiscoveryId == Guid.Empty)
+            Deny(400, "validation_error");
+        if (input.SourceKind == FieldDiscovery.SourceKind)
+        {
+            if (input.SurveyId is not null || !await db.Set<FieldDiscovery>().AsNoTracking().AnyAsync(observation =>
+                observation.Id == input.FieldDiscoveryId && observation.ProjectId == project && observation.DefectId == input.DefectId &&
+                (observation.State == "KEEP_NEW" || observation.State == "LINK_EXISTING" || observation.State == "FAST_TRACK_READY"), token))
+                Deny(409, "source_not_ready");
+        }
+        else if (input.SourceKind == "REPORTER")
         {
             if (input.SurveyId is not null || !await (from link in db.Set<HuyDefectSourceLink>()
                                                       join decision in db.SourceDecisions on link.DecisionId equals decision.Id

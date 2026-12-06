@@ -415,7 +415,7 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
             await using (var exportScope = factory.Services.CreateAsyncScope())
                 Assert.True(await exportScope.ServiceProvider.GetRequiredService<IExportService>().ProcessNextAsync(default));
             using var pdf = await pm.GetAsync(offlineExports + $"/{exportId}/content");
-            Assert.Equal(HttpStatusCode.OK, pdf.StatusCode); var offlinePdf = await pdf.Content.ReadAsByteArrayAsync(); Assert.True(offlinePdf.AsSpan().StartsWith("%PDF-"u8));
+            Assert.True(pdf.StatusCode == HttpStatusCode.OK, await pdf.Content.ReadAsStringAsync()); var offlinePdf = await pdf.Content.ReadAsByteArrayAsync(); Assert.True(offlinePdf.AsSpan().StartsWith("%PDF-"u8));
             var storedReview = await db.Set<RepairAttemptReview>().AsNoTracking().SingleAsync(x => x.ItemId == item && x.Decision == "ACCEPT");
             Assert.Contains(NormalOfflineAcceptance.Policy, storedReview.AssessmentFactsJson);
             Assert.Contains(after.Id.ToString(), storedReview.AssessmentFactsJson);

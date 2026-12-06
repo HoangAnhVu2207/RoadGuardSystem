@@ -489,6 +489,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 foreach (var input in command.Input.Obligations)
                 {
                     var scope = await RequestedScopeAsync(command.ProjectId, command.ActorId, defect, command.ExpectedDefectVersion, input.Scope, ct);
+                    await LockDiscoveryRoadAsync(db, command.ProjectId, scope.PhysicalRoadId, ct);
                     var kind = input.Kind switch
                     {
                         "FORMAL_REPAIR" => RepairObligationKind.FormalRepair,
@@ -605,73 +606,77 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                         Deny(409, "published_policy_source_required");
                 }
                 else if (command.Input.PolicyRevisionId is not null) Deny(400, "validation_error");
-                var now = clock.GetUtcNow(); item.Assign(input.AssignedToUserId, command.ActorId, command.Role, now);
-                // The existing-item UPDATE is not an EF FK dependency for a new native task INSERT.
-                // Persist the actual assignment state first so the native source guard observes it;
-                // all stages remain inside the same guarded serializable receipt transaction.
-                Touch(package); await db.SaveChangesAsync(ct);
-                var task = FieldInspectionTask.CreateRepair(Guid.NewGuid(), "REPAIR-" + Guid.NewGuid().ToString("N"), item,
-                    input.SurveyId, input.SourceKind, input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId, input.SlabId,
-                    FieldInspectionPurpose.PostRepair, input.RequiredMeasurementType, input.MeasurementScope, input.Instructions,
-                    input.DueAt, command.ActorId, input.MapPublicationId, input.CrsProfileRevisionId);
-                var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId,
-                    command.ActorId, now, null, FieldInspectionAssignmentStatus.Active, null);
-                db.AddRange(task, assignment); await db.SaveChangesAsync(ct);
-                RepairExecutionAuthorization? authorization = null;
-                if (policy is not null)
-                {
-                    authorization = RepairExecutionAuthorization.Issue(Guid.NewGuid(), package.ProjectId, defect.Id, task.Id,
-                        assignment.Id, input.AssignedToUserId, command.ActorId, now, command.Input.Reason, RepairTaskMode.ConditionalFastTrack,
-                        obligation.Scope.LocationVersion, policy.Id);
-                    db.Add(authorization); await db.SaveChangesAsync(ct);
-                }
-                var policyHash = policy is null ? null : SourceHash(new
-                {
-                    policy.Id,
-                    policy.ProjectId,
-                    policy.Revision,
-                    policy.DefectTypeCode,
-                    policy.ChecklistVersion,
-                    policy.PublishedAt,
-                    policy.PublishedBy,
-                    measurements = policy.Measurements.OrderBy(row => row.Code, StringComparer.Ordinal).ToArray(),
-                    stopConditions = policy.StopConditions.Order(StringComparer.Ordinal).ToArray()
-                });
-                var binding = new RepairFieldTaskBinding(Guid.NewGuid(), package.ProjectId, defect.Id, obligation.Id, item.Id,
-                    task.Id, assignment.Id, input.AssignedToUserId, item.Mode, authorization?.Id, policy?.Id, policyHash,
-                    item.ProposalPlanHash!, item.ChecklistVersion!, input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId,
-                    input.SlabId, input.MapPublicationId, input.CrsProfileRevisionId, obligation.Scope.LocationVersion,
-                    command.ActorId, now, command.Input.Reason, Convert.ToBase64String(task.RowVersion), SourceHash(new
-                    {
-                        assignment.Id,
-                        assignment.FieldInspectionTaskId,
-                        assignment.AssignedToUserId,
-                        assignment.AssignedByUserId,
-                        assignment.AssignedAt
-                    }));
-                db.Add(binding); await db.SaveChangesAsync(ct);
-                db.Entry(item).Property(row => row.CurrentBindingId).CurrentValue = binding.Id;
-                var source = Lifecycle(item, command.ActorId, command.Role, "ASSIGNED", command.Input.Reason, command.ExpectedItemVersion, now, binding.Id);
-                Notify(source, "repair.work.assigned.v1", "ASSIGNED");
-                AuditProducer(command.ActorId, "repair_item_assigned", "RepairItem", item.Id, command.Input.Reason,
-                    new
-                    {
-                        binding.Id,
-                        binding.TaskId,
-                        binding.AssignmentId,
-                        binding.CrewId,
-                        binding.AuthorizationId,
-                        binding.PolicyRevisionId,
-                        binding.PlanHash,
-                        binding.ChecklistVersion,
-                        binding.LocationVersion
-                    });
-                await db.SaveChangesAsync(ct); var version = VersionOf(item);
-                var view = new RepairTaskBindingFact(item.Id, obligation.Id, task.Id, assignment.Id, task.TaskMode,
-                    authorization?.Id, policy?.Id, task.RoadSectionVersionId, task.SegmentSetId, task.LayoutRevisionId,
-                    task.MapPublicationId, task.CrsProfileRevisionId, task.SlabId, obligation.OriginalCrewFirstStartId);
+                var (binding, task, version) = await BindAssignedRepairAsync(package, obligation, item, defect, input,
+                    policy, command.ActorId, command.Input.Reason, command.ExpectedItemVersion, ct);
+                var view = new RepairTaskBindingFact(item.Id, obligation.Id, task.Id, binding.AssignmentId, task.TaskMode,
+                    binding.AuthorizationId, binding.PolicyRevisionId, task.RoadSectionVersionId, task.SegmentSetId,
+                    task.LayoutRevisionId, task.MapPublicationId, task.CrsProfileRevisionId, task.SlabId, obligation.OriginalCrewFirstStartId);
                 return (binding.Id, new ProducingOutcome<RepairTaskBindingFact>(view, version));
             }, cancellationToken);
+
+    private async Task<(RepairFieldTaskBinding Binding, FieldInspectionTask Task, string Version)> BindAssignedRepairAsync(
+        RepairPackage package, RepairObligation obligation, RepairItem item, Defect defect, RepairFieldTaskData input,
+        RepairPolicyRevision? policy, Guid manager, string reason, string previousVersion, CancellationToken token,
+        Guid? discoveryCrew = null)
+    {
+        var now = clock.GetUtcNow();
+        item.Assign(input.AssignedToUserId, manager, UserRoleCode.ProjectManager, now);
+        // The native task trigger must see the item assignment before its INSERT.
+        Touch(package);
+        await db.SaveChangesAsync(token);
+        var task = FieldInspectionTask.CreateRepair(Guid.NewGuid(), "REPAIR-" + Guid.NewGuid().ToString("N"), item,
+            input.SurveyId, input.SourceKind, input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId, input.SlabId,
+            FieldInspectionPurpose.PostRepair, input.RequiredMeasurementType, input.MeasurementScope, input.Instructions,
+            input.DueAt, manager, input.MapPublicationId, input.CrsProfileRevisionId, input.FieldDiscoveryId);
+        var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId,
+            manager, now, null, FieldInspectionAssignmentStatus.Active, null);
+        db.AddRange(task, assignment);
+        await db.SaveChangesAsync(token);
+        RepairExecutionAuthorization? authorization = null;
+        if (policy is not null)
+        {
+            authorization = RepairExecutionAuthorization.Issue(Guid.NewGuid(), package.ProjectId, defect.Id, task.Id,
+                assignment.Id, input.AssignedToUserId, manager, now, reason, RepairTaskMode.ConditionalFastTrack,
+                obligation.Scope.LocationVersion, policy.Id);
+            db.Add(authorization);
+            await db.SaveChangesAsync(token);
+        }
+        var binding = new RepairFieldTaskBinding(Guid.NewGuid(), package.ProjectId, defect.Id, obligation.Id, item.Id,
+            task.Id, assignment.Id, input.AssignedToUserId, item.Mode, authorization?.Id, policy?.Id,
+            policy is null ? null : RepairFtEligibility.PolicyHash(policy), item.ProposalPlanHash!, item.ChecklistVersion!,
+            input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId, input.SlabId, input.MapPublicationId,
+            input.CrsProfileRevisionId, obligation.Scope.LocationVersion, manager, now, reason,
+            Convert.ToBase64String(task.RowVersion), SourceHash(new
+            {
+                assignment.Id,
+                assignment.FieldInspectionTaskId,
+                assignment.AssignedToUserId,
+                assignment.AssignedByUserId,
+                assignment.AssignedAt
+            }));
+        db.Add(binding);
+        await db.SaveChangesAsync(token);
+        db.Entry(item).Property(row => row.CurrentBindingId).CurrentValue = binding.Id;
+        var source = Lifecycle(item, manager, UserRoleCode.ProjectManager, "ASSIGNED", reason, previousVersion, now, binding.Id);
+        Notify(source, "repair.work.assigned.v1", "ASSIGNED");
+        AuditProducer(discoveryCrew ?? manager, "repair_item_assigned", "RepairItem", item.Id, reason,
+            new
+            {
+                binding.Id,
+                binding.TaskId,
+                binding.AssignmentId,
+                binding.CrewId,
+                binding.AuthorizationId,
+                binding.PolicyRevisionId,
+                binding.PlanHash,
+                binding.ChecklistVersion,
+                binding.LocationVersion,
+                assignmentAuthority = discoveryCrew is null ? null : (Guid?)manager,
+                input.FieldDiscoveryId
+            });
+        await db.SaveChangesAsync(token);
+        return (binding, task, VersionOf(item));
+    }
 
     private static string ReviewFactsJson(Guid fieldReviewId, string receiptActivation, List<RepairEvidenceReference> evidence,
         Guid? finishId, NormalOfflineReviewDecisionFact? offlineDecision, FastTrackOfflineReviewDecisionFact? fastTrackDecision)

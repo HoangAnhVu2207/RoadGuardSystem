@@ -9,6 +9,7 @@ public static class NotificationMessageContent
         NotificationEventKind.SurveyAssigned or NotificationEventKind.FieldAssigned or NotificationEventKind.RepairAssigned => ("Task assigned", "A task has been assigned. Open the protected task to review its current scope."),
         NotificationEventKind.FieldAssignmentEnded => ("Task reassigned", "Your measurement task was reassigned. Your assignment has ended."),
         NotificationEventKind.SurveySubmitted or NotificationEventKind.FieldSubmitted or NotificationEventKind.RepairSubmitted => ("Submission awaiting review", "A task submission is awaiting project manager review."),
+        NotificationEventKind.FieldObservationSubmitted => ("Lỗi phát sinh cần xem xét", "Crew đã gửi một ghi nhận hiện trường cần PM xem xét."),
         NotificationEventKind.SurveySupplementRequested or NotificationEventKind.FieldSupplementRequested or NotificationEventKind.RepairReworkRequested => ("Supplement or rework requested", "A task requires additional evidence or rework. Open the protected task for details."),
         NotificationEventKind.SupervisorApprovalRequired => ("Supervisor review required", "A current project responsibility requires Supervisor review."),
         NotificationEventKind.FastTrackConfirmedInformation => ("Fast-track confirmation recorded", "The project manager has confirmed fast-track work. This information does not request normal-mode approval."),

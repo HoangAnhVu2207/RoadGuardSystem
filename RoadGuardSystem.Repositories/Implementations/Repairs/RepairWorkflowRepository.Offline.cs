@@ -163,6 +163,9 @@ public sealed partial class RepairWorkflowRepository : IOfflineRepairCommandAdap
             command.Admission.GrantId is null ? "SYNC" : "HANDOVER", false, command.Admission.GrantId, command.Admission.AdmissionId);
         var actual = await new OfflineAdmissionValidator(db, clock).ValidateRepairAsync(operation, command.ProjectId, caller, token);
         if (actual is null || actual != command.Admission) throw new OfflineAdmissionRejectedException(403, "offline_admission_proof_unavailable");
+        if (operation.Kind == "REPAIR_EXECUTION_START" &&
+            await IsDelegatedDiscoveryTaskAsync(db, command.ProjectId, operation.TaskId, token))
+            throw new OfflineAdmissionRejectedException(409, "field_observation_online_start_required");
         return actual;
     }
 

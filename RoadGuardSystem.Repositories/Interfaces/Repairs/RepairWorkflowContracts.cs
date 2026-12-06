@@ -21,7 +21,8 @@ public sealed record RepairFieldSubmissionData(Guid OriginId, Guid StartOriginId
 public sealed record RepairFieldTaskData(Guid DefectId, string DefectVersion, Guid? SurveyId, string SourceKind,
     Guid RouteVersionId, Guid? SegmentSetId, Guid? LayoutRevisionId, string? SlabId, string Purpose,
     byte RequiredMeasurementType, string MeasurementScope, string? Instructions, Guid AssignedToUserId,
-    DateTimeOffset DueAt, Guid? MapPublicationId = null, Guid? CrsProfileRevisionId = null);
+    DateTimeOffset DueAt, Guid? MapPublicationId = null, Guid? CrsProfileRevisionId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? FieldDiscoveryId = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairActualScopeData(Guid PhysicalRoadId, Guid RouteVersionId, Guid? SegmentSetId,
     Guid? LayoutRevisionId, string? SlabId, decimal FromMeters, decimal ToMeters, decimal OffsetFromMeters, decimal OffsetToMeters);

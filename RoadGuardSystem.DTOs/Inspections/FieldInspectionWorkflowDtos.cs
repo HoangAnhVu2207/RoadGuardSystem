@@ -8,14 +8,15 @@ public sealed record FieldTaskCreateInput(Guid DefectId, string DefectVersion, G
     [System.ComponentModel.DataAnnotations.Range(1, 6)]
     [property: System.ComponentModel.Description("Numeric code: 1 DepressionDepth, 2 SlabFaultingHeight, 3 ShoulderErosionExtent, 4 Area, 5 DepressionLength, 6 DepressionWidth. Unknown (0) is invalid for new FIELD tasks. Submissions may contain multiple measurements.")]
     byte RequiredMeasurementType, string MeasurementScope, string? Instructions, Guid AssignedToUserId,
-    DateTimeOffset DueAt, Guid? MapPublicationId = null, Guid? CrsProfileRevisionId = null)
+    DateTimeOffset DueAt, Guid? MapPublicationId = null, Guid? CrsProfileRevisionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? FieldDiscoveryId = null)
 {
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldTaskCreateInputFact?(FieldTaskCreateInput? value)
-        => value is null ? null! : new(value.DefectId, value.DefectVersion, value.SurveyId, value.SourceKind, value.RouteVersionId, value.SegmentSetId, value.LayoutRevisionId, value.SlabId, value.Purpose, value.RequiredMeasurementType, value.MeasurementScope, value.Instructions, value.AssignedToUserId, value.DueAt, value.MapPublicationId, value.CrsProfileRevisionId);
+        => value is null ? null! : new(value.DefectId, value.DefectVersion, value.SurveyId, value.SourceKind, value.RouteVersionId, value.SegmentSetId, value.LayoutRevisionId, value.SlabId, value.Purpose, value.RequiredMeasurementType, value.MeasurementScope, value.Instructions, value.AssignedToUserId, value.DueAt, value.MapPublicationId, value.CrsProfileRevisionId, value.FieldDiscoveryId);
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator FieldTaskCreateInput?(global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldTaskCreateInputFact? value)
-        => value is null ? null! : new(value.DefectId, value.DefectVersion, value.SurveyId, value.SourceKind, value.RouteVersionId, value.SegmentSetId, value.LayoutRevisionId, value.SlabId, value.Purpose, value.RequiredMeasurementType, value.MeasurementScope, value.Instructions, value.AssignedToUserId, value.DueAt, value.MapPublicationId, value.CrsProfileRevisionId);
+        => value is null ? null! : new(value.DefectId, value.DefectVersion, value.SurveyId, value.SourceKind, value.RouteVersionId, value.SegmentSetId, value.LayoutRevisionId, value.SlabId, value.Purpose, value.RequiredMeasurementType, value.MeasurementScope, value.Instructions, value.AssignedToUserId, value.DueAt, value.MapPublicationId, value.CrsProfileRevisionId, value.FieldDiscoveryId);
 }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FieldTaskActionInput(string Reason, Guid? AssignedToUserId = null, FieldHandoverInput? Handover = null)
@@ -163,14 +164,15 @@ public sealed record FieldTaskView(Guid Id, Guid ProjectId, Guid DefectId, Guid?
     string Mode, string Status, Guid? AssignmentId, Guid? AssignedToUserId, string Version,
     Guid? FirstStartOriginId, Guid? LatestSubmissionId, Guid? MapPublicationId, Guid? CrsProfileRevisionId,
     byte RequiredMeasurementType = 0, string? MeasurementScope = null, string? Instructions = null, DateTimeOffset? DueAt = null,
-    CrewRepairContext? RepairContext = null, DefectTargetPoint? DefectTarget = null, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? TaskCode = null)
+    CrewRepairContext? RepairContext = null, DefectTargetPoint? DefectTarget = null, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? TaskCode = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? FieldDiscoveryId = null)
 {
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldTaskViewFact?(FieldTaskView? value)
-        => value is null ? null! : new(value.Id, value.ProjectId, value.DefectId, value.SurveyId, value.SourceKind, value.RouteVersionId, value.SegmentSetId, value.LayoutRevisionId, value.SlabId, value.Purpose, value.Mode, value.Status, value.AssignmentId, value.AssignedToUserId, value.Version, value.FirstStartOriginId, value.LatestSubmissionId, value.MapPublicationId, value.CrsProfileRevisionId, value.RequiredMeasurementType, value.MeasurementScope, value.Instructions, value.DueAt, value.RepairContext, value.DefectTarget is { } target ? new(target.Longitude, target.Latitude) : null, value.TaskCode);
+        => value is null ? null! : new(value.Id, value.ProjectId, value.DefectId, value.SurveyId, value.SourceKind, value.RouteVersionId, value.SegmentSetId, value.LayoutRevisionId, value.SlabId, value.Purpose, value.Mode, value.Status, value.AssignmentId, value.AssignedToUserId, value.Version, value.FirstStartOriginId, value.LatestSubmissionId, value.MapPublicationId, value.CrsProfileRevisionId, value.RequiredMeasurementType, value.MeasurementScope, value.Instructions, value.DueAt, value.RepairContext, value.DefectTarget is { } target ? new(target.Longitude, target.Latitude) : null, value.TaskCode, value.FieldDiscoveryId);
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator FieldTaskView?(global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldTaskViewFact? value)
-        => value is null ? null! : new(value.Id, value.ProjectId, value.DefectId, value.SurveyId, value.SourceKind, value.RouteVersionId, value.SegmentSetId, value.LayoutRevisionId, value.SlabId, value.Purpose, value.Mode, value.Status, value.AssignmentId, value.AssignedToUserId, value.Version, value.FirstStartOriginId, value.LatestSubmissionId, value.MapPublicationId, value.CrsProfileRevisionId, value.RequiredMeasurementType, value.MeasurementScope, value.Instructions, value.DueAt, value.RepairContext, value.DefectTarget is { } target ? new(target.Longitude, target.Latitude) : null, value.TaskCode);
+        => value is null ? null! : new(value.Id, value.ProjectId, value.DefectId, value.SurveyId, value.SourceKind, value.RouteVersionId, value.SegmentSetId, value.LayoutRevisionId, value.SlabId, value.Purpose, value.Mode, value.Status, value.AssignmentId, value.AssignedToUserId, value.Version, value.FirstStartOriginId, value.LatestSubmissionId, value.MapPublicationId, value.CrsProfileRevisionId, value.RequiredMeasurementType, value.MeasurementScope, value.Instructions, value.DueAt, value.RepairContext, value.DefectTarget is { } target ? new(target.Longitude, target.Latitude) : null, value.TaskCode, value.FieldDiscoveryId);
 }
 public sealed record DefectTargetPoint(double Longitude, double Latitude);
 public sealed record CrewRepairContext(Guid PackageId, Guid ItemId, Guid BindingId, string Mode,

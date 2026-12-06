@@ -1,9 +1,9 @@
 # Lỗi phát sinh khi Crew đang đo hoặc sửa
 
 **Ngày** 07/12/2026  
-**Trạng thái** Luồng nghiệp vụ đã được chủ dự án chốt. Contract dưới đây là thiết kế cho phần triển khai.  
+**Trạng thái** Luồng đã được chủ dự án chốt. BE và migration đã qua kiểm thử local. Contract tích hợp FE nằm trong tài liệu bàn giao.  
 **Nhánh** `anh` trong checkout sạch, đã fast-forward lên `origin/develop` tại `34e8d90382a1a318ebd6655c5f21c76ddbc89676`.  
-**Phạm vi** BE, SQL, minh chứng riêng tư, thông báo PM và tài liệu tích hợp FE. Huy đang được chỉ định điều phối EF model, migration/snapshot, DI và contract chung theo `AGENTS.md`. Chỉ một người sửa từng file dùng chung trong gói này.
+**Phạm vi** BE, SQL, minh chứng riêng tư, thông báo PM và tài liệu tích hợp FE. Chủ dự án đã giao Anh phụ trách riêng gói này trên nhánh `anh`, gồm EF model, migration/snapshot, DI và contract dùng chung. Tích hợp theo thứ tự domain, persistence, HTTP, kiểm thử, rồi bàn giao. Huy tiếp tục phụ trách các gói được giao của mình.
 
 ## 1. Quy tắc đã chốt
 
@@ -25,9 +25,9 @@
 
 **Nguồn kiểm** `FieldInspectionWorkflowRepository.Business.cs`, `FieldInspectionTaskConfiguration.cs`, `20261008171739_BaselineCurrentSchema.cs`, `RepairWorkflowRepository.Producing.cs`, `RepairWorkflowRepository.Execution.cs`, `RepairFtEligibility.cs`, `UploadService.cs`, `HUY-FINAL-INTEGRATION.md` R03–R20.
 
-## 3. Mô hình và contract đề xuất
+## 3. Mô hình và contract
 
-Tất cả đường dẫn dưới đây nằm dưới `/api/v1/projects/{projectId}`. Các route mới chỉ được công bố cho FE sau kiểm tra HTTP thực. WebSession kèm CSRF theo cơ chế hiện có cho mutation. Mobile dùng phiên đăng nhập hiện có. Mutation dùng `Idempotency-Key`, cập nhật trạng thái dùng `If-Match`; GET chi tiết và mutation trả ETag theo quy ước BE.
+Tất cả đường dẫn dưới đây nằm dưới `/api/v1/projects/{projectId}`. Xem tài liệu bàn giao để lấy yêu cầu body, lỗi và các bước dùng route. WebSession kèm CSRF theo cơ chế hiện có cho mutation. Mobile dùng phiên đăng nhập hiện có. Mutation dùng `Idempotency-Key`, cập nhật trạng thái dùng `If-Match`; GET chi tiết và mutation trả ETag theo quy ước BE.
 
 | Route | Chủ thể | Hành vi |
 | --- | --- | --- |
@@ -54,10 +54,20 @@ Grant gắn với `projectId`, `parentTaskId`, `parentAssignmentId`, `crewUserId
 
 ## 4. Trình tự thực hiện và tiêu chí nhận
 
-- [ ] Nguồn ghi nhận và quyền theo chuyến. Kiểm cấp/thu hồi, giới hạn phạm vi, quyền PM và Crew, TTL, không đổi nhiệm vụ gốc.
-- [ ] HTTP nộp hồ sơ và ảnh riêng tư. Kiểm hai loại nhiệm vụ gốc, missing GPS, ảnh sai đối tượng, retry cùng origin, bản nộp mới cho bổ sung, PM get/decision và outbox 1 lần.
-- [ ] Mở ca Fast Track với điều kiện thực. Dùng cùng transaction tạo nguồn -> Defect -> formal obligation -> package/item -> binding/first-start/assessment hợp lệ. Readback ID/version và tiếp tục qua API sửa hiện hành. Test thiếu quyền, không rõ vị trí, ngưỡng, policy, coverage hết hạn, stop, nghi trùng và race. Từ chối mọi chuyển trạng thái bắt đầu offline đối với ca phát sinh.
-- [ ] Test local theo thứ tự domain, HTTP có cookie/CSRF và Crew token, SQL thật cô lập, minh chứng trước/sau với kho riêng tư, PM xác nhận. Kiểm migration trên DB mới và DB có dữ liệu, đặc biệt dữ liệu Report/AI/FIELD và nhánh Fast Track cũ. Hai lượt self-review theo quy tắc repo.
-- [ ] Cập nhật Knowledge Space BE và handoff FE ngắn. Chỉ công bố endpoint và kết quả đã kiểm. Fast-forward `origin/anh`, tích hợp và test đúng HEAD `develop`, cập nhật `deploy`, chờ CI của đúng SHA. Dùng updater pin SHA trên Ubuntu với backup HDD, kiểm schema/health và các route theo quyền. Không reset dữ liệu. Kiểm rollback tương thích trước rollout, gồm trường hợp có hồ sơ FIELD_OBSERVATION đã được ghi bằng bản mới.
+- [x] Nguồn ghi nhận và quyền theo chuyến. Kiểm cấp/thu hồi, giới hạn phạm vi, quyền PM và Crew, TTL, không đổi nhiệm vụ gốc.
+- [x] HTTP nộp hồ sơ và ảnh riêng tư. Kiểm hai loại nhiệm vụ gốc, missing GPS, ảnh sai đối tượng, retry cùng origin, bản nộp mới cho bổ sung, PM get/decision và outbox 1 lần.
+- [x] Mở ca Fast Track với điều kiện thực. Dùng cùng transaction tạo nguồn -> Defect -> formal obligation -> package/item -> binding/first-start/assessment hợp lệ. Readback ID/version và tiếp tục qua API sửa hiện hành. Test thiếu quyền, không rõ vị trí, ngưỡng, policy, coverage hết hạn, stop, nghi trùng và race. Từ chối mọi chuyển trạng thái bắt đầu offline đối với ca phát sinh.
+- [x] Test local theo thứ tự domain, HTTP có cookie/CSRF và Crew token, SQL thật cô lập, minh chứng trước/sau với kho riêng tư, PM xác nhận. Kiểm migration trên DB mới và DB có dữ liệu, đặc biệt dữ liệu Report/AI/FIELD và nhánh Fast Track cũ. Hai lượt self-review theo quy tắc repo.
+- [x] Cập nhật Knowledge Space BE và handoff FE theo contract đã kiểm.
+- [ ] Fast-forward `origin/anh`, tích hợp và test đúng HEAD `develop`, cập nhật `deploy`, chờ CI của đúng SHA. Dùng updater pin SHA trên Ubuntu với backup HDD, kiểm schema/health và các route theo quyền. Không reset dữ liệu. Kiểm rollback tương thích trước rollout, gồm trường hợp có hồ sơ FIELD_OBSERVATION đã được ghi bằng bản mới.
 
 **Bằng chứng cần có trước phát hành** Test có dữ liệu coverage hợp lệ thật trong DB local cô lập. Source `TEST_ONLY` phải bị chặn thi công. Kiểm trên Ubuntu chỉ dùng hồ sơ/demo đã được duyệt và không kết luận luồng sửa thật nếu dự án mục tiêu thiếu coverage hợp lệ.
+
+## 5. Kết quả local
+
+- Build solution và EF model parity đạt. SQL Server cô lập đã chạy cả tạo schema mới lẫn nâng cấp từ `20261128023637_SurveyWarrantySchedule` có nhiệm vụ và assignment Reporter. Sau khi có hồ sơ mới, downgrade trả lỗi `51137` và giữ dữ liệu.
+- `1414/1414` unit test, `15/15` test HTTP và `12/12` test SQL đạt. HTTP kiểm WebSession/CSRF, scope ảnh, retry và các luồng cũ liên quan. Nhánh SQL kiểm Crew đang sửa nộp lỗi phát sinh để PM xử lý, Crew đang đo mở đúng một ca Fast Track mới, làm đến PM xác nhận, và thu hồi quyền làm API bắt đầu trả `409`.
+- Rà soát phạm vi đã kiểm quyền dự án và assignment, bằng chứng, dữ liệu thiếu, giao dịch và replay. Rà soát tương thích đã kiểm source cũ, schema, hàng rào SQL khi chạy ứng dụng cũ, và GET sau khi hạng mục mất binding hiện hành. Kiểm thử tương thích dùng câu lệnh theo schema trước, chưa chạy nguyên bản BE cũ. Bộ test mới dùng SQL thật với kho đối tượng mô phỏng.
+- Xung đột được xét theo nghĩa vụ sửa chữa hoặc an toàn đang mở trên cùng đường. Phạm vi theo tấm bê tông hoặc chỉ có GPS ảnh được chuyển PM. Mobile giữ nháp local và gọi BE trực tuyến để được phép sửa.
+
+[Bàn giao FE](../../deploy/fe-handoff/FIELD-DISCOVERY-FAST-TRACK.md)

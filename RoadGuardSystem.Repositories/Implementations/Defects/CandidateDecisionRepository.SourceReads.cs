@@ -2,11 +2,13 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using NetTopologySuite.Geometries;
 using RoadGuardSystem.BusinessObjects.Candidates;
+using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Defects;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections;
 using RoadGuardSystem.BusinessObjects.Projects;
 using RoadGuardSystem.BusinessObjects.Reports;
 using RoadGuardSystem.Repositories.Cases;
+using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.Repositories.Models.Huy01;
 
 namespace RoadGuardSystem.Repositories.Implementations.Defects;
@@ -60,7 +62,10 @@ public sealed partial class CandidateDecisionRepository
                          where j.ProjectId == project && (scoped.Any(l => l.AIDetectionSourceId == d.Id) ||
                              d.Id == defect.SourceAIDetectionId && !links.Any(l => l.ProjectId == project && l.AIDetectionSourceId == d.Id))
                          select new { Kind = 2, Id = d.Id };
-        var heads = await reports.Concat(detections)
+        var observations = db.Set<FieldDiscovery>().AsNoTracking()
+            .Where(row => row.ProjectId == project && row.DefectId == id && row.LatestSubmissionId != null)
+            .Select(row => new { Kind = 3, row.Id });
+        var heads = await reports.Concat(detections).Concat(observations)
             .Where(s => s.Kind > afterKind || s.Kind == afterKind && s.Id.CompareTo(afterId) > 0)
             .OrderBy(s => s.Kind).ThenBy(s => s.Id).Take(limit + 1).ToArrayAsync(ct);
         var page = heads.Take(limit).ToArray();
@@ -73,9 +78,15 @@ public sealed partial class CandidateDecisionRepository
                         join j in db.ProcessingJobs on d.ProcessingJobId equals j.Id
                         where j.ProjectId == project && aiIds.Contains(d.Id)
                         select new { d.Id, d.DefectTypeCode, j.Mode, JobId = j.Id }).ToDictionaryAsync(x => x.Id, ct);
-        var items = page.Select(s => s.Kind == 1 ? ReportItem(reportRows[s.Id], caseIds[s.Id]) :
-            new DefectSourceItem("AI_DETECTION", s.Id, DetectionId: s.Id, Description: ai[s.Id].DefectTypeCode,
-                Evidence: [], JobId: ai[s.Id].JobId, Mode: ai[s.Id].Mode)).ToArray();
+        var observationIds = page.Where(s => s.Kind == 3).Select(s => s.Id).ToArray();
+        var field = await FieldObservationItemsAsync(project, observationIds, ct);
+        var items = page.Select(s => s.Kind switch
+        {
+            1 => ReportItem(reportRows[s.Id], caseIds[s.Id]),
+            2 => new DefectSourceItem("AI_DETECTION", s.Id, DetectionId: s.Id, Description: ai[s.Id].DefectTypeCode,
+                Evidence: [], JobId: ai[s.Id].JobId, Mode: ai[s.Id].Mode),
+            _ => field[s.Id]
+        }).ToArray();
 
         var measurement = await (from link in db.FieldInspectionEvidenceLinks.AsNoTracking()
                                  join task in db.FieldInspectionTasks on link.TaskId equals task.Id
@@ -110,6 +121,38 @@ public sealed partial class CandidateDecisionRepository
         var last = page.LastOrDefault();
         var next = heads.Length > limit && last != null ? $"{project:N}.{id:N}.{last.Kind}.{last.Id:N}" : null;
         return new(id, location, items, evidence, next);
+    }
+
+    private async Task<Dictionary<Guid, DefectSourceItem>> FieldObservationItemsAsync(Guid project, Guid[] ids, CancellationToken ct)
+    {
+        if (ids.Length == 0) return [];
+        var submissions = await (from observation in db.Set<FieldDiscovery>().AsNoTracking()
+                                 join entry in db.Set<FieldDiscoveryEntry>().AsNoTracking() on observation.Id equals entry.ObservationId
+                                 where ids.Contains(observation.Id) && observation.ProjectId == project &&
+                                       entry.ProjectId == project && entry.Kind == "SUBMISSION"
+                                 orderby entry.RecordedAt, entry.Id
+                                 select new { observation.Id, observation.LatestSubmissionId, Entry = entry }).ToArrayAsync(ct);
+        var photos = await (from entry in db.Set<FieldDiscoveryEntry>().AsNoTracking()
+                            join photo in db.Set<FieldDiscoveryEvidence>().AsNoTracking() on entry.Id equals photo.EntryId
+                            where entry.ProjectId == project && ids.Contains(entry.ObservationId) && entry.Kind == "SUBMISSION"
+                            select new { entry.Id, photo.FileId }).ToArrayAsync(ct);
+        var photosByEntry = photos.ToLookup(x => x.Id, x => x.FileId);
+        return submissions.GroupBy(x => x.Id).ToDictionary(group => group.Key, group =>
+        {
+            var parsed = group.ToDictionary(x => x.Entry.Id,
+                x => JsonSerializer.Deserialize<FieldDiscoverySubmitInput>(x.Entry.PayloadJson, CaptureJson)!);
+            var latest = group.Single(x => x.Entry.Id == x.LatestSubmissionId);
+            var current = parsed[latest.Entry.Id];
+            var images = group.SelectMany(x => (parsed[x.Entry.Id].Evidence ?? [])
+                .Where(photo => photosByEntry[x.Entry.Id].Contains(photo.FileId))
+                .Select(photo => new SourceEvidence(FieldDiscovery.PhotoPurpose, photo.FileId, null,
+                    $"/api/v1/files/{photo.FileId}/content", photo.CapturedAt,
+                    photo.Latitude is double lat && photo.Longitude is double lon ? new SourceGps("DEVICE_DECLARED", lat, lon) : null,
+                    TaskId: null, SubmissionId: x.Entry.Id))).DistinctBy(x => x.FileId).ToArray();
+            return new DefectSourceItem(FieldDiscovery.SourceKind, group.Key, Description: current.Description,
+                ReceivedAt: latest.Entry.RecordedAt, DetectedAt: current.ObservedAt, Evidence: images,
+                EvidenceStatus: images.Length == 0 ? "NO_EVIDENCE" : "AVAILABLE");
+        });
     }
 
     private static DefectSourceItem ReportItem(Report report, Guid caseId)

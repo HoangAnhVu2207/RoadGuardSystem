@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.Repositories.Implementations.Inspections;
 using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Repositories.Options;
 using RoadGuardSystem.Repositories.Storage;
@@ -12,6 +13,13 @@ public sealed partial class UploadPersistenceService
     public UploadPersistenceService(RoadGuardDbContext context, IdempotencyOperationService idempotency, IUploadObjectStorage storage,
         IOptions<UploadSessionOptions> options, TimeProvider clock) : this(context, idempotency, storage, options) => _fieldClock = clock;
     private static bool FieldPurpose(string purpose) => purpose is "BEFORE" or "AFTER" or "MEASUREMENT";
+    private async Task GuardDiscoveryPhotoAsync(Guid actor, Guid project, Guid? observation, bool forUpload, CancellationToken token)
+    {
+        if (observation is not Guid observationId || !await FieldDiscoveryRepository.CanAccessPhotoAsync(_context,
+                actor, UserRoleCode.RepairCrew, project, observationId, forUpload, token, _fieldClock.GetUtcNow()))
+            throw new UploadNotFoundException();
+    }
+
     private async Task<bool> IsCurrentFieldActorCoreAsync(Guid actorUserId, UserRoleCode role, Guid projectId, Guid taskId, string purpose, bool forUpload, CancellationToken cancellationToken = default)
     {
         var task = await _context.FieldInspectionTasks.AsNoTracking().SingleOrDefaultAsync(x => x.Id == taskId && x.ProjectId == projectId, cancellationToken);

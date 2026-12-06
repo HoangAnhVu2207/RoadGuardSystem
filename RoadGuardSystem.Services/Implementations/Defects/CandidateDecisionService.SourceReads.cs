@@ -28,7 +28,7 @@ public sealed partial class CandidateDecisionService
         Guid afterId = Guid.Empty;
         if (limit is < 1 or > 100 || defect == Guid.Empty) return new(400, "validation_error");
         if (cursor is not null && (cursor.Length != 100 || cursor.Split('.') is not [var p, var d, var k, var s] ||
-            p != project.ToString("N") || d != defect.ToString("N") || k is not ("1" or "2") ||
+            p != project.ToString("N") || d != defect.ToString("N") || k is not ("1" or "2" or "3") ||
             !int.TryParse(k, out afterKind) || !Guid.TryParseExact(s, "N", out afterId)))
             return new(400, "invalid_cursor");
 

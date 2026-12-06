@@ -220,11 +220,41 @@ public sealed partial class FieldInspectionWorkflowRepository
             var decision = await db.Set<FieldInspectionEvidenceReuseDecision>().AsNoTracking().Where(x => x.TaskId == task.Id && x.FileId == id && x.FileChecksum == normalizedChecksum).OrderByDescending(x => x.OccurredAt).FirstAsync(token);
             await ValidateHistoricalReuseAsync(task, decision, file, token);
         }
-        if (!reuse && (scope.ProjectId != task.ProjectId || scope.TargetId != task.Id || scope.Purpose != declaration.Purpose || expectedOwner is Guid owner && file.OwnerId != owner)) Deny(403, "evidence_access_forbidden");
+        if (!reuse)
+        {
+            if (scope.ProjectId != task.ProjectId || expectedOwner is Guid owner && file.OwnerId != owner)
+                Deny(403, "evidence_access_forbidden");
+            if ((scope.TargetId != task.Id || scope.Purpose != declaration.Purpose) &&
+                (scope.Purpose != FieldDiscovery.PhotoPurpose || scope.TargetId != task.FieldDiscoveryId ||
+                    !await IsPinnedDiscoveryBeforePhotoAsync(task, declaration, file, token)))
+                Deny(403, "evidence_access_forbidden");
+        }
         if (file.Checksum != normalizedChecksum || file.MediaType != declaration.MediaType) Deny(409, "evidence_version_mismatch");
         if (declaration.SizeBytes is long size && (size < 1 || size != file.SizeBytes)) Deny(409, "evidence_version_mismatch");
         return file;
     }
+    private async Task<bool> IsPinnedDiscoveryBeforePhotoAsync(FieldInspectionTask task, FieldEvidenceDeclarationFact declaration,
+        ReporterFileFacts file, CancellationToken token)
+    {
+        if (declaration.Purpose != "BEFORE" || task.FieldDiscoveryId is not Guid observationId ||
+            task.RepairItemId is not Guid itemId || file.State != "VERIFIED") return false;
+        var entry = await (from observation in db.Set<FieldDiscovery>().AsNoTracking()
+                           join pin in db.Set<FieldDiscoveryEvidence>().AsNoTracking()
+                               on observation.LatestSubmissionId equals (Guid?)pin.EntryId
+                           join source in db.Set<FieldDiscoveryEntry>().AsNoTracking() on pin.EntryId equals source.Id
+                           where observation.Id == observationId && observation.ProjectId == task.ProjectId &&
+                               observation.RepairItemId == itemId && observation.DefectId == task.DefectId &&
+                               observation.CrewId == file.OwnerId && pin.FileId == file.FileId &&
+                               pin.Checksum == file.Checksum && pin.Version == file.FileVersion
+                           select source.PayloadJson).SingleOrDefaultAsync(token);
+        if (entry is null) return false;
+        var submitted = JsonSerializer.Deserialize<FieldDiscoverySubmitInput>(entry, Json)!;
+        var photo = submitted.Evidence?.SingleOrDefault(row => row.FileId == file.FileId);
+        // The original observation keeps the capture coordinates and time.
+        return photo is not null && declaration.Coordinates is null &&
+            (declaration.CapturedAt is null || declaration.CapturedAt == photo.CapturedAt);
+    }
+
     private async Task<string> CaptureEvidenceFactsAsync(FieldInspectionTask task, FieldEvidenceDeclarationFact declaration, CancellationToken token)
     {
         if (declaration.FileId is null) return JsonSerializer.Serialize(new { declared = declaration, state = "UPLOAD_NOT_CREATED" }, Json);

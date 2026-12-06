@@ -98,6 +98,7 @@ public sealed partial class H6NotificationDispatchRepository
                 "field.task.assigned.v1" => NotificationEventKind.FieldAssigned,
                 "field.task.assignment_ended.v1" => NotificationEventKind.FieldAssignmentEnded,
                 "field.task.submitted.v1" => NotificationEventKind.FieldSubmitted,
+                "field.observation.submitted.v1" => NotificationEventKind.FieldObservationSubmitted,
                 "field.task.supplement_requested.v1" => NotificationEventKind.FieldSupplementRequested,
                 "repair.work.assigned.v1" => NotificationEventKind.RepairAssigned,
                 "repair.work.submitted.v1" => NotificationEventKind.RepairSubmitted,

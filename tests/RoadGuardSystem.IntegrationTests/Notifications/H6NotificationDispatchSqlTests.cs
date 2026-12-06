@@ -1,10 +1,12 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Messaging;
 using RoadGuardSystem.DTOs.Messaging;
 using RoadGuardSystem.IntegrationTests.Infrastructure;
 using RoadGuardSystem.Repositories;
+using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Repositories.Messaging;
 using RoadGuardSystem.Services.Messaging;
 using Xunit;
@@ -118,6 +120,75 @@ public sealed class H6NotificationDispatchSqlTests(IdentitySqlServerFixture sql)
         Assert.Equal("notification_membership_lost", delivery.ReasonCode);
         Assert.Equal(OutboxDeliveryStatus.Completed, await db.OutboxMessages.Where(row => row.Id == seed.Event).Select(row => row.DeliveryStatus).SingleAsync());
     }
+    [Fact]
+    public async Task FieldObservationMakesOneProtectedNoticeForCurrentProjectManager()
+    {
+        var seed = await new H6FieldSourceSqlTests(sql).Seed();
+        await using var db = sql.CreateDbContext();
+        var persisted = await AddFieldObservationAsync(db, seed.Task, seed.Crew);
+        var lease = await Lease(db, persisted.EntryId);
+        var dispatcher = new H6NotificationDispatchRepository(db, TimeProvider.System);
+        var outcome = await dispatcher.DispatchAsync(lease, Plan(lease), default);
+        Assert.Equal("COMMITTED", outcome.Status);
+        Assert.Equal(1, outcome.Delivered);
+        var replay = await dispatcher.DispatchAsync(lease, Plan(lease), default);
+        Assert.Equal(outcome.OccurrenceId, replay.OccurrenceId);
+        Assert.Equal(0, replay.Delivered);
+
+        var notice = Assert.Single(await db.Notifications.Where(row => row.SourceEntityId == persisted.ObservationId).ToArrayAsync());
+        Assert.Equal(persisted.ManagerId, notice.RecipientUserId);
+        Assert.DoesNotContain("private observation", notice.Body, StringComparison.Ordinal);
+        var inbox = new H6ProtectedNotificationRepository(db, new IdempotencyOperationService(db), TimeProvider.System,
+            [new H6FieldNotificationSourceAdapter(db)]);
+        Assert.Null(await inbox.GetAsync(seed.Crew, notice.Id));
+        var item = Assert.Single((await inbox.ListAsync(persisted.ManagerId, null, null, 10)).Items);
+        Assert.Equal(notice.Id, item.Id);
+        Assert.Equal("field.observation.submitted.v1", item.Metadata?.EventCode);
+        var scope = await inbox.ScopeAsync(persisted.ManagerId, UserRoleCode.ProjectManager, notice.Id, default);
+        Assert.NotNull(scope);
+        Assert.Equal(persisted.ProjectId, scope.ProjectId);
+        Assert.Equal("FieldObservation", scope.SourceKind);
+        Assert.Equal(persisted.ObservationId, scope.SourceId);
+
+        await db.ProjectMembers.Where(row => row.ProjectId == persisted.ProjectId && row.UserId == persisted.ManagerId)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, ProjectMemberStatus.Ended));
+        Assert.Null(await inbox.GetAsync(persisted.ManagerId, notice.Id));
+    }
+
+    [Fact]
+    public async Task FieldObservationTransportWithoutPendingSubmissionCannotDeliver()
+    {
+        var seed = await new H6FieldSourceSqlTests(sql).Seed();
+        await using var db = sql.CreateDbContext();
+        var persisted = await AddFieldObservationAsync(db, seed.Task, seed.Crew, pending: false);
+        var lease = await Lease(db, persisted.EntryId);
+        var outcome = await new H6NotificationDispatchRepository(db, TimeProvider.System).DispatchAsync(lease, Plan(lease), default);
+        Assert.Equal("REJECTED", outcome.Status);
+        Assert.Equal("notification_source_relation_invalid", outcome.ReasonCode);
+        Assert.False(await db.Notifications.AnyAsync(row => row.SourceEntityId == persisted.ObservationId));
+    }
+
+    private static async Task<(Guid ProjectId, Guid ManagerId, Guid ObservationId, Guid EntryId)> AddFieldObservationAsync(
+        RoadGuardDbContext db, Guid taskId, Guid crewId, bool pending = true)
+    {
+        var task = await db.FieldInspectionTasks.SingleAsync(row => row.Id == taskId);
+        var assignment = await db.FieldInspectionAssignments.SingleAsync(row =>
+            row.FieldInspectionTaskId == taskId && row.AssignedToUserId == crewId);
+        var manager = await db.ProjectMembers.Where(row => row.ProjectId == task.ProjectId &&
+            row.RoleCode == UserRoleCode.ProjectManager && row.IsPrimary).Select(row => row.UserId).SingleAsync();
+        var now = DateTimeOffset.UtcNow;
+        var observation = new FieldDiscovery(Guid.NewGuid(), task.ProjectId, task.Id, assignment.Id, crewId, Guid.NewGuid(), now);
+        var entry = new FieldDiscoveryEntry(Guid.NewGuid(), task.ProjectId, observation.Id, crewId, Guid.NewGuid(),
+            "SUBMISSION", "{\"description\":\"private observation\"}", new string('a', 64),
+            pending ? "[\"FIELD_GRANT_REQUIRED\"]" : "[]", now);
+        observation.RecordSubmission(entry.Id, !pending);
+        var source = new H6StoredEvent(1, entry.Id, "SUBMITTED", task.ProjectId, "FieldObservation", observation.Id, entry.Id, now, entry.Id);
+        db.AddRange(observation, entry, OutboxMessage.Create(entry.Id, "field.observation.submitted.v1",
+            now, null, JsonSerializer.Serialize(source, Json)));
+        await db.SaveChangesAsync();
+        return (task.ProjectId, manager, observation.Id, entry.Id);
+    }
+
     private static H6DispatchPlan Plan(H6Claim claim)
         => H6NotificationCatalog.Parse(claim.Id, claim.MessageType, claim.OccurredAtUtc, claim.PayloadJson);
     private static async Task<H6Claim> Lease(RoadGuardDbContext db, Guid messageId)

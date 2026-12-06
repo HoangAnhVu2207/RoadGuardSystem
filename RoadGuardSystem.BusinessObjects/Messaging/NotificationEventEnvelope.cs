@@ -9,13 +9,13 @@ public enum NotificationEventKind : byte
     SafetyInspectionDue = 10, WeeklyReviewPending = 11,
     ProjectObligationTransferred = 12, ProjectHandlingRenewed = 13, FastTrackConfirmedInformation = 14,
     SafetyMeasureAssigned = 15, SurveyAssigned = 16, SurveySubmitted = 17, SurveySupplementRequested = 18, SurveyAssessed = 19,
-    FieldAssignmentEnded = 20
+    FieldAssignmentEnded = 20, FieldObservationSubmitted = 21
 }
 
 public enum NotificationSourceKind : byte
 {
     FieldTask = 1, RepairWork = 2, DeadlineClock = 3, TemporarySafetyMeasure = 4,
-    ReviewObligation = 5, ProjectLifecycle = 6, ReviewDigest = 7, SurveyTask = 8
+    ReviewObligation = 5, ProjectLifecycle = 6, ReviewDigest = 7, SurveyTask = 8, FieldObservation = 9
 }
 
 public enum NotificationRecipientStrategy : byte
@@ -46,6 +46,7 @@ public sealed class NotificationEventEnvelope
         NotificationEventKind.FieldAssigned => "field.task.assigned.v1",
         NotificationEventKind.FieldAssignmentEnded => "field.task.assignment_ended.v1",
         NotificationEventKind.FieldSubmitted => "field.task.submitted.v1",
+        NotificationEventKind.FieldObservationSubmitted => "field.observation.submitted.v1",
         NotificationEventKind.FieldSupplementRequested => "field.task.supplement_requested.v1",
         NotificationEventKind.RepairAssigned => "repair.work.assigned.v1",
         NotificationEventKind.RepairSubmitted => "repair.work.submitted.v1",
@@ -68,7 +69,8 @@ public sealed class NotificationEventEnvelope
         NotificationEventKind.SurveySubmitted => NotificationRecipientStrategy.ProjectManager,
         NotificationEventKind.FieldAssigned or NotificationEventKind.FieldSupplementRequested
             or NotificationEventKind.RepairAssigned or NotificationEventKind.RepairReworkRequested => NotificationRecipientStrategy.AssignedCrew,
-        NotificationEventKind.FieldSubmitted or NotificationEventKind.RepairSubmitted => NotificationRecipientStrategy.ProjectManager,
+        NotificationEventKind.FieldSubmitted or NotificationEventKind.RepairSubmitted or NotificationEventKind.FieldObservationSubmitted
+            => NotificationRecipientStrategy.ProjectManager,
         NotificationEventKind.SupervisorApprovalRequired or NotificationEventKind.FastTrackConfirmedInformation or
             NotificationEventKind.SafetyMeasureAssigned => NotificationRecipientStrategy.Supervisor,
         NotificationEventKind.DeadlineBreached or NotificationEventKind.SafetyWarning or NotificationEventKind.SafetyInspectionDue
@@ -92,6 +94,7 @@ public sealed class NotificationEventEnvelope
             NotificationEventKind.SurveyAssessed or NotificationEventKind.SurveyAssigned or NotificationEventKind.SurveySubmitted or NotificationEventKind.SurveySupplementRequested => sourceKind == NotificationSourceKind.SurveyTask,
             NotificationEventKind.FieldAssigned or NotificationEventKind.FieldAssignmentEnded or NotificationEventKind.FieldSubmitted or NotificationEventKind.FieldSupplementRequested
                 => sourceKind == NotificationSourceKind.FieldTask,
+            NotificationEventKind.FieldObservationSubmitted => sourceKind == NotificationSourceKind.FieldObservation,
             NotificationEventKind.RepairAssigned or NotificationEventKind.RepairSubmitted or NotificationEventKind.RepairReworkRequested or NotificationEventKind.FastTrackConfirmedInformation
                 => sourceKind == NotificationSourceKind.RepairWork,
             NotificationEventKind.SupervisorApprovalRequired => sourceKind is NotificationSourceKind.FieldTask or NotificationSourceKind.RepairWork or NotificationSourceKind.ReviewObligation,
@@ -103,6 +106,9 @@ public sealed class NotificationEventEnvelope
             _ => false
         };
         if (!allowed) throw new ArgumentException("The event has no resolver for this source kind.", nameof(sourceKind));
+        if (kind == NotificationEventKind.FieldObservationSubmitted &&
+            (sourceRevisionId != eventId || originEventId != eventId || responsibleUserId is not null))
+            throw new ArgumentException("Observation notification requires the immutable submission identity and current PM resolution.");
         if (kind == NotificationEventKind.FieldAssignmentEnded && responsibleUserId is null)
             throw new ArgumentException("Assignment end requires the former assignee.", nameof(responsibleUserId));
         if (kind is NotificationEventKind.SurveyAssessed or NotificationEventKind.FieldSubmitted or NotificationEventKind.FieldSupplementRequested

@@ -23,6 +23,7 @@ public static class H6NotificationCatalog
             ["field.task.assigned.v1"] = (NotificationEventKind.FieldAssigned, "ASSIGNED"),
             ["field.task.assignment_ended.v1"] = (NotificationEventKind.FieldAssignmentEnded, "ASSIGNMENT_ENDED"),
             ["field.task.submitted.v1"] = (NotificationEventKind.FieldSubmitted, "SUBMITTED"),
+            ["field.observation.submitted.v1"] = (NotificationEventKind.FieldObservationSubmitted, "SUBMITTED"),
             ["field.task.supplement_requested.v1"] = (NotificationEventKind.FieldSupplementRequested, "SUPPLEMENT"),
             ["repair.work.assigned.v1"] = (NotificationEventKind.RepairAssigned, "ASSIGNED"),
             ["repair.work.submitted.v1"] = (NotificationEventKind.RepairSubmitted, "SUBMITTED"),

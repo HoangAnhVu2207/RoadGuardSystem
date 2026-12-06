@@ -24,6 +24,8 @@ public sealed class FieldInspectionTask
 
     public Guid? SurveyId { get; private set; }
 
+    public Guid? FieldDiscoveryId { get; private set; }
+
     public int LifecycleVersion { get; private set; } = 1;
     public string TaskMode { get; private set; } = "MEASURE_ONLY";
     public string SourceKind { get; private set; } = "SURVEY";
@@ -140,10 +142,11 @@ public sealed class FieldInspectionTask
     public static FieldInspectionTask CreateOperational(Guid id, string code, Guid projectId, Guid defectId,
         Guid? surveyId, string sourceKind, Guid routeVersionId, Guid? segmentSetId, Guid? layoutRevisionId,
         string? slabId, FieldInspectionPurpose purpose, byte requiredType, string scope, string? instructions,
-        DateTimeOffset dueAt, Guid assigner, Guid? mapPublication = null, Guid? profile = null)
+        DateTimeOffset dueAt, Guid assigner, Guid? mapPublication = null, Guid? profile = null, Guid? fieldDiscoveryId = null)
     {
-        if (surveyId == Guid.Empty || segmentSetId == Guid.Empty || layoutRevisionId == Guid.Empty || mapPublication == Guid.Empty || profile == Guid.Empty ||
-            sourceKind is not ("SURVEY" or "REPORTER") || (sourceKind == "SURVEY") != surveyId.HasValue ||
+        if (surveyId == Guid.Empty || fieldDiscoveryId == Guid.Empty || segmentSetId == Guid.Empty || layoutRevisionId == Guid.Empty || mapPublication == Guid.Empty || profile == Guid.Empty ||
+            sourceKind is not ("SURVEY" or "REPORTER" or FieldDiscovery.SourceKind) ||
+            (sourceKind == "SURVEY") != surveyId.HasValue || (sourceKind == FieldDiscovery.SourceKind) != fieldDiscoveryId.HasValue ||
             purpose is not (FieldInspectionPurpose.PreMeasurement or FieldInspectionPurpose.PostRepair or FieldInspectionPurpose.Verification))
             throw new ArgumentException("Operational source and purpose must be explicit.");
         if (id == Guid.Empty || projectId == Guid.Empty || defectId == Guid.Empty || routeVersionId == Guid.Empty || assigner == Guid.Empty || requiredType is < 1 or > 6)
@@ -162,7 +165,7 @@ public sealed class FieldInspectionTask
             Status = FieldInspectionTaskStatus.NewAssigned,
             AssignedByUserId = assigner
         };
-        task.SurveyId = surveyId; task.SourceKind = sourceKind; task.LifecycleVersion = 2;
+        task.SurveyId = surveyId; task.FieldDiscoveryId = fieldDiscoveryId; task.SourceKind = sourceKind; task.LifecycleVersion = 2;
         task.SegmentSetId = segmentSetId; task.LayoutRevisionId = layoutRevisionId; task.SlabId = NormalizeOptional(slabId, nameof(slabId), 160);
         task.Purpose = purpose; task.MapPublicationId = mapPublication; task.CrsProfileRevisionId = profile;
         return task;
@@ -187,7 +190,7 @@ public sealed class FieldInspectionTask
         RoadGuardSystem.BusinessObjects.Repairs.RepairItem item, Guid? surveyId, string sourceKind,
         Guid routeVersionId, Guid? segmentSetId, Guid? layoutRevisionId, string? slabId,
         FieldInspectionPurpose purpose, byte requiredType, string scope, string? instructions,
-        DateTimeOffset dueAt, Guid assigner, Guid? mapPublication = null, Guid? profile = null)
+        DateTimeOffset dueAt, Guid assigner, Guid? mapPublication = null, Guid? profile = null, Guid? fieldDiscoveryId = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         if (item.State != RoadGuardSystem.BusinessObjects.Repairs.RepairItemState.Assigned ||
@@ -198,7 +201,7 @@ public sealed class FieldInspectionTask
             throw new InvalidOperationException("A repair task requires the actual assigned, planned item and its assignment actor.");
         var task = CreateOperational(id, code, item.ProjectId, item.DefectId, surveyId, sourceKind,
             routeVersionId, segmentSetId, layoutRevisionId, slabId, purpose, requiredType, scope,
-            instructions, dueAt, assigner, mapPublication, profile);
+            instructions, dueAt, assigner, mapPublication, profile, fieldDiscoveryId);
         task.RepairItemId = item.Id;
         task.TaskMode = item.Mode switch
         {

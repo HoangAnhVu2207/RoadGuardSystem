@@ -1,3 +1,5 @@
+using RoadGuardSystem.BusinessObjects.Inspections;
+
 namespace RoadGuardSystem.BusinessObjects.Files;
 
 public static class UploadAdmissionPolicy
@@ -16,7 +18,8 @@ public static class UploadAdmissionPolicy
         var mime = mediaType.Trim().ToLowerInvariant();
         return purpose.Trim().ToUpperInvariant() switch
         {
-            "REPORT_PHOTO" or "BEFORE" or "AFTER" or "MEASUREMENT" when mime is "image/jpeg" or "image/png" => PhotoMaxBytes,
+            "REPORT_PHOTO" or "BEFORE" or "AFTER" or "MEASUREMENT" or FieldDiscovery.PhotoPurpose
+                when mime is "image/jpeg" or "image/png" => PhotoMaxBytes,
             "SURVEY_VIDEO" when mime == "video/mp4" => VideoMaxBytes,
             "TELEMETRY" when mime == "application/x-subrip" => TelemetryMaxBytes,
             // These purposes retain the existing int ceiling; PR-38 assigns no new limit.

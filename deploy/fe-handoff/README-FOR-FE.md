@@ -1,3 +1,5 @@
+[FastTrack Full Signed: PM nghiệm thu kết quả theo chứng cứ](FAST-TRACK-OFFLINE-EVIDENCE-ACCEPTANCE.md) — policy tường minh; giữ giờ gốc và tuân thủ thời gian NOT_VERIFIED; hỗ trợ đọc lại hồ sơ đã sync.
+
 [Signed FastTrack: Hybrid và diagnostics thời gian](SIGNED-FASTTRACK-HYBRID.md) — signed assessment + online START/FINISH; full signed ACK không đồng nghĩa nghiệm thu.
 
 [Web telemetry cookie, occurrence version và notification metadata](WEB-TELEMETRY-OCCURRENCE-NOTIFICATION-READS.md) — source/HTTP verified riêng với runtime chưa xác minh.

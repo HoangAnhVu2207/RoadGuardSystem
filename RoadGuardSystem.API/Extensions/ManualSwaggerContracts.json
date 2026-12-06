@@ -21388,7 +21388,19 @@
           "repair_review_after_evidence_required",
           "repair_review_evidence_source_conflict",
           "repair_review_source_insufficient",
-          "submission_lineage_conflict"
+          "submission_lineage_conflict",
+          "fast_track_offline_review_not_applicable",
+          "fast_track_offline_review_not_pending",
+          "fast_track_offline_binding_stale",
+          "fast_track_offline_execution_source_required",
+          "fast_track_offline_signed_source_required",
+          "fast_track_offline_time_declaration_conflict",
+          "fast_track_offline_authority_source_invalid",
+          "fast_track_offline_original_window_conflict",
+          "fast_track_offline_policy_stale",
+          "fast_track_offline_eligibility_source_invalid",
+          "fast_track_offline_coverage_stale",
+          "fast_track_offline_time_metadata_conflict"
         ],
         "description": "Current state, source, concurrency or idempotency conflict."
       },
@@ -21404,7 +21416,8 @@
       "Caller scope: PM.",
       "Prerequisite producers from stable inventory: SWG-006, SWG-088, SWG-135, SWG-148, SWG-149, SWG-151, SWG-051, SWG-143. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance.",
       "Exactly one strong quoted 8-byte Base64 rowversion. Preserve quotes. Copy current producer value; stale resources require refresh. Repair command concurrency uses the current repair item version, except package creation uses defect and proposal uses package version; check source operation.",
-      "NORMAL signed Offline ACCEPT may explicitly use normalOfflineAcceptance basis NORMAL_OFFLINE_EVIDENCE_V1, three true acknowledgments and meaningful reason. Original times stay unverified. GET item/executionTime then Supervisor final separately; see NORMAL-OFFLINE-EVIDENCE-ACCEPTANCE handoff."
+      "NORMAL signed Offline ACCEPT may explicitly use normalOfflineAcceptance basis NORMAL_OFFLINE_EVIDENCE_V1, three true acknowledgments and meaningful reason. Original times stay unverified. GET item/executionTime then Supervisor final separately; see NORMAL-OFFLINE-EVIDENCE-ACCEPTANCE handoff.",
+      "FT signed result ACCEPT may explicitly use fastTrackOfflineAcceptance basis FT_SIGNED_EVIDENCE_REVIEW_V1 and all four acknowledgments. GET executionTime.fastTrack.offlineReview first. Original times and execution-time compliance stay unverified. This is not a new execution grant; see FAST-TRACK-OFFLINE-EVIDENCE-ACCEPTANCE handoff."
     ],
     "conditionalInputs": [],
     "wireLimitations": [],

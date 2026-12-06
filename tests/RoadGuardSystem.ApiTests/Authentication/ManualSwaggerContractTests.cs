@@ -681,6 +681,14 @@ public sealed class ManualSwaggerContractTests
         fastTrack.GetProperty("supportedWorkflow").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("HYBRID");
         fastTrack.GetProperty("timeReadiness").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("TIME_SOURCES_ESTABLISHED", "INCOMPLETE");
         fastTrack.GetProperty("windowState").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("UNPROVEN", "NOT_YET_OPEN", "OPEN", "EXPIRED");
+        Assert.True(fastTrack.GetProperty("offlineReview").GetProperty("nullable").GetBoolean());
+        var ftAcceptance = schemas.GetProperty("FastTrackOfflineAcceptance").GetProperty("properties");
+        ftAcceptance.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("basis", "evidenceReviewed", "originalTimeUnverifiedAcknowledged", "afterEvidenceConfirmed", "authorizationWindowReviewed");
+        ftAcceptance.GetProperty("basis").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("FT_SIGNED_EVIDENCE_REVIEW_V1");
+        var ftDecision = schemas.GetProperty("FastTrackOfflineReviewDecisionFact").GetProperty("properties");
+        Assert.False(ftDecision.GetProperty("originalTimeVerified").GetProperty("enum")[0].GetBoolean());
+        ftDecision.GetProperty("executionTimeCompliance").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("NOT_VERIFIED");
+        Assert.True(schemas.GetProperty("RepairAttemptReviewInput").GetProperty("properties").GetProperty("fastTrackOfflineAcceptance").GetProperty("nullable").GetBoolean());
         Assert.True(schemas.GetProperty("RepairExecutionEventTimeFact").GetProperty("properties").GetProperty("sync").GetProperty("nullable").GetBoolean());
         var acceptance = schemas.GetProperty("NormalOfflineAcceptance").GetProperty("properties");
         acceptance.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("basis", "evidenceReviewed", "originalTimeUnverifiedAcknowledged", "afterEvidenceConfirmed");

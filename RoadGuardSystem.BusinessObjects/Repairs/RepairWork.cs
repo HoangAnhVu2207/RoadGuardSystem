@@ -373,6 +373,26 @@ public sealed class RepairItem
         var time = EventTime(at); ReviewedBy = actor; ReviewedAt = time; State = RepairItemState.Reviewed;
     }
 
+    public void ReviewFastTrackOffline(Guid actor, UserRoleCode role, DateTimeOffset at,
+        IReadOnlyList<RepairEvidenceReference> effectiveEvidence, FastTrackOfflineReviewContext context, string reason)
+    {
+        ArgumentNullException.ThrowIfNull(context); ArgumentNullException.ThrowIfNull(effectiveEvidence);
+        RepairGuards.Actor(actor, role, UserRoleCode.ProjectManager); Require(RepairItemState.Submitted);
+        var latest = _attempts[^1];
+        if (Mode != RepairMode.FastTrack || context.ItemId != Id || context.AttemptId != latest.Id ||
+            CurrentAttemptId != context.AttemptId || CurrentBindingId is null ||
+            context.CrewId != CrewId || context.CrewId != latest.CrewId || context.TaskId != latest.TaskId ||
+            context.AssignmentId != latest.AssignmentId || context.AuthorizationId != latest.AuthorizationId ||
+            context.AuthorizationId == Guid.Empty || context.EligibilityId == Guid.Empty ||
+            context.StartEffectId != CurrentExecutionStartId || context.FinishEffectId != CurrentExecutionFinishId ||
+            context.StartHash.Length != 64 || context.FinishHash.Length != 64 || !context.Acceptance.IsValid("ACCEPT", reason) ||
+            !latest.Performed || latest.TimeProvenance != RepairTimeProvenance.Uncertain || latest.StartedAt is not null || latest.FinishedAt is not null ||
+            !effectiveEvidence.Any(file => file.Purpose == RepairEvidencePurpose.After) ||
+            effectiveEvidence.Any(file => !file.Verified || !file.Related || file.Purpose == RepairEvidencePurpose.After && file.CapturedAt is null))
+            throw new InvalidOperationException("FastTrack signed evidence review requires retained authority and explicit unverified-time result acceptance.");
+        var time = EventTime(at); ReviewedBy = actor; ReviewedAt = time; State = RepairItemState.Reviewed;
+    }
+
     public RepairDecision Confirm(Guid id, Guid actor, UserRoleCode role, string reason, DateTimeOffset at,
         Guid? previousObligationHeadDecisionId = null)
     {

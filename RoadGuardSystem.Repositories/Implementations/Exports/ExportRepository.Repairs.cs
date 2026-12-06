@@ -61,7 +61,8 @@ public sealed partial class ExportRepository
                 row.At,
                 row.ChecklistVersion,
                 row.PlanHash,
-                normalOfflineAcceptance = RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewDecisionFact.Read(row.AssessmentFactsJson)
+                normalOfflineAcceptance = RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewDecisionFact.Read(row.AssessmentFactsJson),
+                fastTrackOfflineAcceptance = RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact.Read(row.AssessmentFactsJson)
             }, ExportSerialization.Options)).ToArray());
     }
 }

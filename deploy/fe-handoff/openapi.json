@@ -43844,7 +43844,7 @@
             }
           },
           "409": {
-            "description": "Error codes: concurrency_conflict, evidence_pending, evidence_version_mismatch, formal_intake_source_conflict, idempotency_key_reused, invalid_state_transition, project_not_active, repair_anchor_not_ready, repair_review_after_evidence_required, repair_review_evidence_source_conflict, repair_review_source_insufficient, submission_lineage_conflict.",
+            "description": "Error codes: concurrency_conflict, evidence_pending, evidence_version_mismatch, formal_intake_source_conflict, idempotency_key_reused, invalid_state_transition, project_not_active, repair_anchor_not_ready, repair_review_after_evidence_required, repair_review_evidence_source_conflict, repair_review_source_insufficient, submission_lineage_conflict, fast_track_offline_review_not_applicable, fast_track_offline_review_not_pending, fast_track_offline_binding_stale, fast_track_offline_execution_source_required, fast_track_offline_signed_source_required, fast_track_offline_time_declaration_conflict, fast_track_offline_authority_source_invalid, fast_track_offline_original_window_conflict, fast_track_offline_policy_stale, fast_track_offline_eligibility_source_invalid, fast_track_offline_coverage_stale, fast_track_offline_time_metadata_conflict.",
             "headers": {
               "X-Correlation-ID": {
                 "description": "Request correlation UUID, emitted by middleware on all responses.",
@@ -81197,6 +81197,15 @@
             ],
             "description": "Optional NORMAL Offline evidence basis. Requires ACCEPT, all acknowledgments true and a reason with at least 10 letters/digits. Legacy ACCEPT time guards remain.",
             "nullable": true
+          },
+          "fastTrackOfflineAcceptance": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FastTrackOfflineAcceptance"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -87288,6 +87297,15 @@
           },
           "normalOfflineAcceptance": {
             "$ref": "#/components/schemas/NormalOfflineReviewDecisionFact"
+          },
+          "fastTrackOfflineAcceptance": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FastTrackOfflineReviewDecisionFact"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -89799,6 +89817,15 @@
           "serverNow": {
             "type": "string",
             "format": "date-time"
+          },
+          "offlineReview": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FastTrackOfflineReviewAvailabilityFact"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -89817,6 +89844,223 @@
           },
           "durableAcknowledgment": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FastTrackOfflineAcceptance": {
+        "required": [
+          "afterEvidenceConfirmed",
+          "authorizationWindowReviewed",
+          "basis",
+          "evidenceReviewed",
+          "originalTimeUnverifiedAcknowledged"
+        ],
+        "type": "object",
+        "properties": {
+          "basis": {
+            "enum": [
+              "FT_SIGNED_EVIDENCE_REVIEW_V1"
+            ],
+            "type": "string",
+            "description": "Explicit FT result review only. Original execution times stay unverified; does not extend execution authority.",
+            "nullable": true
+          },
+          "evidenceReviewed": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "originalTimeUnverifiedAcknowledged": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "afterEvidenceConfirmed": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "authorizationWindowReviewed": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FastTrackOfflineReviewAvailabilityFact": {
+        "type": "object",
+        "properties": {
+          "eligible": {
+            "type": "boolean"
+          },
+          "missingReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "currentDecision": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FastTrackOfflineReviewDecisionFact"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "FastTrackOfflineReviewDecisionFact": {
+        "type": "object",
+        "properties": {
+          "reviewId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "basis": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "responsibilityProjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "confirmations": {
+            "$ref": "#/components/schemas/FastTrackOfflineAcceptance"
+          },
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bindingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attemptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intakeLinkId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "submissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "submissionHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "originalCrewId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startEffectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finishEffectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "finishHash": {
+            "type": "string",
+            "nullable": true
+          },
+          "startAdmissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finishAdmissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "authorizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "eligibilityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "coverageMappingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "policyRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "originalWindowStart": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "originalWindowEnd": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startServerReceivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishServerReceivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "originalTimeVerified": {
+            "enum": [
+              false
+            ],
+            "type": "boolean",
+            "description": "Always false for this result-acceptance policy; never a time attestation."
+          },
+          "executionTimeCompliance": {
+            "enum": [
+              "NOT_VERIFIED"
+            ],
+            "type": "string",
+            "description": "Actual offline execution timing compliance is not established by this decision.",
+            "nullable": true
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NormalOfflineReviewedEvidenceFact"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false

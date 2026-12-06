@@ -6847,6 +6847,63 @@
         "REPLAYED"
       ],
       "description": "Stored durable signed result; does not establish original time or review readiness."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance",
+      "property": "basis",
+      "enum": [
+        "FT_SIGNED_EVIDENCE_REVIEW_V1"
+      ],
+      "description": "Explicit FT result review only. Original execution times stay unverified; does not extend execution authority.",
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact",
+      "property": "originalTimeVerified",
+      "enum": [
+        false
+      ],
+      "description": "Always false for this result-acceptance policy; never a time attestation."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact",
+      "property": "executionTimeCompliance",
+      "enum": [
+        "NOT_VERIFIED"
+      ],
+      "description": "Actual offline execution timing compliance is not established by this decision."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance",
+      "property": "evidenceReviewed",
+      "enum": [
+        true
+      ],
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance",
+      "property": "originalTimeUnverifiedAcknowledged",
+      "enum": [
+        true
+      ],
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance",
+      "property": "afterEvidenceConfirmed",
+      "enum": [
+        true
+      ],
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance",
+      "property": "authorizationWindowReviewed",
+      "enum": [
+        true
+      ],
+      "required": true
     }
   ],
   "queryParameters": [
@@ -7402,6 +7459,15 @@
               "clrType": "RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance"
             }
           ]
+        },
+        "fastTrackOfflineAcceptance": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance"
+            }
+          ]
         }
       }
     },
@@ -7413,6 +7479,15 @@
           "allOf": [
             {
               "clrType": "RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance"
+            }
+          ]
+        },
+        "fastTrackOfflineAcceptance": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance"
             }
           ]
         }
@@ -7505,6 +7580,58 @@
           "allOf": [
             {
               "clrType": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeObservation"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackExecutionTimeFact": {
+      "properties": {
+        "offlineReview": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewAvailabilityFact"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewAvailabilityFact": {
+      "properties": {
+        "currentDecision": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.DTOs.Repairs.RepairReviewHistoryView": {
+      "properties": {
+        "fastTrackOfflineAcceptance": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.Repositories.Repairs.RepairReviewHistoryFact": {
+      "properties": {
+        "fastTrackOfflineAcceptance": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact"
             }
           ]
         }

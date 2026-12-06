@@ -19,20 +19,27 @@ internal static class NormalOfflineReviewSource
         NormalOfflineSignedSource.Admission? FinishAdmission = null, RepairEvidenceReference[]? Evidence = null,
         NormalOfflineReviewedEvidenceFact[]? EvidenceFacts = null);
 
-    internal static async Task<Sources> ReadAsync(RoadGuardDbContext db, TimeProvider clock, RepairItem item, CancellationToken token)
+    internal static Task<Sources> ReadAsync(RoadGuardDbContext db, TimeProvider clock, RepairItem item, CancellationToken token)
+        => ReadCoreAsync(db, clock, item, false, token);
+
+    internal static Task<Sources> ReadFastTrackAsync(RoadGuardDbContext db, TimeProvider clock, RepairItem item, CancellationToken token)
+        => ReadCoreAsync(db, clock, item, true, token);
+
+    private static async Task<Sources> ReadCoreAsync(RoadGuardDbContext db, TimeProvider clock, RepairItem item, bool fastTrack, CancellationToken token)
     {
-        if (item.Mode != RepairMode.Normal) return new("normal_offline_review_not_applicable");
+        var mode = fastTrack ? RepairMode.FastTrack : RepairMode.Normal;
+        if (item.Mode != mode) return new(fastTrack ? "fast_track_offline_review_not_applicable" : "normal_offline_review_not_applicable");
         if (item.State != RepairItemState.Submitted || item.CurrentReviewId is not null || item.CurrentAttemptId is null ||
             item.CurrentIntakeLinkId is null || item.EffectiveIntakeSubmissionId is null || item.SupersededByItemId is not null)
-            return new("normal_offline_review_not_pending");
+            return new(fastTrack ? "fast_track_offline_review_not_pending" : "normal_offline_review_not_pending");
         var binding = await db.Set<RepairFieldTaskBinding>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == item.CurrentBindingId && x.ProjectId == item.ProjectId &&
-            x.ItemId == item.Id && x.ObligationId == item.ObligationId && x.DefectId == item.DefectId && x.CrewId == item.CrewId && x.Mode == RepairMode.Normal, token);
-        if (binding is null || item.ApprovedBy is null || item.ApprovedPlanHash != binding.PlanHash || item.ProposalPlanHash != binding.PlanHash ||
-            item.ChecklistVersion != binding.ChecklistVersion) return new("normal_plan_not_approved");
+            x.ItemId == item.Id && x.ObligationId == item.ObligationId && x.DefectId == item.DefectId && x.CrewId == item.CrewId && x.Mode == mode, token);
+        if (binding is null || !fastTrack && (item.ApprovedBy is null || item.ApprovedPlanHash != binding.PlanHash) || item.ProposalPlanHash != binding.PlanHash ||
+            item.ChecklistVersion != binding.ChecklistVersion) return new(fastTrack ? "fast_track_offline_binding_stale" : "normal_plan_not_approved");
         var validTask = await (from task in db.FieldInspectionTasks.AsNoTracking()
                                join assignment in db.FieldInspectionAssignments.AsNoTracking() on binding.AssignmentId equals assignment.Id
                                where task.Id == binding.TaskId && task.ProjectId == item.ProjectId && task.DefectId == item.DefectId && task.RepairItemId == item.Id &&
-                                   task.TaskMode == "NORMAL" && task.Status == RoadGuardSystem.aBusinessObjects.Commons.FieldInspectionTaskStatus.Submitted &&
+                                   task.TaskMode == (fastTrack ? "CONDITIONAL_FT" : "NORMAL") && task.Status == RoadGuardSystem.aBusinessObjects.Commons.FieldInspectionTaskStatus.Submitted &&
                                    assignment.FieldInspectionTaskId == task.Id && assignment.AssignedToUserId == binding.CrewId &&
                                    assignment.Status == RoadGuardSystem.aBusinessObjects.Commons.FieldInspectionAssignmentStatus.Active && assignment.EndedAt == null
                                select task.Id).AnyAsync(token);
@@ -54,14 +61,14 @@ internal static class NormalOfflineReviewSource
         if (attempt is null || !attempt.Performed || attempt.TimeProvenance != RepairTimeProvenance.Uncertain || attempt.StartedAt is not null || attempt.FinishedAt is not null ||
             start is null || finish is null || finish.ExecutionStartId != start.Id || start.TimeProvenance != RepairTimeProvenance.Uncertain ||
             finish.TimeProvenance != RepairTimeProvenance.Uncertain || start.VerifiedOriginalAt is not null || finish.VerifiedOriginalAt is not null)
-            return new("normal_offline_execution_source_required");
+            return new(fastTrack ? "fast_track_offline_execution_source_required" : "normal_offline_execution_source_required");
         var startProof = await NormalOfflineSignedSource.ReadAsync(db, binding, start.Id, start.OriginId, start.OperationOriginId, start.ContentHash, "REPAIR_EXECUTION_START", token);
         var finishProof = await NormalOfflineSignedSource.ReadAsync(db, binding, finish.Id, finish.OriginId, finish.OperationOriginId, finish.ContentHash, "REPAIR_EXECUTION_FINISH", token);
-        if (startProof is null || finishProof is null) return new("normal_offline_signed_source_required");
+        if (startProof is null || finishProof is null) return new(fastTrack ? "fast_track_offline_signed_source_required" : "normal_offline_signed_source_required");
         var now = clock.GetUtcNow();
         if (finish.ClaimedAt < start.ClaimedAt || start.ClaimedAt > start.ServerReceivedAt || finish.ClaimedAt > finish.ServerReceivedAt ||
             start.ServerReceivedAt > finish.ServerReceivedAt || finish.ServerReceivedAt > submission.ServerReceivedAt)
-            return new("normal_offline_time_declaration_conflict");
+            return new(fastTrack ? "fast_track_offline_time_declaration_conflict" : "normal_offline_time_declaration_conflict");
         var reasons = JsonSerializer.Deserialize<string[]>(submission.MissingReasonsJson, Json);
         var payload = JsonSerializer.Deserialize<RepairFieldSubmissionData>(submission.PayloadJson, Json);
         if (reasons is not { Length: 1 } || reasons[0] != "AFTER_ATTEMPT_BINDING_UNAVAILABLE" || payload is null ||

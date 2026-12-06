@@ -42,7 +42,8 @@ public sealed partial class RepairWorkflowRepository
                 row.SubmissionContentHash, row.ActorId, HistoryRole(row.Role), row.Decision, row.Reason, row.At,
                 item.CurrentReviewId == row.Id && item.CurrentAttemptId == row.AttemptId &&
                 item.CurrentIntakeLinkId == row.IntakeLinkId && item.EffectiveIntakeSubmissionId == row.SubmissionId,
-                RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewDecisionFact.Read(row.AssessmentFactsJson))).ToArray();
+                RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewDecisionFact.Read(row.AssessmentFactsJson),
+                RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact.Read(row.AssessmentFactsJson))).ToArray();
         return HistoryView(item, view) with { IntakeSubmissions = links, AttemptReviews = reviews, TaskBindings = bindings };
     }
     public async Task<RepairWorkflowResult> ReadSourceTaskAsync(Guid actor, UserRoleCode role, Guid project,

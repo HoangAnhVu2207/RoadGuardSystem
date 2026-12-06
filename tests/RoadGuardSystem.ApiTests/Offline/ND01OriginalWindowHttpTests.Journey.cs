@@ -159,9 +159,13 @@ public sealed partial class ND01OriginalWindowHttpTests
             Assert.Equal(beforeCounts, await Counts());
             Assert.Equal(beforeReviewVersion, (await Read(pm, itemPath)).GetProperty("version").GetString());
             Assert.Equal("Submitted", (await Read(pm, itemPath)).GetProperty("state").GetString());
+            await AcceptSignedResult(factory, db, state, pmName, crew, supervisor, pm, itemPath, taskPath, execution, accept);
         }
         else
         {
+            using var offlineOnOnline = await H5OfflinePositiveHttpTests.PostAsync(pm, execution + "/attempts/reviews",
+                accept with { FastTrackOfflineAcceptance = new(FastTrackOfflineAcceptance.Policy, true, true, true, true) }, beforeReviewVersion);
+            Assert.Equal("fast_track_offline_execution_source_required", (await Wire(offlineOnOnline, 409)).GetProperty("code").GetString());
             var key = Guid.NewGuid().ToString();
             using var accepted = await Review(key);
             var result = await Wire(accepted, 201);
@@ -180,7 +184,7 @@ public sealed partial class ND01OriginalWindowHttpTests
         }
         Assert.Equal(1, await db.Set<RepairExecutionStart>().CountAsync(x => x.ItemId == state.Item));
         Assert.Equal(1, await db.Set<RepairExecutionFinish>().CountAsync(x => x.ItemId == state.Item));
-        output.WriteLine($"FastTrack {(fullSigned ? "full-signed BLOCKED" : "hybrid ACCEPTED")}: SQL + real MinIO; HTTP in-process TestServer; no Android/runtime acceptance.");
+        output.WriteLine($"FastTrack {(fullSigned ? "full-signed strict ACCEPT blocked; explicit evidence result accepted with original time unverified" : "hybrid ACCEPTED")}: SQL + real MinIO; HTTP in-process TestServer; no Android/runtime acceptance.");
 
         async Task Sync(OfflineOperationInput op)
         {

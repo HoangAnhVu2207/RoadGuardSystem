@@ -34,7 +34,8 @@ public sealed record RepairAttemptSubmitInput(Guid FieldSubmissionId, string Exp
 public sealed record RepairAttemptSupplementInput(Guid FieldSubmissionId, string ExpectedContentHash);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairAttemptReviewInput(Guid FieldSubmissionId, string Decision, string Reason,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance? NormalOfflineAcceptance = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance? NormalOfflineAcceptance = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance? FastTrackOfflineAcceptance = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairItemCancelInput(string Reason, FieldHandoverInput? Handover);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

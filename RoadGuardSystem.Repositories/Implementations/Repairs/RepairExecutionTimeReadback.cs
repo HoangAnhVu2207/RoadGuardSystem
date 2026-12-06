@@ -77,8 +77,16 @@ internal static class RepairExecutionTimeReadback
             var now = clock.GetUtcNow();
             var window = authorization?.VerifiedStartedAt is not { } began || authorization.ExpiresAt is not { } expiry
                 ? "UNPROVEN" : now < began ? "NOT_YET_OPEN" : now >= expiry ? "EXPIRED" : "OPEN";
+            var retrospective = await FastTrackOfflineReviewSource.ReadAsync(db, clock, item, token);
+            var ftDecision = currentReview is not null && item.State is RepairItemState.Reviewed or RepairItemState.Confirmed
+                ? FastTrackOfflineReviewDecisionFact.Read(currentReview.AssessmentFactsJson) : null;
+            if (ftDecision is not null && (ftDecision.ReviewId != currentReview!.Id || ftDecision.ItemId != item.Id ||
+                ftDecision.AttemptId != item.CurrentAttemptId || ftDecision.IntakeLinkId != item.CurrentIntakeLinkId ||
+                ftDecision.SubmissionId != item.EffectiveIntakeSubmissionId || ftDecision.SubmissionHash != currentReview.SubmissionContentHash ||
+                ftDecision.BindingId != binding.Id)) ftDecision = null;
             fastTrack = new("HYBRID", reasons.Count == 0 ? "TIME_SOURCES_ESTABLISHED" : "INCOMPLETE",
-                authorization?.Id, authorization?.VerifiedStartedAt, authorization?.ExpiresAt, window, now);
+                authorization?.Id, authorization?.VerifiedStartedAt, authorization?.ExpiresAt, window, now,
+                new(retrospective.Code is null, retrospective.Code is null ? [] : [retrospective.Code], ftDecision));
         }
         return new(binding.Id, binding.TaskId, binding.AssignmentId,
             start is null ? null : new(start.Id, start.OriginId, start.OriginalActorId, start.ContentHash, start.ClaimedAt, start.ServerReceivedAt, start.VerifiedOriginalAt, Provenance(start.TimeProvenance), await OfflineTimeAssessmentReadback.ReadAsync(db, item.ProjectId, start.Id, start.OriginId, start.OriginalActorId, binding.TaskId, binding.AssignmentId, start.ContentHash, token), await OfflineTimeAssessmentReadback.ReadSyncAsync(db, item.ProjectId, start.Id, start.OriginId, start.OriginalActorId, binding.TaskId, binding.AssignmentId, start.ContentHash, token)),

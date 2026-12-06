@@ -1,5 +1,7 @@
 # Signed FastTrack — Hybrid và giới hạn thời gian
 
+**Cập nhật 2026-12-07:** [Policy nghiệm thu kết quả Full Signed](FAST-TRACK-OFFLINE-EVIDENCE-ACCEPTANCE.md) bổ sung đường PM review tường minh và readback/history cho hồ sơ đủ nguồn. Những câu dưới đây nói “chưa có đường recovery/ACCEPT Full Signed” mô tả checkpoint 2026-12-06 và **ACCEPT mặc định không có policy mới**. Giới hạn không xác minh được giờ gốc vẫn giữ nguyên. Không lấy tài liệu lịch sử này để bỏ qua hướng dẫn mới.
+
 Ngày quyết định owner: 2026-12-06. Quyết định mới trong task này, không phải khẳng định tài liệu lịch sử đã cho phép. Base `a0a933a2965469579b5d3a814a5d46fe22137386`. Không migration, không thay guard ghi, không cập nhật Ubuntu hoặc dữ liệu app. Android report `Offline.md` là bằng chứng do Mobile cung cấp; không xác minh binary `4484d55` trong lượt này.
 
 ## Luồng được hỗ trợ

@@ -97,9 +97,23 @@ internal sealed partial class Fixture
             var replayStep = journal.Steps[name + ":review"];
             var replay = await SendAsync("pm-a", replayStep.Path, replayStep.Input, replayStep.Key, replayStep.Version, fullSigned ? 409 : 200);
             Require(fullSigned || replay.Body.GetProperty("reviewId").GetGuid() == review.Body.GetProperty("reviewId").GetGuid(), "Review replay changed identity.");
+            if (fullSigned)
+            {
+                var eligibility = (await SendAsync("crew-a", taskPath)).Body.GetProperty("repairContext").GetProperty("executionTime").GetProperty("fastTrack").GetProperty("offlineReview");
+                Require(eligibility.GetProperty("eligible").GetBoolean(), "Signed evidence review unavailable; inspect exact current missingReasons.");
+                reviewBody = reviewBody with { FastTrackOfflineAcceptance = new(FastTrackOfflineAcceptance.Policy, true, true, true, true) };
+                review = await OnceAsync("pm-a", name + ":evidence-review", execution + "/attempts/reviews", reviewBody, await ItemETag());
+                var receipt = journal.Steps[name + ":evidence-review"];
+                var acceptedReplay = await SendAsync("pm-a", receipt.Path, receipt.Input, receipt.Key, receipt.Version, 200);
+                Require(acceptedReplay.Body.GetProperty("reviewId").GetGuid() == review.Body.GetProperty("reviewId").GetGuid(), "Signed evidence review replay differs.");
+                var currentTime = (await SendAsync("crew-a", taskPath)).Body.GetProperty("repairContext").GetProperty("executionTime");
+                var decision = currentTime.GetProperty("fastTrack").GetProperty("offlineReview").GetProperty("currentDecision");
+                Require(!decision.GetProperty("originalTimeVerified").GetBoolean() && decision.GetProperty("executionTimeCompliance").GetString() == "NOT_VERIFIED", "Evidence review must not attest original time.");
+                time = currentTime;
+            }
             var final = await SendAsync("pm-a", itemPath);
-            Require(final.Body.GetProperty("state").GetString() == (fullSigned ? "Submitted" : "Reviewed"), "Journey final state differs.");
-            journal.Smoke.Add(name, JsonSerializer.SerializeToElement(new { taskId = task, itemId = item, workflow = fullSigned ? "FULL_SIGNED_BLOCKED" : "HYBRID_ACCEPTED", reviewStatus = review.Status, executionTime = time, finalState = final.Body.GetProperty("state").GetString() }, Json));
+            Require(final.Body.GetProperty("state").GetString() == "Reviewed", "Journey final state differs.");
+            journal.Smoke.Add(name, JsonSerializer.SerializeToElement(new { taskId = task, itemId = item, workflow = fullSigned ? "FULL_SIGNED_EVIDENCE_ACCEPTED_TIME_UNVERIFIED" : "HYBRID_ACCEPTED", reviewStatus = review.Status, executionTime = time, finalState = final.Body.GetProperty("state").GetString() }, Json));
             await SaveAsync();
 
             async Task<string?> ItemETag() => (await SendAsync("pm-a", itemPath)).ETag;

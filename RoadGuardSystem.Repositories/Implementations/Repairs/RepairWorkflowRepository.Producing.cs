@@ -103,7 +103,9 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 command.ItemId, command.TaskId, ct), async ct =>
             {
                 if (command.Input.Decision is not ("SUPPLEMENT" or "ACCEPT") || string.IsNullOrWhiteSpace(command.Input.Reason) ||
-                    command.Input.Reason.Length > 2000 || command.Input.NormalOfflineAcceptance is { } confirmation && !confirmation.IsValid(command.Input.Decision, command.Input.Reason)) Deny(400, "validation_error");
+                    command.Input.Reason.Length > 2000 || command.Input.NormalOfflineAcceptance is { } confirmation && !confirmation.IsValid(command.Input.Decision, command.Input.Reason) ||
+                    command.Input.FastTrackOfflineAcceptance is { } ftConfirmation && !ftConfirmation.IsValid(command.Input.Decision, command.Input.Reason) ||
+                    command.Input.NormalOfflineAcceptance is not null && command.Input.FastTrackOfflineAcceptance is not null) Deny(400, "validation_error");
                 var package = await LockedPackage(command.PackageId, ct);
                 await FreshAnchor(package.ProjectId, package.DefectId, ct, command.ItemId);
                 var item = package.Items.Single(row => row.Id == command.ItemId);
@@ -132,6 +134,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 var evidence = new List<RepairEvidenceReference>();
                 var reviewIdentity = Guid.NewGuid();
                 NormalOfflineReviewDecisionFact? offlineDecision = null;
+                FastTrackOfflineReviewDecisionFact? fastTrackDecision = null;
                 var offlineAcceptance = command.Input.NormalOfflineAcceptance;
                 if (offlineAcceptance is not null)
                 {
@@ -153,7 +156,32 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                         executionFinish.Id, executionFinish.OriginId, executionFinish.ContentHash, checkedSource.StartAdmission!.AdmissionId, checkedSource.FinishAdmission!.AdmissionId,
                         checkedSource.StartAdmission.ImporterId, checkedSource.FinishAdmission.ImporterId, false, checkedSource.EvidenceFacts!);
                 }
-                if (command.Input.Decision == "ACCEPT" && offlineAcceptance is null)
+                if (command.Input.FastTrackOfflineAcceptance is { } ftAcceptance)
+                {
+                    var checkedFt = await FastTrackOfflineReviewSource.ReadAsync(db, clock, item, ct);
+                    if (checkedFt.Code is not null) Deny(409, checkedFt.Code);
+                    var execution = checkedFt.Execution!;
+                    var executionStart = execution.Start!; var executionFinish = execution.Finish!;
+                    await db.Entry(item).Collection(row => row.Attempts).LoadAsync(ct);
+                    evidence.AddRange(execution.Evidence!);
+                    try
+                    {
+                        item.ReviewFastTrackOffline(command.ActorId, command.Role, now, evidence,
+                            new(item.Id, link.AttemptId, binding.TaskId, binding.AssignmentId, binding.CrewId,
+                                executionStart.Id, executionFinish.Id, executionStart.ContentHash, executionFinish.ContentHash,
+                                checkedFt.Authorization!.Id, checkedFt.Eligibility!.Id, ftAcceptance), command.Input.Reason);
+                    }
+                    catch (InvalidOperationException) { Deny(409, "repair_review_source_insufficient"); }
+                    fastTrackDecision = new(reviewIdentity, FastTrackOfflineAcceptance.Policy, command.ActorId, command.ProjectId,
+                        now, command.Input.Reason, ftAcceptance, item.Id, binding.Id, binding.TaskId, binding.AssignmentId,
+                        link.AttemptId, link.Id, submission.Id, submission.ContentHash, binding.CrewId,
+                        executionStart.Id, executionFinish.Id, executionStart.ContentHash, executionFinish.ContentHash,
+                        execution.StartAdmission!.AdmissionId, execution.FinishAdmission!.AdmissionId,
+                        checkedFt.Authorization!.Id, checkedFt.Eligibility!.Id, checkedFt.CoverageMappingId!.Value, binding.PolicyRevisionId!.Value,
+                        checkedFt.Authorization.VerifiedStartedAt!.Value, checkedFt.Authorization.ExpiresAt!.Value,
+                        executionStart.ServerReceivedAt, executionFinish.ServerReceivedAt, false, "NOT_VERIFIED", execution.EvidenceFacts!);
+                }
+                if (command.Input.Decision == "ACCEPT" && offlineAcceptance is null && fastTrackDecision is null)
                 {
                     var reasons = JsonSerializer.Deserialize<string[]>(submission.MissingReasonsJson, Json);
                     var payload = JsonSerializer.Deserialize<RepairFieldSubmissionData>(submission.PayloadJson, Json);
@@ -224,7 +252,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                     binding.ChecklistVersion, command.ActorId, command.Role, command.Input.Decision, command.Input.Reason,
                     now, command.Input.Decision == "ACCEPT",
                     command.Input.Decision == "ACCEPT" ? RepairFactState.Confirmed : RepairFactState.Unknown,
-                    ReviewFactsJson(source.Id, source.ReceiptActivation, evidence, link.ExecutionFinishId, offlineDecision));
+                    ReviewFactsJson(source.Id, source.ReceiptActivation, evidence, link.ExecutionFinishId, offlineDecision, fastTrackDecision));
                 db.AddRange(source, review);
                 native.Transition(command.Input.Decision == "ACCEPT" ? FieldInspectionTaskStatus.Completed :
                     FieldInspectionTaskStatus.SupplementRequired);
@@ -267,7 +295,8 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                         fieldReviewId = source.Id,
                         submissionId = submission.Id,
                         link.ReviewClockId,
-                        normalOfflineAcceptance = offlineDecision
+                        normalOfflineAcceptance = offlineDecision,
+                        fastTrackOfflineAcceptance = fastTrackDecision
                     });
                 await db.SaveChangesAsync(ct);
                 return (review.Id, new ProducingOutcome<RepairAttemptReviewFact>(
@@ -645,7 +674,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
             }, cancellationToken);
 
     private static string ReviewFactsJson(Guid fieldReviewId, string receiptActivation, List<RepairEvidenceReference> evidence,
-        Guid? finishId, NormalOfflineReviewDecisionFact? offlineDecision)
+        Guid? finishId, NormalOfflineReviewDecisionFact? offlineDecision, FastTrackOfflineReviewDecisionFact? fastTrackDecision)
     {
         var facts = JsonSerializer.SerializeToElement(new
         {
@@ -654,9 +683,10 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
             evidence = evidence.Select(row => new { row.FileId, row.FileVersion, row.Hash, row.Purpose, row.SourceId, row.CapturedAt }),
             finishId
         }, Json);
-        if (offlineDecision is null) return facts.GetRawText();
+        if (offlineDecision is null && fastTrackDecision is null) return facts.GetRawText();
         var document = System.Text.Json.Nodes.JsonNode.Parse(facts.GetRawText())!.AsObject();
-        document["normalOfflineAcceptance"] = JsonSerializer.SerializeToNode(offlineDecision, Json);
+        if (offlineDecision is not null) document["normalOfflineAcceptance"] = JsonSerializer.SerializeToNode(offlineDecision, Json);
+        if (fastTrackDecision is not null) document["fastTrackOfflineAcceptance"] = JsonSerializer.SerializeToNode(fastTrackDecision, Json);
         return document.ToJsonString(Json);
     }
 

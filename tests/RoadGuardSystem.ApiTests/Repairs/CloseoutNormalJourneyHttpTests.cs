@@ -274,6 +274,12 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
         if (signedOffline)
         {
             var executionTime = initialContext.GetProperty("executionTime");
+            using var wrongFtPolicy = await Send(pm, executionPath + "/attempts/reviews",
+                new RepairAttemptReviewInput(submissionId, "ACCEPT", "NORMAL must not use a FastTrack result acceptance policy",
+                    FastTrackOfflineAcceptance: new(FastTrackOfflineAcceptance.Policy, true, true, true, true)),
+                Guid.NewGuid().ToString(), await Version(pm, itemPath));
+            Assert.Equal(HttpStatusCode.Conflict, wrongFtPolicy.StatusCode);
+            Assert.Equal("fast_track_offline_review_not_applicable", (await wrongFtPolicy.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
             Assert.Equal("UNCERTAIN", executionTime.GetProperty("start").GetProperty("timeProvenance").GetString());
             Assert.Equal("UNCERTAIN", executionTime.GetProperty("finish").GetProperty("timeProvenance").GetString());
             Assert.Equal(JsonValueKind.Null, executionTime.GetProperty("finish").GetProperty("verifiedOriginalAt").ValueKind);

@@ -14,7 +14,8 @@ public sealed record RepairExecutionSyncFact(string State, bool DurableAcknowled
 // Time-only preflight, never a substitute for eligibility, evidence or current review authority.
 public sealed record FastTrackExecutionTimeFact(string SupportedWorkflow, string TimeReadiness,
     Guid? AuthorizationId, DateTimeOffset? OriginalVerifiedStart, DateTimeOffset? ExecutionExpiresAt,
-    string WindowState, DateTimeOffset ServerNow);
+    string WindowState, DateTimeOffset ServerNow,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackOfflineReviewAvailabilityFact? OfflineReview = null);
 
 public sealed record RepairAttemptTimeSnapshotFact(Guid AttemptId, Guid EffectiveSubmissionId,
     DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string TimeProvenance);

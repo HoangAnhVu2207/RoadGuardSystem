@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)][ValidateSet('Start', 'AddCases', 'Smoke', 'Status', 'Cleanup')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Start', 'AddCases', 'Smoke', 'Journey', 'Status', 'Cleanup')][string]$Action,
     [Parameter(Mandatory)][string]$StateDirectory,
     [ValidateRange(1024,65535)][int]$ApiPort = 18194,
     [ValidateRange(1024,65535)][int]$StoragePort = 19194,
@@ -128,7 +128,7 @@ try {
         if ($info[0].Config.Labels.'roadguard.mobile-signed.owner' -cne $record.owner -or $info[0].State.Running) { throw 'Fixture helper is unowned or already running; no competing writer.' }
         InvokeOwnedDocker -Arguments @('container','rm',$id)
     }
-    $command = if ($Action -eq 'Smoke') {'smoke'} elseif ($Action -eq 'Status') {'status'} else {'prepare'}
+    $command = if ($Action -eq 'Smoke') {'smoke'} elseif ($Action -eq 'Journey') {'journey'} elseif ($Action -eq 'Status') {'status'} else {'prepare'}
     if (-not $CaseSet) { $CaseSet = if ($Action -eq 'Start' -or $Action -eq 'Status') {'initial'} else { $Action.ToLowerInvariant() + '-' + [guid]::NewGuid().ToString('N') } }
     InvokeOwnedDocker ($prefix + @('run','--no-deps','--name',$toolName,'fixture',$command,$CaseSet))
     InvokeOwnedDocker -Arguments @('cp',($toolName + ':/progress/manifest.json'),(Join-Path $state 'manifest.json'))

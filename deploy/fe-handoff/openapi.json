@@ -73496,7 +73496,7 @@
                 "$ref": "#/components/schemas/RepairExecutionTimeFact"
               }
             ],
-            "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review.",
+            "description": "GET-only NORMAL/FastTrack execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review.",
             "nullable": true
           }
         },
@@ -82073,6 +82073,15 @@
               }
             ],
             "nullable": true
+          },
+          "fastTrack": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FastTrackExecutionTimeFact"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -82126,6 +82135,15 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/OfflineTimeAssessment"
+              }
+            ],
+            "nullable": true
+          },
+          "sync": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepairExecutionSyncFact"
               }
             ],
             "nullable": true
@@ -82463,7 +82481,7 @@
                 "$ref": "#/components/schemas/RepairExecutionTimeFact"
               }
             ],
-            "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review.",
+            "description": "GET-only NORMAL/FastTrack execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review.",
             "nullable": true
           }
         },
@@ -89731,6 +89749,77 @@
         },
         "additionalProperties": false,
         "description": "Partial metadata update: omitted field unchanged; explicit null clears model/checklistVersion. At least one mutable field and reason required. Serial immutable."
+      },
+      "FastTrackExecutionTimeFact": {
+        "type": "object",
+        "properties": {
+          "supportedWorkflow": {
+            "enum": [
+              "HYBRID"
+            ],
+            "type": "string",
+            "description": "Supported for actions not yet performed: signed assessment, online START/FINISH. No replacement timestamps for committed claims.",
+            "nullable": true
+          },
+          "timeReadiness": {
+            "enum": [
+              "TIME_SOURCES_ESTABLISHED",
+              "INCOMPLETE"
+            ],
+            "type": "string",
+            "description": "Time-only diagnostics, not evidence readiness, eligibility or permission to ACCEPT.",
+            "nullable": true
+          },
+          "authorizationId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "originalVerifiedStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "executionExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "windowState": {
+            "enum": [
+              "UNPROVEN",
+              "NOT_YET_OPEN",
+              "OPEN",
+              "EXPIRED"
+            ],
+            "type": "string",
+            "description": "Original pinned authorization window at serverNow, not a new grant or full eligibility assessment.",
+            "nullable": true
+          },
+          "serverNow": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RepairExecutionSyncFact": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "enum": [
+              "COMMITTED",
+              "REPLAYED"
+            ],
+            "type": "string",
+            "description": "Stored durable signed result; does not establish original time or review readiness.",
+            "nullable": true
+          },
+          "durableAcknowledgment": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {

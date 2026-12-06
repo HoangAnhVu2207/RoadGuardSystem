@@ -6810,6 +6810,43 @@
       "dto": "RoadGuardSystem.DTOs.Authentication.RegistrationIntentResponseDto",
       "property": "expiresAt",
       "description": "Persisted UTC expiry of the exact OTP/intent generation. Resend cooldown is separate; retry does not extend expiry."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackExecutionTimeFact",
+      "property": "supportedWorkflow",
+      "enum": [
+        "HYBRID"
+      ],
+      "description": "Supported for actions not yet performed: signed assessment, online START/FINISH. No replacement timestamps for committed claims."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackExecutionTimeFact",
+      "property": "timeReadiness",
+      "enum": [
+        "TIME_SOURCES_ESTABLISHED",
+        "INCOMPLETE"
+      ],
+      "description": "Time-only diagnostics, not evidence readiness, eligibility or permission to ACCEPT."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackExecutionTimeFact",
+      "property": "windowState",
+      "enum": [
+        "UNPROVEN",
+        "NOT_YET_OPEN",
+        "OPEN",
+        "EXPIRED"
+      ],
+      "description": "Original pinned authorization window at serverNow, not a new grant or full eligibility assessment."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionSyncFact",
+      "property": "state",
+      "enum": [
+        "COMMITTED",
+        "REPLAYED"
+      ],
+      "description": "Stored durable signed result; does not establish original time or review readiness."
     }
   ],
   "queryParameters": [
@@ -7101,7 +7138,7 @@
               "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact"
             }
           ],
-          "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
+          "description": "GET-only NORMAL/FastTrack execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
         }
       }
     },
@@ -7261,7 +7298,7 @@
               "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact"
             }
           ],
-          "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
+          "description": "GET-only NORMAL/FastTrack execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
         }
       }
     },
@@ -7275,7 +7312,7 @@
               "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact"
             }
           ],
-          "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
+          "description": "GET-only NORMAL/FastTrack execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
         }
       }
     },
@@ -7289,7 +7326,7 @@
               "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact"
             }
           ],
-          "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
+          "description": "GET-only NORMAL/FastTrack execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
         }
       }
     },
@@ -7328,6 +7365,15 @@
           "allOf": [
             {
               "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewAvailabilityFact"
+            }
+          ]
+        },
+        "fastTrack": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackExecutionTimeFact"
             }
           ]
         }
@@ -7406,6 +7452,15 @@
           "allOf": [
             {
               "clrType": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeAssessment"
+            }
+          ]
+        },
+        "sync": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionSyncFact"
             }
           ]
         }

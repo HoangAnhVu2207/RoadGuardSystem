@@ -10,7 +10,6 @@ internal static class RepairExecutionTimeReadback
 {
     internal static async Task<RepairExecutionTimeFact?> ReadAsync(RoadGuardDbContext db, RepairItem item, TimeProvider clock, CancellationToken token)
     {
-        if (item.Mode != RepairMode.Normal) return null;
         var binding = await db.Set<RepairFieldTaskBinding>().AsNoTracking().SingleOrDefaultAsync(x =>
             x.Id == item.CurrentBindingId && x.ItemId == item.Id && x.ProjectId == item.ProjectId &&
             x.DefectId == item.DefectId && x.ObligationId == item.ObligationId && x.CrewId == item.CrewId, token);
@@ -64,12 +63,28 @@ internal static class RepairExecutionTimeReadback
             currentDecision.IntakeLinkId != item.CurrentIntakeLinkId || currentDecision.SubmissionId != item.EffectiveIntakeSubmissionId ||
             currentDecision.SubmissionHash != currentReview.SubmissionContentHash || currentDecision.BindingId != binding.Id || currentDecision.ItemId != item.Id))
             currentDecision = null;
-        var availability = await NormalOfflineReviewSource.ReadAsync(db, clock, item, token);
+        NormalOfflineReviewAvailabilityFact? normal = null;
+        FastTrackExecutionTimeFact? fastTrack = null;
+        if (item.Mode == RepairMode.Normal)
+        {
+            var availability = await NormalOfflineReviewSource.ReadAsync(db, clock, item, token);
+            normal = new(availability.Code is null, availability.Code is null ? [] : [availability.Code], currentDecision);
+        }
+        else if (item.Mode == RepairMode.FastTrack)
+        {
+            var authorization = await db.Set<RepairExecutionAuthorization>().AsNoTracking().SingleOrDefaultAsync(x =>
+                x.Id == binding.AuthorizationId && x.TaskId == binding.TaskId && x.AssignmentId == binding.AssignmentId && x.CrewId == binding.CrewId && x.DefectId == item.DefectId && x.ProjectId == item.ProjectId, token);
+            var now = clock.GetUtcNow();
+            var window = authorization?.VerifiedStartedAt is not { } began || authorization.ExpiresAt is not { } expiry
+                ? "UNPROVEN" : now < began ? "NOT_YET_OPEN" : now >= expiry ? "EXPIRED" : "OPEN";
+            fastTrack = new("HYBRID", reasons.Count == 0 ? "TIME_SOURCES_ESTABLISHED" : "INCOMPLETE",
+                authorization?.Id, authorization?.VerifiedStartedAt, authorization?.ExpiresAt, window, now);
+        }
         return new(binding.Id, binding.TaskId, binding.AssignmentId,
-            start is null ? null : new(start.Id, start.OriginId, start.OriginalActorId, start.ContentHash, start.ClaimedAt, start.ServerReceivedAt, start.VerifiedOriginalAt, Provenance(start.TimeProvenance), await OfflineTimeAssessmentReadback.ReadAsync(db, item.ProjectId, start.Id, start.OriginId, start.OriginalActorId, binding.TaskId, binding.AssignmentId, start.ContentHash, token)),
-            finish is null ? null : new(finish.Id, finish.OriginId, finish.OriginalActorId, finish.ContentHash, finish.ClaimedAt, finish.ServerReceivedAt, finish.VerifiedOriginalAt, Provenance(finish.TimeProvenance), await OfflineTimeAssessmentReadback.ReadAsync(db, item.ProjectId, finish.Id, finish.OriginId, finish.OriginalActorId, binding.TaskId, binding.AssignmentId, finish.ContentHash, token)),
+            start is null ? null : new(start.Id, start.OriginId, start.OriginalActorId, start.ContentHash, start.ClaimedAt, start.ServerReceivedAt, start.VerifiedOriginalAt, Provenance(start.TimeProvenance), await OfflineTimeAssessmentReadback.ReadAsync(db, item.ProjectId, start.Id, start.OriginId, start.OriginalActorId, binding.TaskId, binding.AssignmentId, start.ContentHash, token), await OfflineTimeAssessmentReadback.ReadSyncAsync(db, item.ProjectId, start.Id, start.OriginId, start.OriginalActorId, binding.TaskId, binding.AssignmentId, start.ContentHash, token)),
+            finish is null ? null : new(finish.Id, finish.OriginId, finish.OriginalActorId, finish.ContentHash, finish.ClaimedAt, finish.ServerReceivedAt, finish.VerifiedOriginalAt, Provenance(finish.TimeProvenance), await OfflineTimeAssessmentReadback.ReadAsync(db, item.ProjectId, finish.Id, finish.OriginId, finish.OriginalActorId, binding.TaskId, binding.AssignmentId, finish.ContentHash, token), await OfflineTimeAssessmentReadback.ReadSyncAsync(db, item.ProjectId, finish.Id, finish.OriginId, finish.OriginalActorId, binding.TaskId, binding.AssignmentId, finish.ContentHash, token)),
             attempt, reasons.ToArray(), reasons.Count == 0 ? "NOT_REQUIRED" : reasons.Any(x => x.EndsWith("UNVERIFIED", StringComparison.Ordinal)) ? "NO_SUPPORTED_PROOF_SOURCE" : "SOURCE_NOT_READY",
-            sync?.Id, sync?.OriginalDueAt, new(availability.Code is null, availability.Code is null ? [] : [availability.Code], currentDecision));
+            sync?.Id, sync?.OriginalDueAt, normal, fastTrack);
     }
 
     private static string Provenance(RepairTimeProvenance value) => value switch

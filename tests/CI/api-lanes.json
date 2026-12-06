@@ -2168,7 +2168,9 @@
         "RoadGuardSystem.ApiTests.Inspections.FieldWebReadHttpTests.PersistedCodesCurrentStatusesAndFilteredPagesMatchCrewWithoutChangingReceipts",
         "RoadGuardSystem.ApiTests.Inspections.FieldDueAtHttpTests.ProducersPreserveTheirExistingDueAtRulesAndUtcInstants(mode: \"NORMAL\")",
         "RoadGuardSystem.ApiTests.Inspections.FieldDueAtHttpTests.ProducersPreserveTheirExistingDueAtRulesAndUtcInstants(mode: \"FAST_TRACK\")",
-        "RoadGuardSystem.ApiTests.Offline.OfflineTimeAnchorHttpTests.ServerAnchorsAreOwnedIdempotentReadOnlyOnGetAndRevokedWithDevice"
+        "RoadGuardSystem.ApiTests.Offline.OfflineTimeAnchorHttpTests.ServerAnchorsAreOwnedIdempotentReadOnlyOnGetAndRevokedWithDevice",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.HybridAcceptsButFullSignedExecutionRetainsUnverifiedTime(fullSigned: False)",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.HybridAcceptsButFullSignedExecutionRetainsUnverifiedTime(fullSigned: True)"
       ]
     }
   ]

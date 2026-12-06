@@ -1,5 +1,7 @@
 # Tùng — signed FIELD visit and local Fast Track fixture
 
+2026-12-06 update: [Signed FastTrack Hybrid and time diagnostics](SIGNED-FASTTRACK-HYBRID.md) defines the owner-approved path to PM ACCEPT. The original fixture below proves signed START admission only; it is not full-offline FT acceptance. Persistent fixture `Journey` now uses separate cases to verify Hybrid ACCEPT and full-signed rejection. FIELD behavior below is unchanged.
+
 2026-12-06. Base `3cbf203d18265a60c149c88e0e9390e38f5868d0`; the commit containing this document must be built before retest. Source revision is not proof of the Docker image actually running. Inspect the app image revision/immutable ID on the test machine. Android's reported `6e5199f` is not verified here.
 
 ## FIELD fix; wire unchanged

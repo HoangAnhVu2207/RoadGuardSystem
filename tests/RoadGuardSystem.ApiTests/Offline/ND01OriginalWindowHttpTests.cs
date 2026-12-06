@@ -19,7 +19,7 @@ using Xunit.Abstractions;
 namespace RoadGuardSystem.ApiTests.Offline;
 
 [Collection(AuthenticationApiFixture.Name)]
-public sealed class ND01OriginalWindowHttpTests(ITestOutputHelper output) : IAsyncLifetime
+public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output) : IAsyncLifetime
 {
     // Direct fixture admissions must not contend with hosted workers from other shared-database scenarios.
     private readonly AuthenticationSqlServerFixture fixture = new();
@@ -29,7 +29,14 @@ public sealed class ND01OriginalWindowHttpTests(ITestOutputHelper output) : IAsy
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ActualBearerSignedSyncCommitsEligibleOriginalWindowFtExactlyOnce(bool recreateHost)
+    public Task ActualBearerSignedSyncCommitsEligibleOriginalWindowFtExactlyOnce(bool recreateHost) => Run(recreateHost);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task HybridAcceptsButFullSignedExecutionRetainsUnverifiedTime(bool fullSigned) => Run(false, fullSigned);
+
+    private async Task Run(bool recreateHost, bool? fullSigned = null)
     {
         var pm = await fixture.CreateUserAsync("nd01-pm-" + Guid.NewGuid(), "Current1!", UserRoleCode.ProjectManager);
         var crew = await fixture.CreateUserAsync("nd01-crew-" + Guid.NewGuid(), "Current1!", UserRoleCode.RepairCrew);
@@ -60,6 +67,11 @@ public sealed class ND01OriginalWindowHttpTests(ITestOutputHelper output) : IAsy
         var route = $"/api/v1/projects/{source.Project}/offline/sync";
         try
         {
+            if (fullSigned is { } signed)
+            {
+                await Journey(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, signed, UploadVerified);
+                return;
+            }
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 if (attempt == 1 && recreateHost)

@@ -211,7 +211,7 @@ public sealed partial class RepairWorkflowRepository : IOfflineRepairCommandAdap
     private (DateTimeOffset? VerifiedAt, RepairTimeProvenance Provenance) RepairExecutionTime(DateTimeOffset received)
     {
         if (offlineRepairContext is null) return (received, RepairTimeProvenance.VerifiedOnline);
-        // A signed payload proves identity/integrity only. New imports remain uncertain; independent reconciliation owns historical proof.
+        // A signed payload proves identity/integrity only. No independent FT time-verification producer is implemented.
         return (null, RepairTimeProvenance.Uncertain);
     }
     private void RequireOfflineTransaction()

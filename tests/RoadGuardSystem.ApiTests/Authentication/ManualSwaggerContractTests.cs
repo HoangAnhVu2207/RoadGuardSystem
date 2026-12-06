@@ -669,13 +669,19 @@ public sealed class ManualSwaggerContractTests
         });
         Assert.True(context.GetProperty("executionTime").GetProperty("nullable").GetBoolean());
         var executionTime = schemas.GetProperty("RepairExecutionTimeFact").GetProperty("properties");
-        executionTime.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("bindingId", "taskId", "assignmentId", "start", "finish", "attempt", "missingReasons", "reconciliationAvailability", "syncClockId", "originalSyncDueAt", "normalOfflineReview");
+        executionTime.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("bindingId", "taskId", "assignmentId", "start", "finish", "attempt", "missingReasons", "reconciliationAvailability", "syncClockId", "originalSyncDueAt", "normalOfflineReview", "fastTrack");
         foreach (var name in new[] { "start", "finish", "attempt", "syncClockId", "originalSyncDueAt" }) Assert.True(executionTime.GetProperty(name).GetProperty("nullable").GetBoolean());
         schemas.GetProperty("RepairExecutionEventTimeFact").GetProperty("properties").EnumerateObject().Select(x => x.Name)
-            .Should().BeEquivalentTo("effectId", "originId", "originalActorId", "contentHash", "claimedAt", "serverReceivedAt", "verifiedOriginalAt", "timeProvenance", "timeAssessment");
+            .Should().BeEquivalentTo("effectId", "originId", "originalActorId", "contentHash", "claimedAt", "serverReceivedAt", "verifiedOriginalAt", "timeProvenance", "timeAssessment", "sync");
         executionTime.GetProperty("reconciliationAvailability").GetProperty("enum").EnumerateArray().Select(x => x.GetString())
             .Should().BeEquivalentTo("NOT_REQUIRED", "NO_SUPPORTED_PROOF_SOURCE", "SOURCE_NOT_READY");
         Assert.True(executionTime.GetProperty("normalOfflineReview").GetProperty("nullable").GetBoolean());
+        Assert.True(executionTime.GetProperty("fastTrack").GetProperty("nullable").GetBoolean());
+        var fastTrack = schemas.GetProperty("FastTrackExecutionTimeFact").GetProperty("properties");
+        fastTrack.GetProperty("supportedWorkflow").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("HYBRID");
+        fastTrack.GetProperty("timeReadiness").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("TIME_SOURCES_ESTABLISHED", "INCOMPLETE");
+        fastTrack.GetProperty("windowState").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("UNPROVEN", "NOT_YET_OPEN", "OPEN", "EXPIRED");
+        Assert.True(schemas.GetProperty("RepairExecutionEventTimeFact").GetProperty("properties").GetProperty("sync").GetProperty("nullable").GetBoolean());
         var acceptance = schemas.GetProperty("NormalOfflineAcceptance").GetProperty("properties");
         acceptance.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("basis", "evidenceReviewed", "originalTimeUnverifiedAcknowledged", "afterEvidenceConfirmed");
         acceptance.GetProperty("basis").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("NORMAL_OFFLINE_EVIDENCE_V1");

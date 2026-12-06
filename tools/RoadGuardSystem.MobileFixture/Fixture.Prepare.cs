@@ -23,6 +23,7 @@ internal sealed partial class Fixture
     public async Task RunAsync(string action, string caseSet)
     {
         await FoundationAsync();
+        if (action == "journey") await JourneyAsync(caseSet);
         if (action is "prepare" or "smoke")
         {
             if (!journal.Sets.ContainsKey(caseSet))

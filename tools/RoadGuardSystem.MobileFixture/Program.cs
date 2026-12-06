@@ -18,9 +18,9 @@ internal static class Program
     {
         try
         {
-            if (args.Length != 2 || args[0] is not ("prepare" or "smoke" or "status") ||
+            if (args.Length != 2 || args[0] is not ("prepare" or "smoke" or "status" or "journey") ||
                 !Regex.IsMatch(args[1], "^[a-zA-Z0-9-]{1,60}$", RegexOptions.CultureInvariant))
-                throw new FixtureFailure("Use prepare|smoke|status and one bounded case-set name.");
+                throw new FixtureFailure("Use prepare|smoke|status|journey and one bounded case-set name.");
             using var locked = new FileStream("/progress/writer.lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             await using var fixture = await Fixture.OpenAsync();
             await fixture.RunAsync(args[0], args[1]);

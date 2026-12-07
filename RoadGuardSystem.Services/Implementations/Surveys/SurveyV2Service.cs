@@ -211,7 +211,7 @@ public sealed class SurveyV2Service : ISurveyV2Service
     public Task<SurveyV2ServiceResult> RequestSupplementAsync(Guid actorUserId, UserRoleCode role, Guid taskId, SupplementSurveyTaskV2RequestDto request, string idempotencyKey, string expectedVersion, Guid? correlationId, CancellationToken cancellationToken = default)
     {
         if (request is null) return Task.FromResult(new SurveyV2ServiceResult(SurveyV2ServiceStatus.InvalidInput));
-        return MutateTaskAsync(actorUserId, role, taskId, "supplement", request.Reason, request.OperatorId, null, JsonSerializer.Serialize(request.Scope), idempotencyKey, expectedVersion, correlationId, cancellationToken);
+        return MutateTaskAsync(actorUserId, role, taskId, "supplement", request.Reason, request.OperatorId, request.DueAt, JsonSerializer.Serialize(request.Scope), idempotencyKey, expectedVersion, correlationId, cancellationToken);
     }
 
     public async Task<SurveyV2ServiceResult> SubmitDatasetAsync(Guid actorUserId, UserRoleCode role, Guid taskId, SubmitDatasetRequestDto request, string idempotencyKey, string expectedVersion, Guid? correlationId, CancellationToken cancellationToken = default)

@@ -24,9 +24,10 @@ namespace RoadGuardSystem.ApiTests.Surveys;
 public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ManualAssessmentPartialBaselineSupplementAndRevocationPersistThroughHttp(bool withAccessPoint)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ManualAssessmentPartialBaselineSupplementAndRevocationPersistThroughHttp(bool withAccessPoint, bool gpsCycle)
     {
         var supervisor = await sql.CreateUserAsync($"anh-super-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Supervisor);
         var manager = await sql.CreateUserAsync($"anh-pm-{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
@@ -436,6 +437,54 @@ public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
         using var staleAssessment = await Command(pmActions, assessmentPath, assessmentBody, "\"//////////8=\"");
         staleAssessment.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
         (await Body(staleAssessment)).GetProperty("code").GetString().Should().Be("concurrency_conflict");
+        if (gpsCycle)
+        {
+            await RecordGpsCheck(dataset, video, "SUPPLEMENT_REQUIRED", "NO_SUBTITLE_STREAM");
+            var parentId = task;
+            var due = new DateTimeOffset(2027, 8, 31, 10, 0, 0, TimeSpan.Zero);
+            for (var round = 1; round <= 2; round++)
+            {
+                using var before = await pmActions.GetAsync($"/api/v1/survey-tasks/{parentId}");
+                var path = $"/api/v1/survey-tasks/{parentId}/supplements";
+                var version = before.Headers.ETag!.Tag;
+                var supplementPayload = new { scope = scopes, operatorId = second.Id, reason = "GPS missing, fly again", dueAt = due };
+                (await Command(outsideWeb, path, supplementPayload, version)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+                (await Command(pmActions, path, new { scope = new[] { Scope("RIGHT_EDGE") }, operatorId = second.Id, reason = "Wrong scope", dueAt = due }, version))
+                    .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+                var firstKey = Guid.NewGuid().ToString("N");
+                var secondKey = Guid.NewGuid().ToString("N");
+                var races = await Task.WhenAll(Command(pmActions, path, supplementPayload, version, firstKey),
+                    Command(pmActions, path, supplementPayload, version, secondKey));
+                var winner = races.Single(x => x.StatusCode == HttpStatusCode.Created);
+                var winnerKey = races[0] == winner ? firstKey : secondKey;
+                var gpsChild = (await Body(winner)).GetProperty("supplementTaskId").GetGuid();
+                races.Single(x => x != winner).StatusCode.Should().BeOneOf(HttpStatusCode.Conflict, HttpStatusCode.PreconditionFailed);
+                (await Body(await Command(pmActions, path, supplementPayload, version, winnerKey))).GetProperty("supplementTaskId").GetGuid().Should().Be(gpsChild);
+                (await Command(pmActions, path, supplementPayload with { reason = "Different request" }, version, winnerKey)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+                using var refreshed = await pmActions.GetAsync($"/api/v1/survey-tasks/{parentId}");
+                (await Body(refreshed)).GetProperty("supplementTaskId").GetGuid().Should().Be(gpsChild);
+                (await Command(pmActions, path, supplementPayload, refreshed.Headers.ETag!.Tag)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+                await WaitForSurveyNotification(factory, gpsChild, "survey.task.supplement_requested.v1", parentTaskId: parentId);
+                await using (var gpsDb = sql.CreateDbContext())
+                    (await gpsDb.Notifications.CountAsync(x => x.SourceEntityId == gpsChild && x.RecipientUserId == second.Id)).Should().Be(1);
+
+                await Login(client, second.UserName!);
+                using var assignedChild = await client.GetAsync(winner.Headers.Location);
+                assignedChild.StatusCode.Should().Be(HttpStatusCode.OK);
+                (await Body(assignedChild)).GetProperty("parentTaskId").GetGuid().Should().Be(parentId);
+                using var acceptedChild = await Command(client, $"/api/v1/survey-tasks/{gpsChild}/accept", null, assignedChild.Headers.ETag!.Tag);
+                acceptedChild.StatusCode.Should().Be(HttpStatusCode.OK);
+                video = await VerifiedSource(project, gpsChild, second.Id, "SURVEY_VIDEO", media.Length);
+                using var nextDataset = await Command(client, $"/api/v1/survey-tasks/{gpsChild}/datasets",
+                    submit with { videoFileIds = new[] { video }, pairs = new[] { new { videoFileId = video, telemetryFileId = (Guid?)null, timeOffsetMilliseconds = 0L } } }, acceptedChild.Headers.ETag!.Tag);
+                nextDataset.StatusCode.Should().Be(HttpStatusCode.Created);
+                dataset = (await Body(nextDataset)).GetProperty("id").GetGuid();
+                await RecordGpsCheck(dataset, video, round == 1 ? "SUPPLEMENT_REQUIRED" : "PASSED", round == 1 ? "GPS_COVERAGE_GAP" : null);
+                parentId = gpsChild;
+            }
+            return;
+        }
         var assessmentKey = Guid.NewGuid().ToString("N");
         var assessed = await WebMutation(assessmentPath, assessmentBody, datasetETag, assessmentKey);
         assessed.StatusCode.Should().Be(HttpStatusCode.Created);
@@ -1029,6 +1078,15 @@ public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
         Assert.Fail("Timed out waiting for survey notification: " + JsonSerializer.Serialize(new
         { messageType, attempts, targetOccurrences, targetDeliveries, targetOutbox, noticeCount }));
     }
+    private async Task RecordGpsCheck(Guid dataset, Guid video, string status, string? reason = null)
+    {
+        await using var db = sql.CreateDbContext();
+        db.OutboxMessages.Add(RoadGuardSystem.BusinessObjects.Messaging.OutboxMessage.Create(Guid.NewGuid(),
+            "ai.real.video_gps_check_recorded.v1", DateTimeOffset.UtcNow, dataset,
+            JsonSerializer.Serialize(new { videoFileId = video, attempt = 1, status, reasonCode = reason, sourceSha256 = new string('0', 64) })));
+        await db.SaveChangesAsync();
+    }
+
     private async Task<Guid> VerifiedSource(Guid project, Guid task, Guid actor, string purpose, long size)
     {
         var id = Guid.NewGuid(); var now = DateTimeOffset.UtcNow; var hash = new string('a', 64);

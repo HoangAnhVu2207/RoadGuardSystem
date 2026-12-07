@@ -444,6 +444,7 @@ public sealed class SurveyV2Controller : ControllerBase
             "survey_warranty_selection_required" => (422, "Select an applicable warranty"),
             "survey_outside_warranty" => (422, "Survey time falls outside the warranty"),
             "survey_time_range_invalid" => (422, "Survey time range is invalid"),
+            "survey_supplement_due_at_required" => (422, "Set a future deadline for the supplement"),
             _ => (422, "Survey recurrence is invalid")
         };
         var result = ProblemResponse(status, error.Code, title);

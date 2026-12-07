@@ -359,7 +359,11 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
         {
             var outcome = await ExecuteTaskMutationAsync(request, projectId.Value, async token =>
             {
-                var task = await _context.SurveyRequests.SingleOrDefaultAsync(candidate => candidate.Id == request.TaskId, token)
+                // Serialize supplement commands even after the parent is already SUPPLEMENT_REQUIRED.
+                var taskQuery = request.Operation == "supplement"
+                    ? _context.SurveyRequests.FromSqlInterpolated($"SELECT * FROM [SurveyRequests] WITH (UPDLOCK, HOLDLOCK) WHERE [Id]={request.TaskId}")
+                    : _context.SurveyRequests;
+                var task = await taskQuery.SingleOrDefaultAsync(candidate => candidate.Id == request.TaskId, token)
                     ?? throw new ScopeNotFoundException();
                 if (task.ScopeFormatVersion != "BAND_V1") return (Guid.NewGuid(), JsonSerializer.Serialize(new StoredTaskOutcome(SurveyV2PersistenceStatus.ScopeIncompatible, null)));
                 var assignment = await _context.SurveyAssignments
@@ -426,6 +430,11 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
                         if (!await IsDatasetScopeWithinTaskAsync(task.Id, request.ScopeJson, token)) return (Guid.NewGuid(), JsonSerializer.Serialize(new StoredTaskOutcome(SurveyV2PersistenceStatus.InvalidInput, null)));
                         var surveyId = await _context.Surveys.AsNoTracking().Where(survey => survey.SurveyRequestId == task.Id).Select(survey => (Guid?)survey.Id).SingleOrDefaultAsync(token);
                         if (surveyId is null) return (Guid.NewGuid(), JsonSerializer.Serialize(new StoredTaskOutcome(SurveyV2PersistenceStatus.NotFound, null)));
+                        var childScopes = JsonSerializer.Deserialize<DatasetScopeItem[]>(request.ScopeJson, DatasetScopeJsonOptions) ?? [];
+                        if (await GpsSupplementConflictAsync(task, surveyId.Value, childScopes, request.DueAt, now, token))
+                            return (Guid.NewGuid(), JsonSerializer.Serialize(new StoredTaskOutcome(SurveyV2PersistenceStatus.Conflict, null)));
+                        if (request.DueAt is { } supplementDueAt)
+                            await ValidatePinnedTaskInstantAsync(task, supplementDueAt, "dueAt", token);
                         var round = (await _context.SupplementarySurveyRequests.AsNoTracking().Where(item => item.SurveyId == surveyId.Value).MaxAsync(item => (int?)item.RoundNo, token) ?? 0) + 1;
                         var supplement = SupplementarySurveyRequest.Create(Guid.NewGuid(), surveyId.Value, task.Id, request.ActorUserId, request.Reason, JsonSerializer.Serialize(new { scope = JsonSerializer.Deserialize<JsonElement>(request.ScopeJson), operatorId = request.OperatorId }), round, SupplementarySurveyRequestStatus.Requested, null, null, "Original source remains immutable.");
                         _context.SupplementarySurveyRequests.Add(supplement);
@@ -436,7 +445,6 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
                         var childAssignment = SurveyAssignment.Create(Guid.NewGuid(), child.Id, request.OperatorId.Value, request.ActorUserId, now, null, null, null, null, null);
                         _context.SurveyAssignments.Add(childAssignment);
                         EmitMobileAssignment(child, childAssignment);
-                        var childScopes = JsonSerializer.Deserialize<DatasetScopeItem[]>(request.ScopeJson, DatasetScopeJsonOptions) ?? [];
                         _context.SurveyRequestScopes.AddRange(childScopes.Select(s => SurveyRequestScope.Create(Guid.NewGuid(), child.Id, s.RouteVersionId, s.SegmentSetId, JsonSerializer.Serialize(s.SegmentIds), s.TargetBand)));
                         supplementTaskId = child.Id;
                         task.MarkSupplementRequired();

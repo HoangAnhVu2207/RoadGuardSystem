@@ -75,6 +75,7 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
             {
                 var problem = await Body(measured, i is 2 or 3 ? 422 : 400);
                 Assert.Equal(i is 2 or 3 ? "due_at_must_be_future" : "validation_error", problem.GetProperty("code").GetString());
+                if (i is 2 or 3) Assert.Equal("dueAt", problem.GetProperty("field").GetString());
             }
             else
             {
@@ -96,6 +97,7 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
             {
                 var problem = await Body(assigned, i is 2 or 3 ? 422 : 400);
                 Assert.Equal(i is 2 or 3 ? "due_at_must_be_future" : "validation_error", problem.GetProperty("code").GetString());
+                if (i is 2 or 3) Assert.Equal("task.dueAt", problem.GetProperty("field").GetString());
                 continue;
             }
             await Body(assigned, 201);

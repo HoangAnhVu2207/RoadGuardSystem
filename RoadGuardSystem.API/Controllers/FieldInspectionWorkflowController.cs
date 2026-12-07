@@ -107,6 +107,7 @@ public sealed class FieldInspectionWorkflowController(IFieldInspectionWorkflowSe
     {
         var problem = new ProblemDetails { Status = status, Title = code };
         problem.Extensions["code"] = code;
+        if (code == "due_at_must_be_future") problem.Extensions["field"] = "dueAt";
         problem.Extensions["correlationId"] = HttpContext.Items[CorrelationIdMiddleware.CorrelationIdItemKey]?.ToString() ?? Guid.NewGuid().ToString();
         return new(problem) { StatusCode = status, ContentTypes = { "application/problem+json" } };
     }

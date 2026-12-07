@@ -77,6 +77,7 @@ public sealed class RepairPackagesController(IRepairProducerService service, IRe
     {
         var problem = new ProblemDetails { Status = status, Title = "Repair request failed", Instance = Request.Path };
         problem.Extensions["code"] = code;
+        if (code == "due_at_must_be_future") problem.Extensions["field"] = "task.dueAt";
         problem.Extensions["correlationId"] = HttpContext.Items[CorrelationIdMiddleware.CorrelationIdItemKey]?.ToString() ?? Guid.NewGuid().ToString();
         return new(problem) { StatusCode = status, ContentTypes = { "application/problem+json" } };
     }

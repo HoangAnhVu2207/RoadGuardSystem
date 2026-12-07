@@ -18,6 +18,10 @@ namespace RoadGuardSystem.UnitTests.Processing;
 /// <summary>Explicit mock repository, object store, media probe and HTTP evidence. No SQL or inference claims.</summary>
 public sealed class AiVideoCoordinatorTests
 {
+    private static string TestSpoolVolume() =>
+        DriveInfo.GetDrives().FirstOrDefault(drive => drive.IsReady && drive.AvailableFreeSpace >= 30L * 1024 * 1024 * 1024)?.RootDirectory.FullName
+        ?? Path.GetTempPath();
+
     private static string Fixture(string name)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -182,7 +186,7 @@ public sealed class AiVideoCoordinatorTests
                 ConfigVersion = a.ConfigVersion,
                 SampleFps = a.SampleFps,
                 MaxFrames = a.MaxFrames,
-                TempRoot = Path.Combine(Path.GetTempPath(), "roadguard-coordinator-test-" + Guid.NewGuid().ToString("N")),
+                TempRoot = Path.Combine(TestSpoolVolume(), "roadguard-coordinator-test-" + Guid.NewGuid().ToString("N")),
                 ClassMap = new(StringComparer.Ordinal)
                 {
                     ["alligator crack"] = "ALLIGATOR_CRACK",

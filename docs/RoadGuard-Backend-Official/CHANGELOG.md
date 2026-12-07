@@ -6,4 +6,5 @@
 - `KEEP_NEW` từ phát hiện của Crew cần ảnh trước sửa đã `VERIFIED` trong lần nộp mới nhất. Tạo dự án cần ngày hết bảo hành. Hạn giao Crew mới phải sau thời điểm server nhận yêu cầu.
 - Worker `1d101f5bd97c9c0041f98b7b9f2e0c724e11c21f` xác minh sidecar GPS trước khi suy luận. Thay đổi BE đi kèm nằm trong các commit theo từng task. [Kế hoạch và bằng chứng](../superpowers/plans/2026-12-07-drone-gps-supplement-and-validations.md#kết-quả-thực-hiện-và-tự-review)
 - Kiểm local với FT95 ở 3 fps ghi nhận 578 khung hình và 806 phát hiện từ bốn clip DJI_0162. BE ghép được GPS cho toàn bộ khung hình và phát hiện. Kiểm tích hợp BE, AI, SQL và MinIO xác nhận clip hở GPS 1 ms bị chặn khi nộp cùng clip hợp lệ. Hình học tuyến trong phép kiểm này dùng fixture.
+- BE `16014172` đạt 1.467/1.467 unit test cục bộ và 23/23 job CI trên `develop`. Tài liệu lỗi khớp mã `warranty_dates_invalid` của API tạo dự án. [CI develop](https://github.com/HoangAnhVu2207/RoadGuardSystem/actions/runs/47882816020)
 - Xác nhận tương thích Mobile ở lớp API. Kiểm giao diện trên APK và kiểm runtime Ubuntu đang chờ. [Bàn giao Web](../../deploy/fe-handoff/DRONE-GPS-SUPPLEMENT-AND-VALIDATIONS-WEB.md)

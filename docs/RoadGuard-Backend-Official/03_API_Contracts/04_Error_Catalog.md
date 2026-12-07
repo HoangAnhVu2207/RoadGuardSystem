@@ -10,7 +10,8 @@
 | 422 | `survey_supplement_due_at_required` | Điền `dueAt` trong cửa sổ được phép khi hạn của nhiệm vụ cha đã hết. |
 | 409 | `field_observation_before_photo_required` | Yêu cầu ảnh `BEFORE` đã `VERIFIED` trong lần nộp mới nhất. |
 | 400 | `validation_error` | Khi tạo dự án, điền `warrantyEndDate` hoặc `endDate` theo payload đang dùng. |
-| 422 | `project_dates_invalid` | Sửa ngày hết bảo hành để bằng hoặc sau ngày bàn giao. |
+| 422 | `project_dates_invalid` | Kiểm tra ngày bắt đầu và ngày kết thúc dự án. |
+| 422 | `warranty_dates_invalid` | Sửa ngày hết bảo hành để bằng hoặc sau ngày bàn giao. |
 | 422 | `due_at_must_be_future` | Sửa hạn giao Crew và gửi bằng khóa idempotency mới nếu đổi payload. |
 
 <!-- CURRENT-DOCS-SYNC-BEGIN -->

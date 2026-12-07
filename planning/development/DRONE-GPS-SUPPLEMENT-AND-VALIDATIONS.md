@@ -1,6 +1,6 @@
 # Kiểm tra GPS của video khảo sát và dữ liệu bắt buộc
 
-**Nghiệp vụ đã chốt ngày 07/12/2026** · `TARGET_CONFIRMED`. **Thiết kế triển khai** · `PROPOSED`. **Giai đoạn hiện tại** · Lập kế hoạch.
+**Nghiệp vụ đã chốt ngày 07/12/2026** · `TARGET_CONFIRMED`. Mã triển khai và kết quả kiểm thử theo [kế hoạch](../../docs/superpowers/plans/2026-12-07-drone-gps-supplement-and-validations.md#kết-quả-thực-hiện-và-tự-review). Trạng thái phát hành theo [nhật ký Backend](../../docs/RoadGuard-Backend-Official/CHANGELOG.md).
 
 **Phụ trách** · Anh trên nhánh `anh`. Chuyển bản đã kiểm qua `develop` và `deploy` theo quy trình tích hợp. Phần GPS điều hướng Crew tại `31af52e1` do Huy phụ trách.
 
@@ -11,7 +11,8 @@
 | `TARGET_CONFIRMED` | Từ chối đưa cả clip vào AI nếu không có SRT GPS hợp lệ hoặc GPS mất ở bất kỳ đoạn nào. PM dùng luồng bay bổ sung hiện có và lặp lại đến khi đạt. Dùng APK hiện tại. Các quy tắc ảnh trước sửa, ngày bảo hành và hạn giao Crew áp dụng bên dưới. |
 | `CURRENT_VERIFIED` | Đã đọc mã tại `origin/develop` `31af52e1d9cf767d20cc396d20685486094d69a2`. Lượt nộp ghi dataset và outbox ngay. Bộ điều phối có bước tách SRT nhưng có thể tạo job khi kết quả tách chưa đạt và gửi video khi gửi SRT thất bại. Worker hiện kiểm sidecar khi dựng kết quả. |
 | `CURRENT_VERIFIED` | Đã kiểm cục bộ bộ bốn clip `DJI_0162` với bộ tách C# và AI thật ở 3 fps. 4.593 khung hình của bộ clip khớp GPS theo timeline nguồn. 578/578 khung hình lấy mẫu và 806/806 detection có GPS. Lượt tuần tự trên CPU khoảng 224 giây. Bộ kiểm thử nguyên mẫu từ chối clip thiếu SRT và các ca mất GPS 1 giây, 1 ms ở giữa, 1 ms ở cuối. |
-| `UNKNOWN` | Kết quả E2E qua API, SQL và worker của bản sửa, APK hiện có với bản sửa, Web FE và runtime Ubuntu. Các kết quả này sẽ được xác minh ở các task tương ứng. Gitlink AI đã được đối chiếu trên develop. Task 0 kiểm khả năng tải và chạy đúng commit đó trong worktree tích hợp. |
+| `CURRENT_VERIFIED` | Bản tích hợp đã qua kiểm thử cục bộ với SQL và MinIO cô lập, worker thật và ca clip hở GPS không tạo work item. Kiểm HTTP xác nhận payload Operator hiện hành, thông báo và các bước xử lý của PM. |
+| `UNKNOWN` | Giao diện Web FE và ứng dụng Android trên thiết bị. Kết quả xác minh Ubuntu được ghi riêng trong nhật ký phát hành. |
 
 Bằng chứng cục bộ nằm trong [thư mục kiểm tra DJI_0162](/E:/RoadGuardTestsTemp/dji0162-gps-gate-28efa380). Đường dẫn cố định của mã, test và fixture nằm trong [kế hoạch triển khai](../../docs/superpowers/plans/2026-12-07-drone-gps-supplement-and-validations.md).
 
@@ -59,7 +60,7 @@ Web hiển thị lỗi tại **Tạo khiếm khuyết** và giữ thao tác **Y�
 
 ## R4 · Ngày hết bảo hành và lịch khảo sát
 
-- `POST /api/v1/projects` bắt buộc `warrantyEndDate` ở payload hiện hành hoặc `endDate` ở payload cũ. Thiếu hoặc `null` trả `400` kèm đúng tên trường. Ngày hết trước ngày bàn giao trả `422 project_dates_invalid` ở thao tác tạo. Ngày trùng ngày bàn giao hợp lệ nếu nhập rõ.
+- `POST /api/v1/projects` bắt buộc `warrantyEndDate` ở payload hiện hành hoặc `endDate` ở payload cũ. Thiếu hoặc `null` trả `400` kèm đúng tên trường. Ngày hết trước ngày bàn giao trả `422 warranty_dates_invalid`. Nếu ngày kết thúc dự án trước ngày bắt đầu dự án, API có thể trả `422 project_dates_invalid` ở `endDate` trước khi kiểm bảo hành. Ngày hết bảo hành trùng ngày bàn giao hợp lệ nếu nhập rõ.
 - Lịch lặp hằng tuần hoặc hằng tháng sinh lượt trong cửa sổ bảo hành. Kiểm cả giờ bắt đầu và kết thúc của lượt theo quy tắc lập lịch hiện hành. Lượt có ngày ngoài cửa sổ khi tạo hoặc dời lịch bị từ chối. Dự án đã lưu tiếp tục dùng ngày bảo hành đã lưu.
 - Web đánh dấu ngày hết bảo hành là bắt buộc, hiển thị lỗi theo trường và dùng lỗi lịch hiện hành cho lượt nằm ngoài cửa sổ.
 

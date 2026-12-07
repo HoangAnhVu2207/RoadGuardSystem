@@ -42,4 +42,4 @@ Giữ form khi hạn bị từ chối. Hiển thị giờ Việt Nam và gửi t
 
 ## Supervisor · Tạo dự án và lịch khảo sát bảo hành
 
-`POST /api/v1/projects` yêu cầu trường `warrantyEndDate` theo payload hiện hành hoặc `endDate` theo payload cũ. Thiếu ngày trả `400` kèm tên trường. Ngày hết bảo hành trước ngày bàn giao trả `422 project_dates_invalid`. Hiển thị lỗi ở ô ngày hết bảo hành. Lịch tuần và tháng dùng cửa sổ bảo hành của dự án. Khi tạo hoặc dời lượt ra ngoài cửa sổ, hiển thị lỗi lịch từ API hiện hành.
+`POST /api/v1/projects` yêu cầu trường `warrantyEndDate` theo payload hiện hành hoặc `endDate` theo payload cũ. Thiếu ngày trả `400` kèm tên trường. Ngày hết bảo hành trước ngày bàn giao trả `422 warranty_dates_invalid`. Nếu khoảng ngày dự án bị đảo, API trả `422 project_dates_invalid` với `field=endDate`. Dùng `field` để hiển thị lỗi tại đúng ô nhập. Lịch tuần và tháng dùng cửa sổ bảo hành của dự án. Khi tạo hoặc dời lượt ra ngoài cửa sổ, hiển thị lỗi lịch từ API hiện hành.

@@ -30,7 +30,7 @@ using static RoadGuardSystem.TestFixtures.ND01OriginalWindowFixture;
 
 namespace RoadGuardSystem.IntegrationTests.Offline;
 
-public sealed class ND01OriginalWindowSqlTests(IdentitySqlServerFixture sql) : IClassFixture<IdentitySqlServerFixture>
+public sealed partial class ND01OriginalWindowSqlTests(IdentitySqlServerFixture sql) : IClassFixture<IdentitySqlServerFixture>
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     [Fact]

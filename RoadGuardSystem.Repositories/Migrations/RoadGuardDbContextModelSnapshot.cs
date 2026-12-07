@@ -8759,6 +8759,186 @@ namespace RoadGuardSystem.cRepositories.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("RoadGuardSystem.BusinessObjects.Repairs.RepairLateClaim", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BindingId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CrewId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("LatestEntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("LatestSubmissionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PackageId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("SourceAdmissionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SourceBatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SourceBindingId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("StartOriginId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignmentId");
+
+                    b.HasIndex("CrewId");
+
+                    b.HasIndex("ItemId");
+
+                    b.HasIndex("PackageId");
+
+                    b.HasIndex("SourceAdmissionId");
+
+                    b.HasIndex("SourceBatchId");
+
+                    b.HasIndex("SourceBindingId");
+
+                    b.HasIndex("TaskId");
+
+                    b.HasIndex("BindingId", "StartOriginId")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId", "TaskId", "State", "Id");
+
+                    b.ToTable("RepairLateClaims", null, t =>
+                        {
+                            t.HasTrigger("TR_RepairLateClaims_Scope");
+
+                            t.HasCheckConstraint("CK_RepairLateClaims_State", "[State] IN ('DRAFT','PENDING_PM','SUPPLEMENT_REQUIRED','ACCEPTED_RESULT_ONLY','REJECTED') AND [Revision]>=0");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("RoadGuardSystem.BusinessObjects.Repairs.RepairLateClaimEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ClaimId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<Guid?>("FinishAdmissionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("FinishBatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("FinishBindingId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("PreviousEntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("SourceFactsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("FinishAdmissionId");
+
+                    b.HasIndex("FinishBatchId");
+
+                    b.HasIndex("FinishBindingId");
+
+                    b.HasIndex("PreviousEntryId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("ClaimId", "PreviousEntryId")
+                        .IsUnique();
+
+                    b.ToTable("RepairLateClaimEntries", null, t =>
+                        {
+                            t.HasTrigger("TR_RepairLateClaimEntries_Immutable");
+
+                            t.HasTrigger("TR_RepairLateClaimEntries_Scope");
+
+                            t.HasCheckConstraint("CK_RepairLateClaimEntries_Json", "ISJSON([PayloadJson])=1 AND ISJSON([SourceFactsJson])=1");
+
+                            t.HasCheckConstraint("CK_RepairLateClaimEntries_Kind", "[Kind] IN ('CREATED','SUBMITTED','REQUEST_SUPPLEMENT','REJECT','ACCEPT_RESULT')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("RoadGuardSystem.BusinessObjects.Repairs.RepairMeasurementAssessment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -15258,6 +15438,110 @@ namespace RoadGuardSystem.cRepositories.Migrations
                         .WithMany()
                         .HasForeignKey("SubmissionId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("RoadGuardSystem.BusinessObjects.Repairs.RepairLateClaim", b =>
+                {
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Inspections.FieldInspectionAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Repairs.RepairFieldTaskBinding", null)
+                        .WithMany()
+                        .HasForeignKey("BindingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CrewId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Repairs.RepairItem", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Repairs.RepairPackage", null)
+                        .WithMany()
+                        .HasForeignKey("PackageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Offline.OfflineOperationAdmission", null)
+                        .WithMany()
+                        .HasForeignKey("SourceAdmissionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Offline.OfflineSyncBatch", null)
+                        .WithMany()
+                        .HasForeignKey("SourceBatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Offline.OfflineOperationBinding", null)
+                        .WithMany()
+                        .HasForeignKey("SourceBindingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Inspections.FieldInspectionTask", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("RoadGuardSystem.BusinessObjects.Repairs.RepairLateClaimEntry", b =>
+                {
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Repairs.RepairLateClaim", null)
+                        .WithMany()
+                        .HasForeignKey("ClaimId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Offline.OfflineOperationAdmission", null)
+                        .WithMany()
+                        .HasForeignKey("FinishAdmissionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Offline.OfflineSyncBatch", null)
+                        .WithMany()
+                        .HasForeignKey("FinishBatchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Offline.OfflineOperationBinding", null)
+                        .WithMany()
+                        .HasForeignKey("FinishBindingId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Repairs.RepairLateClaimEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("RoadGuardSystem.BusinessObjects.Repairs.RepairMeasurementAssessment", b =>

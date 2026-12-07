@@ -87,7 +87,7 @@ public sealed class SandboxSyntheticSeedTests : IClassFixture<SqlServerTestFixtu
             await using var db = SandboxSeedTestSupport.CreateSafeContext(fixture);
             await SandboxSeedGuard.ValidateTargetAsync(db, target);
             var schema = await SandboxSeedGuard.ReadSchemaAsync(db);
-            Assert.Equal(208, schema.Tables.Length);
+            Assert.Equal(210, schema.Tables.Length);
             Assert.Contains("dbo.SurveyPlanOccurrences", schema.Tables);
             Assert.Contains("dbo.CaseRoutingEvents", schema.Tables);
             foreach (var table in new[] { "FieldDiscoveries", "FieldDiscoveryGrants", "FieldDiscoveryEntries", "FieldDiscoveryEvidence" })

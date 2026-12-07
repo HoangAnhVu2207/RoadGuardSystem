@@ -133,6 +133,7 @@ public static class RoadGuardPersistenceExtensions
         services.AddScoped<RoadGuardSystem.Repositories.Offline.IOfflineUploadAdmissionValidator>(provider => provider.GetRequiredService<RoadGuardSystem.Repositories.Implementations.Offline.OfflineAdmissionValidator>());
         services.AddScoped<IFieldInspectionWorkflowRepository, FieldInspectionWorkflowRepository>();
         services.AddScoped<IFieldDiscoveryRepository, FieldDiscoveryRepository>();
+        services.AddScoped<RoadGuardSystem.Repositories.Repairs.IRepairLateClaimRepository, RoadGuardSystem.Repositories.Implementations.Repairs.RepairLateClaimRepository>();
         services.AddScoped<RoadGuardSystem.Repositories.Implementations.Repairs.RepairWorkflowRepository>();
         services.AddScoped<RoadGuardSystem.Repositories.Repairs.INotificationSupervisorRepository, RoadGuardSystem.Repositories.Implementations.Repairs.NotificationSupervisorRepository>();
         services.AddScoped<RoadGuardSystem.Repositories.Repairs.IRepairWorkflowRepository>(provider => provider.GetRequiredService<RoadGuardSystem.Repositories.Implementations.Repairs.RepairWorkflowRepository>());

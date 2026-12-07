@@ -1,5 +1,7 @@
 # FastTrack — đối soát thời gian, mixed sources và FINISH sync muộn
 
+> Bổ sung 07/12/2026: START lần đầu đến sau hạn vẫn bị từ chối thực thi. Có luồng hồ sơ khai báo muộn tách riêng để Crew giải trình và PM disposition kết quả; xem [FAST-TRACK-LATE-CLAIMS.md](FAST-TRACK-LATE-CLAIMS.md). ACCEPTED_RESULT_ONLY không xác minh UTC, không hồi tố quyền hoặc đóng nghĩa vụ sửa chữa chính thức; cần phát hành/migration riêng.
+
 Ngày 07/12/2026 (UTC+07:00). Bổ sung trên base `ba42fe735bafbe5e1f97c4c4e815ce1db03873f3`. Đây là contract source của lượt phát triển kế tiếp, **chưa xác nhận production/Android hoặc CI mới**. Không deploy/SSH trong task. Không có migration mới trong delta này.
 
 ## Kết quả và giới hạn bằng chứng

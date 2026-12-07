@@ -1,5 +1,7 @@
 # Gửi Tùng — tích hợp Full Signed FastTrack và nghiệm thu theo chứng cứ
 
+> Bổ sung 07/12/2026: START lần đầu đến sau hạn vẫn bị từ chối thực thi. Có luồng hồ sơ khai báo muộn tách riêng để Crew giải trình và PM disposition kết quả; xem [FAST-TRACK-LATE-CLAIMS.md](FAST-TRACK-LATE-CLAIMS.md). ACCEPTED_RESULT_ONLY không xác minh UTC, không hồi tố quyền hoặc đóng nghĩa vụ sửa chữa chính thức; cần phát hành/migration riêng.
+
 Ngày soạn: **07/12/2026, giờ Việt Nam (UTC+07:00)**.
 
 **Bổ sung V2 trong cùng ngày:** source ghim `ba42fe73` dưới đây là baseline V1. Bản mở rộng kế tiếp có `timeReconciliation` và `reconciledReview`, hỗ trợ mixed online/offline cùng signed FINISH sync muộn khi START đã được tiếp nhận hợp lệ trong hạn. Đọc mục 14 ở cuối file trước khi tích hợp; [contract V2](FAST-TRACK-TIME-RECONCILIATION.md) thay giới hạn “mixed chưa hỗ trợ” của V1. Không dùng SHA baseline để kết luận instance có V2.

@@ -11,6 +11,34 @@ namespace RoadGuardSystem.ApiTests.Authentication;
 public sealed class ManualSwaggerContractTests
 {
     [Fact]
+    public async Task LateClaimsExposeSeparateResultDispositionStrongVersionAndCookieBoundary()
+    {
+        using var document = await Document();
+        if (Environment.GetEnvironmentVariable("RG_LATE_CLAIM_SWAGGER") is { } output)
+            await File.WriteAllTextAsync(output, document.RootElement.GetRawText());
+        var root = document.RootElement;
+        const string prefix = "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/tasks/{taskId}/late-claims";
+        foreach (var (method, suffix) in new[] { ("get", ""), ("post", ""), ("get", "/{claimId}"), ("post", "/{claimId}/submissions"), ("post", "/{claimId}/decisions") })
+        {
+            var op = root.GetProperty("paths").GetProperty(prefix + suffix).GetProperty(method);
+            Assert.Contains(op.GetProperty("security").EnumerateArray(), x => x.TryGetProperty("Bearer", out _));
+            Assert.Contains(op.GetProperty("security").EnumerateArray(), x => x.TryGetProperty("WebSession", out _) &&
+                (method == "get" || x.TryGetProperty("CsrfToken", out _)));
+            if (method == "post")
+            {
+                Assert.Contains(op.GetProperty("parameters").EnumerateArray(), x => x.GetProperty("name").GetString() == "Idempotency-Key" && x.GetProperty("required").GetBoolean());
+                Assert.Contains("late_claim_source_invalid", op.GetProperty("responses").GetProperty("409").GetProperty("description").GetString());
+                if (suffix.Length != 0) Assert.Contains(op.GetProperty("parameters").EnumerateArray(), x => x.GetProperty("name").GetString() == "If-Match" && x.GetProperty("required").GetBoolean());
+            }
+        }
+        var schemas = root.GetProperty("components").GetProperty("schemas");
+        foreach (var name in new[] { "originalTimeVerified", "executionAuthorizationCreated", "formalRepairResolved" })
+            Assert.False(schemas.GetProperty("RepairLateClaimView").GetProperty("properties").GetProperty(name).GetProperty("enum")[0].GetBoolean());
+        Assert.False(schemas.GetProperty("RepairLateClaimDecisionInput").GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(new[] { "ACCEPT_RESULT", "REQUEST_SUPPLEMENT", "REJECT" }, schemas.GetProperty("RepairLateClaimDecisionInput").GetProperty("properties").GetProperty("decision").GetProperty("enum").EnumerateArray().Select(x => x.GetString()));
+    }
+
+    [Fact]
     public async Task OccurrencePostponeAndInboxMetadataExposeTypedIndependentReadContract()
     {
         using var document = await Document();

@@ -847,7 +847,8 @@
         "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests.DefectVersion_FreshAndBaseline_PreservesNullableLegacyAndDetectsStaleWrites(baseline: True)",
         "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests.UpgradeFrom6769253_PreservesProjectAndDefect",
         "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests.UpgradeFromNovemberServerSchema_PreservesProjectAndDefect",
-        "V2-P1-063 upgrades baseline data without recreating unrelated tables"
+        "V2-P1-063 upgrades baseline data without recreating unrelated tables",
+        "RoadGuardSystem.IntegrationTests.Offline.ND01OriginalWindowSqlTests.LateClaimUpgradeIntegrityAtomicReceiptAndConcurrentDraftsPreserveFormalSources"
       ]
     },
     {

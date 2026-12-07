@@ -44,6 +44,12 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
     [InlineData("ONLINE_SIGNED_LATE_FINISH")]
     public Task ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(string scenario) => Run(false, true, scenario);
 
+    [Theory]
+    [InlineData("ACCEPT_RESULT")]
+    [InlineData("REJECT")]
+    public Task LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(string decision)
+        => Run(false, scenario: "LATE_CLAIM_" + decision);
+
     private async Task Run(bool recreateHost, bool? fullSigned = null, string? scenario = null)
     {
         var pm = await fixture.CreateUserAsync("nd01-pm-" + Guid.NewGuid(), "Current1!", UserRoleCode.ProjectManager);
@@ -57,7 +63,9 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
             allowExternalStorage: true, configureTestServices: services =>
             {
                 minio.Configure(services);
-                if (scenario?.EndsWith("LATE_FINISH", StringComparison.Ordinal) != true) return;
+                if (scenario?.EndsWith("LATE_FINISH", StringComparison.Ordinal) != true && scenario?.StartsWith("LATE_CLAIM_", StringComparison.Ordinal) != true) return;
+                services.RemoveAll<IRepairLateClaimRepository>();
+                services.AddScoped<IRepairLateClaimRepository>(p => ActivatorUtilities.CreateInstance<RoadGuardSystem.Repositories.Implementations.Repairs.RepairLateClaimRepository>(p, workClock));
                 services.RemoveAll<RoadGuardSystem.Repositories.Implementations.Repairs.RepairWorkflowRepository>();
                 services.AddScoped(p => ActivatorUtilities.CreateInstance<RoadGuardSystem.Repositories.Implementations.Repairs.RepairWorkflowRepository>(p, workClock));
                 services.RemoveAll<RoadGuardSystem.Repositories.Implementations.Offline.OfflineAdmissionValidator>();
@@ -90,6 +98,12 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
         var route = $"/api/v1/projects/{source.Project}/offline/sync";
         try
         {
+            if (scenario?.StartsWith("LATE_CLAIM_", StringComparison.Ordinal) == true)
+            {
+                await LateClaimJourney(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, UploadVerified,
+                    workClock, scenario["LATE_CLAIM_".Length..]);
+                return;
+            }
             if (fullSigned is { } signed)
             {
                 await Journey(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, signed, UploadVerified, scenario, workClock);

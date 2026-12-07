@@ -757,7 +757,12 @@
         "RoadGuardSystem.ApiTests.Authentication.DevelopmentCorsHttpTests.TwoLocalPortsAndExplicitVercelKeepCookieCsrfAndAuthority",
         "RoadGuardSystem.ApiTests.Authentication.DevelopmentCorsPolicyTests.ParsedOriginsAndEnvironmentKeepProductionExplicit",
         "RoadGuardSystem.ApiTests.Authentication.DevelopmentCorsPolicyTests.ActualDevelopmentPipelineReturnsCorsWithoutBypassingCsrfOrAnonymousAuthority",
-        "RoadGuardSystem.ApiTests.Authentication.DevelopmentCorsPolicyTests.ServerOptInUsesParserButDefaultProductionPolicyIsUnchanged"
+        "RoadGuardSystem.ApiTests.Authentication.DevelopmentCorsPolicyTests.ServerOptInUsesParserButDefaultProductionPolicyIsUnchanged",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"23905D6766883760\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/repair-packages/{pack\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"3C72EB4B8E8F9473\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/repair-packages/{pack\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"AFE52B77A345DBD1\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/repair-packages/{pack\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"BECE3AB8519DC156\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/repair-packages/{pack\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"DBA529A2AA8068E7\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/repair-packages/{pack\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)"
       ]
     },
     {
@@ -974,7 +979,8 @@
         "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.FieldCaptureGpsAndSubmissionProofExposeTypedIndependentReadback",
         "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.FieldCurrentRepairRealExportTimelineAndScopeEligibilityMatchRuntimeContract",
         "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.FieldWebReadsAndCoverageActorsExposeAdditiveTypedContract",
-        "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.OccurrencePostponeAndInboxMetadataExposeTypedIndependentReadContract"
+        "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.OccurrencePostponeAndInboxMetadataExposeTypedIndependentReadContract",
+        "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.LateClaimsExposeSeparateResultDispositionStrongVersionAndCookieBoundary"
       ]
     },
     {
@@ -2182,7 +2188,9 @@
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(scenario: \"SIGNED_ONLINE\")",
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(scenario: \"ONLINE_SIGNED\")",
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(scenario: \"SIGNED_SIGNED_LATE_FINISH\")",
-        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(scenario: \"ONLINE_SIGNED_LATE_FINISH\")"
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(scenario: \"ONLINE_SIGNED_LATE_FINISH\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"ACCEPT_RESULT\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"REJECT\")"
       ]
     }
   ]

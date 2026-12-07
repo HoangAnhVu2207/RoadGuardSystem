@@ -140,6 +140,8 @@
     "dbo.RepairFieldTaskBindings",
     "dbo.RepairItemLifecycleEvents",
     "dbo.RepairItems",
+    "dbo.RepairLateClaimEntries",
+    "dbo.RepairLateClaims",
     "dbo.RepairMeasurementAssessments",
     "dbo.RepairNormalSuccessors",
     "dbo.RepairObligationResolutionEvents",
@@ -230,9 +232,10 @@
     "20261125072411_TemporarySafetyResolution",
     "20261126090000_ReporterRoutingMap",
     "20261128023637_SurveyWarrantySchedule",
-    "20261206200357_CrewFieldDiscovery"
+    "20261206200357_CrewFieldDiscovery",
+    "20261207025648_RepairLateClaims"
   ],
-  "Signature": "E846860512265DBD8CD8B57C8CB66F4194F06E2BE62A714B83DD031348D39928",
+  "Signature": "5A743727792CD215807DE144317537366071DA167F965A96DC989F4C2977B5F1",
   "Classifications": [
     {
       "Table": "dbo.AIDetections",
@@ -1481,6 +1484,18 @@
       "Category": "NOT_COVERED",
       "Reason": "Crew field discoveries and delegated grants are created through current guarded workflows, not the generic sandbox bootstrap.",
       "Evidence": "20261206200357_CrewFieldDiscovery; FieldDiscoveryRepository; FIELD-DISCOVERY-FAST-TRACK-20261207.md"
+    },
+    {
+      "Table": "dbo.RepairLateClaims",
+      "Category": "NOT_COVERED",
+      "Reason": "Late declarations and result dispositions require retained signed failures and guarded Crew/PM workflows; generic seed must not fabricate them.",
+      "Evidence": "20261207025648_RepairLateClaims; RepairLateClaimRepository; FT-LATE-CLAIM-REVIEW.md"
+    },
+    {
+      "Table": "dbo.RepairLateClaimEntries",
+      "Category": "NOT_COVERED",
+      "Reason": "Late declarations and result dispositions require retained signed failures and guarded Crew/PM workflows; generic seed must not fabricate them.",
+      "Evidence": "20261207025648_RepairLateClaims; RepairLateClaimRepository; FT-LATE-CLAIM-REVIEW.md"
     }
   ]
 }

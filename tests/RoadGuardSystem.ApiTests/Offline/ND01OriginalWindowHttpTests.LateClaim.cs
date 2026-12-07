@@ -1,0 +1,167 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.ApiTests.Infrastructure;
+using RoadGuardSystem.BusinessObjects.Files;
+using RoadGuardSystem.BusinessObjects.Offline;
+using RoadGuardSystem.BusinessObjects.Repairs;
+using RoadGuardSystem.DTOs.Offline;
+using RoadGuardSystem.DTOs.Repairs;
+using RoadGuardSystem.Repositories;
+using RoadGuardSystem.Repositories.Repairs;
+using RoadGuardSystem.Services.Offline;
+using RoadGuardSystem.TestFixtures;
+using Xunit;
+
+namespace RoadGuardSystem.ApiTests.Offline;
+
+public sealed partial class ND01OriginalWindowHttpTests
+{
+    private async Task LateClaimJourney(AuthenticationWebApplicationFactory factory, RoadGuardDbContext db,
+        ND01OriginalWindowFixture.State state, string crewName, string pmName, string supervisorName,
+        Func<Guid, Guid, Guid, string, string, Task<StoredFile>> upload, ExecutionTestClock workClock, string decision)
+    {
+        using var crew = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var pm = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var supervisor = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var anonymous = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        await H5OfflinePositiveHttpTests.LoginAsync(crew, crewName);
+        await H5OfflinePositiveHttpTests.LoginAsync(pm, pmName);
+        await H5OfflinePositiveHttpTests.LoginAsync(supervisor, supervisorName);
+        if (Environment.GetEnvironmentVariable("RG_LATE_CLAIM_SCHEMA") is { } schemaOutput)
+            await File.WriteAllTextAsync(schemaOutput, JsonSerializer.Serialize(await RoadGuardSystem.Repositories.Seeding.Sandbox.SandboxSeedGuard.ReadSchemaAsync(db)));
+        var root = $"/api/v1/projects/{state.Source.Project}";
+        var itemPath = root + $"/repair-packages/{state.Package}/items/{state.Item}";
+        var route = itemPath + $"/tasks/{state.First.TaskId}/late-claims";
+        var before = (await Read(pm, itemPath)).GetProperty("version").GetString();
+        var start = state.Operation;
+        var endId = Guid.NewGuid();
+        var end = new RepairExecutionFinishInput(endId, start.EffectId, start.Repair!.Start!.ClaimedAt.AddTicks(1), state.Device.DeviceId);
+        var finish = start with
+        {
+            OriginId = endId,
+            EffectId = endId,
+            Kind = "REPAIR_EXECUTION_FINISH",
+            Dependencies = [start.OriginId],
+            CorePayloadHash = RepairCoreHash.ExecutionFinish(state.First.TaskId, state.Item, state.Source.Crew, end),
+            Repair = new(state.Item, "execution-finish", Finish: end)
+        };
+        var batchId = Guid.NewGuid();
+        var manifest = OfflineWorkflowEngine.CanonicalManifest(state.Source.Project, batchId, state.Device.Id,
+            [OfflineWorkflowEngine.Describe(start), OfflineWorkflowEngine.Describe(finish)]);
+        var batch = new OfflineSignedBatchInput(batchId, state.Device.Id, [start, finish], OfflinePackageAuthentication.SignClaim(manifest, state.Keys));
+        workClock.Current = state.Expiry.AddSeconds(1);
+        var synced = await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, root + "/offline/sync", batch), 200);
+        Assert.Equal("fast_track_offline_authority_not_activated", synced.GetProperty("items")[0].GetProperty("code").GetString());
+        Assert.Equal("dependency_not_committed", synced.GetProperty("items")[1].GetProperty("code").GetString());
+        Assert.All(synced.GetProperty("items").EnumerateArray(), x => Assert.False(x.GetProperty("durableAcknowledgment").GetBoolean()));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(route)).StatusCode);
+        await Send(supervisor, route, new RepairLateClaimCreateInput(start.OriginId, "late signed start"), 403);
+        await Send(pm, route, new RepairLateClaimCreateInput(start.OriginId, "late signed start"), 403);
+        await Send(crew, route, new { startOriginId = start.OriginId, explanation = "Reject unknown bypass field", force = true }, 400);
+        await Send(crew, route, new RepairLateClaimCreateInput(Guid.NewGuid(), "no retained source"), 409, code: "late_claim_source_invalid");
+        var create = new RepairLateClaimCreateInput(start.OriginId, "Declare completed work; original UTC cannot be established");
+        var createKey = Guid.NewGuid().ToString();
+        var draft = await Send(crew, route, create, 201, createKey);
+        var id = draft.GetProperty("id").GetGuid(); var claimPath = route + "/" + id;
+        var version = draft.GetProperty("version").GetString()!;
+        Assert.Equal("DRAFT", draft.GetProperty("state").GetString());
+        Assert.Equal(draft.GetRawText(), (await Send(crew, route, create, 200, createKey)).GetRawText());
+        await Send(crew, route, create with { Explanation = "different" }, 409, createKey, code: "idempotency_key_reused");
+        await Send(crew, route, create, 409, code: "late_claim_exists");
+        Assert.Single((await Read(crew, route + "?limit=1&state=DRAFT")).GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.BadRequest, (await crew.GetAsync(route + "?state=INVALID")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await crew.GetAsync(route + "?afterId=" + Guid.NewGuid())).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await crew.GetAsync(route.Replace(state.First.TaskId.ToString(), Guid.NewGuid().ToString()))).StatusCode);
+        var incomplete = new RepairLateClaimSubmitInput(null, false, "Need source and AFTER supplement", []);
+        await Send(crew, claimPath + "/submissions", incomplete, 428);
+        await Send(crew, claimPath + "/submissions", incomplete, 400, etag: "W/\"" + version + "\"");
+        await Send(crew, claimPath + "/submissions", incomplete, 409, etag: "\"" + Convert.ToBase64String(new byte[8]) + "\"", code: "concurrency_conflict");
+        var submitted = await Send(crew, claimPath + "/submissions", incomplete, 201, etag: "\"" + version + "\"");
+        version = submitted.GetProperty("version").GetString()!;
+        var accept = new RepairLateClaimDecisionInput("ACCEPT_RESULT", "Review result only, never approve past execution", true, true, true);
+        await Send(pm, claimPath + "/decisions", accept, 409, etag: "\"" + version + "\"", code: "late_claim_sources_incomplete");
+        var supplemented = await Send(pm, claimPath + "/decisions", new RepairLateClaimDecisionInput("REQUEST_SUPPLEMENT", "Provide retained signed finish and verified AFTER"),
+            201, etag: "\"" + version + "\"");
+        Assert.Equal("SUPPLEMENT_REQUIRED", supplemented.GetProperty("state").GetString());
+        version = supplemented.GetProperty("version").GetString()!;
+        var after = await upload(state.Source.Project, state.First.TaskId, state.Source.Crew, "AFTER", "image/jpeg");
+        var complete = new RepairLateClaimSubmitInput(endId, true, "Source declaration and actual verified AFTER ready",
+            [new(after.Id, after.Checksum, DateTimeOffset.UtcNow)]);
+        await Send(crew, claimPath + "/submissions", complete with { FinishOriginId = Guid.NewGuid() }, 409, etag: "\"" + version + "\"", code: "late_claim_source_invalid");
+        var ready = await Send(crew, claimPath + "/submissions", complete, 201, etag: "\"" + version + "\"");
+        Assert.Empty(ready.GetProperty("history")[3].GetProperty("missingReasons").EnumerateArray());
+        version = ready.GetProperty("version").GetString()!;
+        using var web = await WebCookieTestClient.Login(factory, AuthenticationSqlServerFixture.EmailFor(pmName));
+        var csrf = web.DefaultRequestHeaders.GetValues("X-CSRF-TOKEN").Single();
+        web.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        await Read(web, claimPath);
+        web.DefaultRequestHeaders.Authorization = new("Bearer", "invalid");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await web.GetAsync(claimPath)).StatusCode);
+        web.DefaultRequestHeaders.Authorization = null;
+        await Send(web, claimPath + "/decisions", accept, 403, etag: "\"" + version + "\"");
+        web.DefaultRequestHeaders.Add("X-CSRF-TOKEN", "bad");
+        await Send(web, claimPath + "/decisions", accept, 403, etag: "\"" + version + "\"");
+        web.DefaultRequestHeaders.Remove("X-CSRF-TOKEN"); web.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf);
+        await Read(web, claimPath);
+        await Send(crew, claimPath + "/decisions", accept, 403, etag: "\"" + version + "\"");
+        await Send(pm, claimPath + "/decisions", accept with { NoRetroactiveAuthorityAcknowledged = false }, 400, etag: "\"" + version + "\"");
+        var command = decision == "REJECT" ? new("REJECT", "Do not accept the declared result") : accept;
+        var decisionKey = Guid.NewGuid().ToString();
+        var race = await Task.WhenAll(Request(web, claimPath + "/decisions", command, decisionKey, "\"" + version + "\""),
+            Request(pm, claimPath + "/decisions", command, Guid.NewGuid().ToString(), "\"" + version + "\""));
+        Assert.Single(race.Where(x => x.StatusCode == HttpStatusCode.Created));
+        Assert.Single(race.Where(x => x.StatusCode == HttpStatusCode.Conflict));
+        var committed = await Wire(race.Single(x => x.StatusCode == HttpStatusCode.Created), 201);
+        // Replay the key of whichever contender committed; both share the exact command and version.
+        var committedKey = race[0].StatusCode == HttpStatusCode.Created ? decisionKey : race[1].RequestMessage!.Headers.GetValues("Idempotency-Key").Single();
+        Assert.Equal(committed.GetRawText(), (await Send(pm, claimPath + "/decisions", command, 200, committedKey, "\"" + version + "\"")).GetRawText());
+        foreach (var response in race) response.Dispose();
+        Assert.Equal(decision == "REJECT" ? "REJECTED" : "ACCEPTED_RESULT_ONLY", committed.GetProperty("state").GetString());
+        foreach (var flag in new[] { "originalTimeVerified", "executionAuthorizationCreated", "formalRepairResolved" })
+        {
+            Assert.False(committed.GetProperty(flag).GetBoolean());
+            Assert.All(committed.GetProperty("history").EnumerateArray(), x => Assert.False(x.GetProperty(flag).GetBoolean()));
+        }
+        Assert.Equal(5, committed.GetProperty("history").GetArrayLength());
+        Assert.Equal(before, (await Read(pm, itemPath)).GetProperty("version").GetString());
+        Assert.Equal(0, await db.Set<RepairExecutionStart>().CountAsync(x => x.ItemId == state.Item));
+        Assert.Equal(0, await db.Set<RepairExecutionFinish>().CountAsync(x => x.ItemId == state.Item));
+        Assert.Equal(0, await db.Set<RepairAttempt>().CountAsync(x => x.ItemId == state.Item));
+        Assert.Equal(0, await db.Set<RepairAttemptReview>().CountAsync(x => x.ItemId == state.Item));
+        Assert.Equal(5, await db.AuditLogs.CountAsync(x => x.EntityId == id && x.EventType.StartsWith("repair_late_claim_")));
+        Assert.All(await db.Set<OfflineOperationResult>().AsNoTracking().Where(x => x.ProjectId == state.Source.Project).ToArrayAsync(), x => Assert.False(x.DurableAck));
+        Assert.False(db.Database.HasPendingModelChanges());
+        var immutable = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.RepairLateClaimEntries SET Reason='rewrite' WHERE ClaimId={id}"));
+        Assert.Equal(51184, immutable.Number);
+        var removal = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"DELETE dbo.RepairLateClaimEntries WHERE ClaimId={id}"));
+        Assert.True(removal.Number is 51184 or 547);
+        var downgrade = await Assert.ThrowsAsync<SqlException>(() => db.GetService<IMigrator>().MigrateAsync("20261206200357_CrewFieldDiscovery"));
+        Assert.Equal(51186, downgrade.Number);
+        Assert.Equal(committed.GetRawText(), (await Read(pm, claimPath)).GetRawText());
+        await db.ProjectMembers.Where(x => x.ProjectId == state.Source.Project && x.UserId == state.Source.Pm)
+            .ExecuteUpdateAsync(x => x.SetProperty(v => v.Status, ProjectMemberStatus.Ended));
+        await Send(pm, claimPath + "/decisions", command, 403, committedKey, "\"" + version + "\"");
+        output.WriteLine("Late claim: actual SQL/MinIO and HTTP TestServer; disposition is separate, no retroactive START, formal resolution or UTC verification.");
+
+        async Task<JsonElement> Send(HttpClient client, string path, object body, int expected, string? key = null, string? etag = null, string? code = null)
+        {
+            using var response = await Request(client, path, body, key ?? Guid.NewGuid().ToString(), etag);
+            var value = await Wire(response, expected);
+            if (code is not null) Assert.Equal(code, value.GetProperty("code").GetString());
+            return value;
+        }
+        static Task<HttpResponseMessage> Request(HttpClient client, string path, object body, string key, string? etag)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+            request.Headers.Add("Idempotency-Key", key);
+            if (etag is not null) request.Headers.TryAddWithoutValidation("If-Match", etag);
+            return client.SendAsync(request);
+        }
+    }
+}

@@ -54,6 +54,11 @@ public sealed class SandboxOfflineRouteCatalogTests
         // Source-verified additions below remain outside the historical snapshot.
         var additions = new HashSet<(string, string)>
         {
+            ("POST", "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/tasks/{taskId}/late-claims"),
+            ("GET", "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/tasks/{taskId}/late-claims"),
+            ("GET", "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/tasks/{taskId}/late-claims/{claimId}"),
+            ("POST", "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/tasks/{taskId}/late-claims/{claimId}/submissions"),
+            ("POST", "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/tasks/{taskId}/late-claims/{claimId}/decisions"),
             ("POST", "/api/v1/projects/{projectId}/offline/time-anchors"),
             ("GET", "/api/v1/projects/{projectId}/offline/time-anchors/{anchorId}"),
             ("GET", "/api/v1/projects/{projectId}/repair-packages/eligibility"),

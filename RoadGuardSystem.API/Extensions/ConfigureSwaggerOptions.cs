@@ -30,6 +30,8 @@ public class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptions>
         });
         options.OperationFilter<AuthorizeOperationFilter>();
         options.OperationFilter<OfflineTimeAnchorOperationFilter>();
+        options.OperationFilter<RepairLateClaimOperationFilter>();
+        options.SchemaFilter<RepairLateClaimOperationFilter>();
         options.OperationFilter<ManualContractOperationFilter>();
         options.OperationFilter<DiscoveryCollectionOperationFilter>();
         options.OperationFilter<NotificationSupervisorOperationFilter>();

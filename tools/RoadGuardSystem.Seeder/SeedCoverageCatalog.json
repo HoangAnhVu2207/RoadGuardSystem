@@ -3884,5 +3884,38 @@
       "planning/development/FIELD-DISCOVERY-FAST-TRACK-20261207.md",
       "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.cs"
     ]
+  },
+  {
+    "Table": "dbo.RepairLateClaims",
+    "Group": "repair",
+    "DependencyOrder": 96,
+    "Prerequisites": [
+      "dbo.RepairFieldTaskBindings",
+      "dbo.OfflineOperationBindings",
+      "dbo.OfflineOperationAdmissions"
+    ],
+    "Producer": "Guarded late signed claim intake and append-only Crew submission / PM result disposition.",
+    "EmptyReason": "Seed does not fabricate signed failures or retrospective result dispositions.",
+    "Scenario": "Retained rejected late START becomes a separate declaration without creating execution authority.",
+    "Source": [
+      "planning/development/FT-LATE-CLAIM-REVIEW.md",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/RepairLateClaimRepository.cs"
+    ]
+  },
+  {
+    "Table": "dbo.RepairLateClaimEntries",
+    "Group": "repair",
+    "DependencyOrder": 97,
+    "Prerequisites": [
+      "dbo.RepairLateClaims",
+      "dbo.Users"
+    ],
+    "Producer": "Guarded late signed claim intake and append-only Crew submission / PM result disposition.",
+    "EmptyReason": "Seed does not fabricate signed failures or retrospective result dispositions.",
+    "Scenario": "Retained rejected late START becomes a separate declaration without creating execution authority.",
+    "Source": [
+      "planning/development/FT-LATE-CLAIM-REVIEW.md",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/RepairLateClaimRepository.cs"
+    ]
   }
 ]

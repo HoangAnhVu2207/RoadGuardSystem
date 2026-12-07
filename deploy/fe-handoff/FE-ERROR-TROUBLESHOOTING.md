@@ -1,5 +1,7 @@
 # Safe request troubleshooting
 
+FastTrack late claims have a separate [Crew/PM contract](FAST-TRACK-LATE-CLAIMS.md). `late_claim_source_invalid` means the retained signed late START/FINISH cannot be established; do not replace it with unsigned timestamps. `late_claim_sources_incomplete` requires supplement/current prerequisite checks before ACCEPT_RESULT. `late_claim_exists` means read the existing claim. Use the claim's strong ETag for `concurrency_conflict`, not the RepairItem version. ACCEPTED_RESULT_ONLY does not verify original time, create retrospective execution permission or resolve the formal repair. Preserve sync failures and unacknowledged dependencies.
+
 Use the exact method/path/schema in openapi.json. Capture status, problem code and correlation ID; omit tokens, OTPs, signed URLs and credentials. Read actual problem codes: 400 DTO validation,401 authentication,403 current authority,404 possible concealment,409 lifecycle/stale/idempotency conflicts,422 semantic validation. Preserve quoted ETag in If-Match where required; body rowVersion is a separate representation. Retry only with the documented idempotency contract.
 
 CORS requires exact allowed Origin and host port. Cookie requests require credentials, Secure-cookie HTTPS and the actual CSRF token/header. HTTP bearer success does not prove browser acceptance. Do not disable CSRF or enable broad origins to hide consumer configuration issues.

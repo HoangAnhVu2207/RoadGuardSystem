@@ -195,6 +195,8 @@ public sealed class ProjectCreationPersistenceService : IProjectCreationReposito
             row.ActorUserId == request.ActorUserId && row.ProjectId == null &&
             row.Operation == Operation && row.IdempotencyKey == receiptKey, cancellationToken))
             throw new ExistingProjectReceipt();
+        if (request.WarrantyEndDate is null)
+            throw new ProjectCreationDenied(ProjectCreationPersistenceStatus.InvalidInput);
         if (request.WarrantyEndDate < request.HandoverDate)
             throw new ProjectCreationDenied(ProjectCreationPersistenceStatus.WarrantyDatesInvalid);
         if (!await _context.Users.AnyAsync(user => user.Id == request.PrimaryProjectManagerUserId &&
@@ -233,7 +235,7 @@ public sealed class ProjectCreationPersistenceService : IProjectCreationReposito
             handoverDocumentId: handoverId,
             handoverDate: request.HandoverDate,
             warrantyStartDate: request.HandoverDate,
-            warrantyEndDate: request.WarrantyEndDate ?? request.HandoverDate,
+            warrantyEndDate: request.WarrantyEndDate.Value,
             retainedValue: null,
             scope: WarrantyScope.Project,
             terms: null,

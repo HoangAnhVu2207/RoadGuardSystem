@@ -201,9 +201,10 @@ public sealed class ProjectsController : ControllerBase
             ? request.HandoverFileIds ?? []
             : request.Handover?.FileId is Guid legacyFileId ? [legacyFileId] : [];
         if (string.IsNullOrWhiteSpace(projectCode) || primaryPmId == Guid.Empty || handoverDate is null ||
-            (canonical && (request.WarrantyEndDate is null || request.HandoverFileIds is null)) || fileIds.Count > 1)
+            warrantyEndDate is null || (canonical && request.HandoverFileIds is null) || fileIds.Count > 1)
         {
-            return ProblemResponse(StatusCodes.Status400BadRequest, ApiErrorCodes.ValidationError, "Bad Request");
+            var missingField = warrantyEndDate is null ? canonical ? "warrantyEndDate" : "endDate" : null;
+            return ProblemResponse(StatusCodes.Status400BadRequest, ApiErrorCodes.ValidationError, "Bad Request", missingField);
         }
 
         var operationId = request.OperationId != Guid.Empty

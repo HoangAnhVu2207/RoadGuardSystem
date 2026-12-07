@@ -12,7 +12,8 @@ using System.Text.RegularExpressions;
 namespace RoadGuardSystem.Services.Processing.Worker;
 
 public sealed record AiVideoSrt(string Outcome, int? StreamIndex, string ExtractorVersion,
-    string? Sha256 = null, long? Bytes = null, byte[]? Content = null, int? VideoEndMs = null);
+    string? Sha256 = null, long? Bytes = null, byte[]? Content = null, int? VideoEndMs = null,
+    int? VideoStartMs = null, string? CoverageFailure = null);
 
 /// <summary>Extracts embedded telemetry from a caller-verified private MP4 and caches it by source and extractor version.</summary>
 public sealed class AiVideoSrtExtractor
@@ -65,13 +66,13 @@ public sealed class AiVideoSrtExtractor
 
         try
         {
-            if (await ReadCacheAsync(path, fileId, sourceHash, deadline.Token) is { } cached && HasTimeline(cached)) return cached;
+            if (await ReadCacheAsync(path, fileId, sourceHash, deadline.Token) is { } cached && CanReuse(cached)) return cached;
 
             Directory.CreateDirectory(_cacheRoot);
             // Stable locks serialize preview and inference across processes. Each shard owns one scratch file.
             var shard = Path.Combine(_cacheRoot, fileId.ToString("N")[..2]);
             await using var lease = await LockCacheAsync(shard + ".lock", deadline.Token);
-            if (await ReadCacheAsync(path, fileId, sourceHash, deadline.Token) is { } committed && HasTimeline(committed)) return committed;
+            if (await ReadCacheAsync(path, fileId, sourceHash, deadline.Token) is { } committed && CanReuse(committed)) return committed;
 
             var result = await ExtractCoreAsync(stagedPath, durationMs, ct, deadline.Token);
             using var saveDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -110,15 +111,18 @@ public sealed class AiVideoSrtExtractor
                 throw new InvalidDataException("Invalid subtitle stream index.");
 
             index = selected;
-            var trackEndMs = OriginalVideoEnd(document.RootElement, streams, durationMs);
+            var (trackStartMs, trackEndMs) = OriginalVideoTimeline(document.RootElement, streams, durationMs);
             var payload = await _runMediaTool(_ffmpeg, ["-nostdin", "-hide_banner", "-v", "error", "-protocol_whitelist", "file",
                 "-f", "mov", "-threads", "1", "-i", stagedPath,
                 "-map", $"0:{selected.ToString(CultureInfo.InvariantCulture)}", "-c:s", "srt", "-f", "srt", "pipe:1"],
                 AiVideoTelemetry.MaximumSrtBytes, deadline);
 
+            string? coverageFailure;
             try
             {
-                AiVideoTelemetry.ParseSrt(StrictUtf8.GetString(payload), trackEndMs, 0, trimFinalCueToVideo: true);
+                var cues = AiVideoTelemetry.ParseSrt(StrictUtf8.GetString(payload), trackEndMs, 0, trimFinalCueToVideo: true);
+                coverageFailure = trackStartMs is not { } start ? "VIDEO_TIMELINE_UNAVAILABLE" :
+                    AiVideoTelemetry.Covers(cues, start, trackEndMs) ? null : "GPS_COVERAGE_GAP";
             }
             catch (Exception ex) when (ex is ArgumentException or RegexMatchTimeoutException)
             {
@@ -126,7 +130,8 @@ public sealed class AiVideoSrtExtractor
             }
 
             deadline.ThrowIfCancellationRequested();
-            return new("EXTRACTED_VALID", index, Version, Hash(payload), payload.LongLength, payload, trackEndMs);
+            return new("EXTRACTED_VALID", index, Version, Hash(payload), payload.LongLength, payload, trackEndMs,
+                trackStartMs, coverageFailure);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -140,17 +145,19 @@ public sealed class AiVideoSrtExtractor
         }
     }
 
-    private static int OriginalVideoEnd(JsonElement root, JsonElement[] streams, int fallbackDurationMs)
+    private static (int? Start, int End) OriginalVideoTimeline(JsonElement root, JsonElement[] streams, int fallbackDurationMs)
     {
         var video = streams.Single(s => PropertyText(s, "codec_type") == "video");
         if (!TryNumber(video, "duration", out var duration) || !TryNumber(video, "start_time", out var start) ||
             !root.TryGetProperty("format", out var format) || !TryNumber(format, "start_time", out var origin))
-            return fallbackDurationMs;
+            return (null, fallbackDurationMs);
 
         // FFmpeg normalizes output to the container origin. A video stream can begin after that origin.
+        var beginning = AiWorkerCoordinates.TimestampMilliseconds(start - origin);
         var end = AiWorkerCoordinates.TimestampMilliseconds(start - origin + duration);
-        if (duration <= 0 || end <= 0) throw new InvalidDataException("Invalid video track duration.");
-        return Math.Min(end, fallbackDurationMs);
+        if (duration <= 0 || beginning < 0 || end <= beginning || end > fallbackDurationMs)
+            throw new InvalidDataException("Invalid video track duration.");
+        return (beginning, end);
     }
 
     private static string? PropertyText(JsonElement element, string name) =>
@@ -284,7 +291,12 @@ public sealed class AiVideoSrtExtractor
         }
     }
 
-    private static bool HasTimeline(AiVideoSrt cached) => cached.Outcome != "EXTRACTED_VALID" || cached.VideoEndMs is > 0;
+    private static bool CanReuse(AiVideoSrt cached) => cached.Outcome switch
+    {
+        "EXTRACTION_FAILED" => false,
+        "EXTRACTED_VALID" => cached.VideoStartMs is >= 0 && cached.VideoEndMs > cached.VideoStartMs,
+        _ => true
+    };
 
     private static AiVideoSrt Failure(string outcome, int? index = null) => new(outcome, index, Version);
 

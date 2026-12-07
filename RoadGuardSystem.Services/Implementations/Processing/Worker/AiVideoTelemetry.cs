@@ -57,6 +57,19 @@ public static class AiVideoTelemetry
     }
     public static AiDroneInterval? At(IReadOnlyList<AiDroneInterval> cues, long timestampMs)
         => cues.SingleOrDefault(c => timestampMs >= c.StartMs && timestampMs < c.EndMs);
+
+    internal static bool Covers(IReadOnlyList<AiDroneInterval> cues, long startMs, long endMs)
+    {
+        var coveredThrough = startMs;
+        foreach (var cue in cues)
+        {
+            if (cue.EndMs <= coveredThrough) continue;
+            if (cue.StartMs > coveredThrough) return false;
+            coveredThrough = cue.EndMs;
+        }
+        return coveredThrough == endMs;
+    }
+
     private static decimal Number(string value) => decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number)
         ? number : throw new ArgumentException("Invalid GPS number.");
     private static long Milliseconds(Match match, int first)

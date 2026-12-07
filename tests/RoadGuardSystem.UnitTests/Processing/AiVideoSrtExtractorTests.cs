@@ -22,6 +22,40 @@ public sealed class AiVideoSrtExtractorTests : IDisposable
 
     private string StagedPath => Path.Combine(_root, "staged.tmp");
 
+    [Theory]
+    [InlineData(500, 1500, 1500, 2500, null)]
+    [InlineData(501, 1500, 1500, 2500, "GPS_COVERAGE_GAP")]
+    [InlineData(500, 1500, 1501, 2500, "GPS_COVERAGE_GAP")]
+    [InlineData(500, 1500, 1500, 2499, "GPS_COVERAGE_GAP")]
+    public async Task ChecksContinuousCoverageOverTheActualVideoStream(
+        int start, int firstEnd, int secondStart, int end, string? reason)
+    {
+        string Timestamp(int milliseconds) => TimeSpan.FromMilliseconds(milliseconds).ToString(@"hh\:mm\:ss\,fff");
+        var srt = $"1\n{Timestamp(start)} --> {Timestamp(firstEnd)}\nGPS(106.5, 10.5, 0)\n\n" +
+            $"2\n{Timestamp(secondStart)} --> {Timestamp(end)}\nGPS(106.5, 10.5, 0)\n";
+        var extractor = Create((tool, _, _, _) => Task.FromResult(tool == "ffprobe"
+            ? Probe($",{ValidSubtitle}") : Encoding.UTF8.GetBytes(srt)));
+
+        var result = await extractor.ExtractAsync(_fileId, SourceHash, StagedPath, 3000, CancellationToken.None);
+
+        Assert.Equal("EXTRACTED_VALID", result.Outcome);
+        Assert.Equal(500, result.VideoStartMs);
+        Assert.Equal(reason, result.CoverageFailure);
+    }
+
+    [Fact]
+    public async Task RetriesTransientExtractionFailureForTheSameSource()
+    {
+        var broken = Create((_, _, _, _) => throw new IOException("Media tool unavailable."));
+        Assert.Equal("EXTRACTION_FAILED",
+            (await broken.ExtractAsync(_fileId, SourceHash, StagedPath, 3000, CancellationToken.None)).Outcome);
+
+        var recovered = Create((tool, _, _, _) => Task.FromResult(tool == "ffprobe"
+            ? Probe($",{ValidSubtitle}") : ValidSrt));
+        Assert.Equal("EXTRACTED_VALID",
+            (await recovered.ExtractAsync(_fileId, SourceHash, StagedPath, 3000, CancellationToken.None)).Outcome);
+    }
+
     [Fact]
     public async Task RestartReusesVerbatimVerifiedSrtAndKeysBySourceIdentityAndHash()
     {

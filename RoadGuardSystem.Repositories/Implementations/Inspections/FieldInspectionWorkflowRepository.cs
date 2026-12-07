@@ -31,7 +31,7 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
     private static void Deny(int status, string code) => throw new Denied(status, code);
     private static string Hash(object value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, Json))).ToLowerInvariant();
     private static T Decode<T>(string json) => JsonSerializer.Deserialize<T>(json, Json) ?? throw new ArgumentException("Missing structured facts.");
-    private static bool IsRead(string action) => action is "list" or "get" or "start-origin" or "submission" or "history" or "geometry" or "evidence" or "verification-source";
+    private static bool IsRead(string action) => action is "list" or "get" or "start-origin" or "submission" or "history" or "geometry" or "evidence" or "verification-source" or "location-sources";
 
     public async Task<FieldWorkflowResultFact> ExecuteAsync(FieldWorkflowCommand command,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken)
@@ -207,6 +207,16 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
             return new(200, Value: new { items = views, nextCursor = tasks.Length > query.Limit ? views[^1].Id : (Guid?)null });
         }
         var task = await TaskAsync(c.TaskId!.Value, token);
+        if (c.Action == "location-sources")
+        {
+            // Internal read only: the normal task guard ran in this transaction.
+            // Never resolve a current Defect's sources against an older task route.
+            if (c.Admission.CallerRole != UserRoleCode.RepairCrew) Deny(403, "access_forbidden");
+            if (!await db.Defects.AnyAsync(x => x.Id == task.DefectId && x.ProjectId == task.ProjectId &&
+                x.RoadSectionVersionId == task.RoadSectionVersionId, token)) return new(200);
+            return new(200, Value: await new RoadGuardSystem.Repositories.Implementations.Defects.CandidateDecisionRepository(db)
+                .SourcesAsync(task.ProjectId, task.DefectId, 20, 0, Guid.Empty, token));
+        }
         if (c.Action == "start-origin")
         {
             var origin = await db.Set<FieldTaskStartOrigin>().AsNoTracking().SingleOrDefaultAsync(x => x.TaskId == task.Id, token);

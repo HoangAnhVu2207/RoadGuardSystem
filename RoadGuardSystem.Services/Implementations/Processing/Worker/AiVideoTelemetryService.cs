@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.BusinessObjects.Processing.Worker;
 using RoadGuardSystem.Repositories.Processing;
 using RoadGuardSystem.Repositories.Storage;
 
@@ -28,6 +29,34 @@ public sealed class AiVideoTelemetryService(IAiVideoTelemetryRepository reposito
     {
         var scope = await repository.ReadScopeAsync(actorId, role, projectId, workId, ct);
         var revisions = await repository.ListAsync(actorId, role, projectId, workId, ct);
+        return await ReadViewAsync(scope, revisions, ct);
+    }
+
+    // Called only after the FIELD task's current Crew authority and linked source
+    // have been checked. Never grants Crew access to telemetry discovery/history.
+    internal async Task<AiTelemetryView> ReadCandidateReferenceAsync(RealAiCandidateReadFacts candidate, Guid project,
+        Guid detection, CancellationToken ct)
+    {
+        _ = RealAiCandidateFactsReader.Validate(candidate, project, detection);
+        using var admission = JsonDocument.Parse(candidate.Work.AdmissionJson);
+        using var manifest = JsonDocument.Parse(candidate.Job.ManifestJson);
+        var duration = admission.RootElement.GetProperty("inputDurationMs").GetInt64();
+        long? end = manifest.RootElement.TryGetProperty("embeddedTelemetryEndMs", out var e) ? e.GetInt64() : null;
+        if (duration <= 0 || end is <= 0 || end > duration) throw new AiRequestException(409, "telemetry_source_not_ready");
+        var artifact = candidate.Artifacts.SingleOrDefault(x => x.Proof.Kind == "TELEMETRY_SRT");
+        AiEmbeddedTelemetryFile? embedded = artifact is null ? null : new(
+            Guid.Parse(artifact.Proof.ArtifactId), artifact.File.Id, artifact.File.StorageUri,
+            artifact.File.Checksum, artifact.File.SizeBytes, artifact.File.MimeType);
+        var revisions = (candidate.TelemetryRevisions ?? []).OrderBy(x => x.Number).ToArray();
+        var scope = new AiVideoTelemetryScope(candidate.Work.Id, project, candidate.Work.CurrentAttemptId,
+            candidate.Source.FileId, candidate.Source.Sha256, duration, candidate.Work.AdmissionJson,
+            revisions.LastOrDefault()?.Id ?? Guid.Empty, embedded, candidate.PairedSrt, end);
+        return await ReadViewAsync(scope, revisions, ct);
+    }
+
+    private async Task<AiTelemetryView> ReadViewAsync(AiVideoTelemetryScope scope,
+        IReadOnlyList<AiVideoTelemetryRevision> revisions, CancellationToken ct)
+    {
         // A head observed in another transaction must never be combined with an inconsistent revision list.
         if ((revisions.Count == 0 ? Guid.Empty : revisions[^1].Id) != scope.HeadRevisionId) throw new AiRequestException(409, "telemetry_changed_retry_read");
         var measured = revisions.LastOrDefault(x => x.Kind == "EXTERNAL_SRT");
@@ -37,7 +66,7 @@ public sealed class AiVideoTelemetryService(IAiVideoTelemetryRepository reposito
         var measuredStatus = status;
         if (intervals is null && revisions.LastOrDefault(x => x.Kind == "OPERATOR_ESTIMATE") is { } estimate)
         { intervals = Decode(estimate.IntervalsJson); status = "OPERATOR_ESTIMATE"; }
-        return new(workId, scope.CurrentAttemptId, scope.SourceVideoFileId, scope.HeadRevisionId, status, "DRONE_REFERENCE_NOT_GROUND_LOCATION",
+        return new(scope.WorkId, scope.CurrentAttemptId, scope.SourceVideoFileId, scope.HeadRevisionId, status, "DRONE_REFERENCE_NOT_GROUND_LOCATION",
             intervals ?? [], revisions.Select(x => new AiTelemetryRevisionView(x.Id, x.Number, x.PreviousId, x.Kind, x.ActorId, x.CreatedAt, x.Note)).ToArray(), measuredStatus)
         {
             Warning = measuredStatus == "MISSING_TELEMETRY" ? "error when get srt" : null

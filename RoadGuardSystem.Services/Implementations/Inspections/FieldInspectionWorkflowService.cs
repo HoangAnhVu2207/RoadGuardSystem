@@ -7,7 +7,9 @@ using RoadGuardSystem.Services.Inspections;
 
 namespace RoadGuardSystem.Services.Implementations.Inspections;
 
-public sealed class FieldInspectionWorkflowService(IFieldInspectionWorkflowRepository repository, IProjectScopeGuard guard) : IFieldInspectionWorkflowService
+public sealed partial class FieldInspectionWorkflowService(IFieldInspectionWorkflowRepository repository, IProjectScopeGuard guard,
+    RoadGuardSystem.Repositories.Processing.IRealAiCandidateRepository? realAi = null,
+    RoadGuardSystem.Services.Processing.Worker.AiVideoTelemetryService? telemetry = null) : IFieldInspectionWorkflowService
 {
     public async Task<FieldWorkflowResult> ExecuteAsync(Guid actor, UserRoleCode role, Guid project, Guid? task,
         string action, object? input, string? key, string? expectedVersion, CancellationToken cancellationToken)
@@ -31,8 +33,12 @@ public sealed class FieldInspectionWorkflowService(IFieldInspectionWorkflowRepos
         {
             var offlineClaim = input is FieldStartInput { OfflineProof: not null };
             var context = new FieldAdmissionContext(actor, role, actor, "DIRECT", !offlineClaim);
-            return await repository.ExecuteAsync(new(project, task, action, RoadGuardSystem.DTOs.BoundaryFactMappings.ToFacts(input), key, expectedVersion?.Trim().Trim('"'), context),
-                async token => await guard.AuthorizeAsync(actor, role, project, token) is not null, cancellationToken);
+            var command = new FieldWorkflowCommand(project, task, action, RoadGuardSystem.DTOs.BoundaryFactMappings.ToFacts(input), key, expectedVersion?.Trim().Trim('"'), context);
+            async Task<bool> Authorized(CancellationToken token) => await guard.AuthorizeAsync(actor, role, project, token) is not null;
+            var result = await repository.ExecuteAsync(command, Authorized, cancellationToken);
+            if (action == "get" && role == UserRoleCode.RepairCrew && result is { Status: 200, Value: RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldTaskViewFact view })
+                return await WithLocationReferencesAsync(command, view, result, Authorized, cancellationToken);
+            return result;
         }
         catch (ArgumentException) { return new(400, "validation_error"); }
         catch (JsonException) { return new(400, "validation_error"); }

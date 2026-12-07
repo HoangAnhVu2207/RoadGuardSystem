@@ -14426,6 +14426,25 @@
               }
             }
           },
+          "409": {
+            "description": "Error codes: concurrency_conflict.",
+            "headers": {
+              "X-Correlation-ID": {
+                "description": "Request correlation UUID, emitted by middleware on all responses.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error codes: internal_error.",
             "headers": {
@@ -70533,12 +70552,12 @@
         },
         "security": [
           {
-            "Bearer": []
+            "Bearer": [ ]
           },
           {
-            "WebSession": [],
-            "CsrfToken": [],
-            "AntiforgeryCookie": []
+            "WebSession": [ ],
+            "CsrfToken": [ ],
+            "AntiforgeryCookie": [ ]
           }
         ]
       },
@@ -70718,10 +70737,10 @@
         },
         "security": [
           {
-            "Bearer": []
+            "Bearer": [ ]
           },
           {
-            "WebSession": []
+            "WebSession": [ ]
           }
         ]
       }
@@ -70992,12 +71011,12 @@
         },
         "security": [
           {
-            "Bearer": []
+            "Bearer": [ ]
           },
           {
-            "WebSession": [],
-            "CsrfToken": [],
-            "AntiforgeryCookie": []
+            "WebSession": [ ],
+            "CsrfToken": [ ],
+            "AntiforgeryCookie": [ ]
           }
         ]
       }
@@ -71268,12 +71287,12 @@
         },
         "security": [
           {
-            "Bearer": []
+            "Bearer": [ ]
           },
           {
-            "WebSession": [],
-            "CsrfToken": [],
-            "AntiforgeryCookie": []
+            "WebSession": [ ],
+            "CsrfToken": [ ],
+            "AntiforgeryCookie": [ ]
           }
         ]
       }
@@ -71437,10 +71456,10 @@
         },
         "security": [
           {
-            "Bearer": []
+            "Bearer": [ ]
           },
           {
-            "WebSession": []
+            "WebSession": [ ]
           }
         ]
       }
@@ -77566,6 +77585,14 @@
             "type": "string",
             "description": "Stored code on GET list/detail only, identical to Mobile for the same task. Omitted from command/receipt views; legacy empty string is not fabricated.",
             "nullable": true
+          },
+          "fieldDiscoveryId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "locationReferences": {
+            "$ref": "#/components/schemas/FieldTaskLocationReferencesFact"
           }
         },
         "additionalProperties": false
@@ -91760,6 +91787,89 @@
                 "$ref": "#/components/schemas/FastTrackTimeReconciliation"
               }
             ],
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "FieldTaskLocationReferenceFact": {
+        "type": "object",
+        "properties": {
+          "sourceKind": {
+            "type": "string",
+            "nullable": true
+          },
+          "sourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "evidenceId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "fileId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "source": {
+            "type": "string",
+            "nullable": true
+          },
+          "positionMeaning": {
+            "type": "string",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "accuracyMeters": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "timestampMs": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "sourceVersion": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "FieldTaskLocationReferencesFact": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldTaskLocationReferenceFact"
+            },
+            "nullable": true
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string",
+            "nullable": true
+          },
+          "unavailableReason": {
+            "type": "string",
             "nullable": true
           }
         },

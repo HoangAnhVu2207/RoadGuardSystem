@@ -105,6 +105,13 @@ public sealed class ManualSwaggerContractTests
         if (Environment.GetEnvironmentVariable("RG_FIELD_GPS_SWAGGER") is { } output)
             await File.WriteAllTextAsync(output, document.RootElement.GetRawText());
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        var task = schemas.GetProperty("FieldTaskViewFact").GetProperty("properties");
+        Assert.True(task.TryGetProperty("locationReferences", out var references));
+        Assert.Contains("FieldTaskLocationReferencesFact", references.GetRawText(), StringComparison.Ordinal);
+        var sourcePoint = schemas.GetProperty("FieldTaskLocationReferenceFact").GetProperty("properties");
+        foreach (var name in new[] { "sourceKind", "sourceId", "evidenceId", "source", "positionMeaning", "longitude", "latitude", "accuracyMeters", "capturedAt", "timestampMs", "sourceVersion" })
+            Assert.True(sourcePoint.TryGetProperty(name, out _), name);
+        Assert.False(sourcePoint.TryGetProperty("contentPath", out _));
         foreach (var name in new[] { "FieldCaptureCoordinates", "FieldCaptureCoordinatesFact" })
         {
             var schema = schemas.GetProperty(name);

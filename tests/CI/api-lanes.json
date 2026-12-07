@@ -2106,6 +2106,7 @@
         "RoadGuardSystem.ApiTests.Inspections.H3FieldInspectionWorkflowHttpTests.CrewGeometryReturnsDisplayLinesForSupportedSource(srid: 32648, segmentSrid: 32648, longitude: 105.9149000982043)",
         "RoadGuardSystem.ApiTests.Inspections.H3FieldInspectionWorkflowHttpTests.CrewGeometryReturnsDisplayLinesForSupportedSource(srid: 32648, segmentSrid: 3857, longitude: 105.9149000982043)",
         "RoadGuardSystem.ApiTests.Inspections.H3FieldInspectionWorkflowHttpTests.CrewGeometryReturnsDisplayLinesForSupportedSource(srid: 32649, segmentSrid: 32649, longitude: 111.91490009820423)",
+        "RoadGuardSystem.ApiTests.Inspections.H3FieldInspectionWorkflowHttpTests.CrewReadsScopedPhotoReferencesWithoutPromotingSourceGpsToDefectGeometry",
         "RoadGuardSystem.ApiTests.Inspections.H3FieldInspectionWorkflowHttpTests.ProjectManagerReassignsStartedMeasurementAndFormerCrewGetsScopedProblem",
         "RoadGuardSystem.ApiTests.Inspections.H3FieldInspectionWorkflowHttpTests.Reporter_cannot_create_operational_FIELD_task",
         "RoadGuardSystem.ApiTests.Inspections.Rf1007InspectionMeasurementCharacterizationTests.InspectionTaskList_CrewWithoutProjectMembership_FiltersOutTask",

@@ -62,9 +62,16 @@ public sealed record FieldTaskViewFact(Guid Id, Guid ProjectId, Guid DefectId, G
     Guid? FirstStartOriginId, Guid? LatestSubmissionId, Guid? MapPublicationId, Guid? CrsProfileRevisionId,
     byte RequiredMeasurementType = 0, string? MeasurementScope = null, string? Instructions = null, DateTimeOffset? DueAt = null,
     CrewRepairContextFact? RepairContext = null, DefectTargetPointFact? DefectTarget = null, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? TaskCode = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? FieldDiscoveryId = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? FieldDiscoveryId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldTaskLocationReferencesFact? LocationReferences = null);
 
 public sealed record DefectTargetPointFact(double Longitude, double Latitude);
+
+public sealed record FieldTaskLocationReferencesFact(FieldTaskLocationReferenceFact[] Items, bool HasMore, string Version,
+    string? UnavailableReason = null);
+public sealed record FieldTaskLocationReferenceFact(string SourceKind, Guid SourceId, Guid? EvidenceId, Guid? FileId,
+    string Source, string PositionMeaning, double Longitude, double Latitude, double? AccuracyMeters,
+    DateTimeOffset? CapturedAt, long? TimestampMs, string? SourceVersion = null);
 
 public sealed record CrewRepairContextFact(Guid PackageId, Guid ItemId, Guid BindingId, string Mode,
     string Status, string ItemVersion, string RepairPlan, string ChecklistVersion, CrewRepairAttemptFact? Attempt = null,

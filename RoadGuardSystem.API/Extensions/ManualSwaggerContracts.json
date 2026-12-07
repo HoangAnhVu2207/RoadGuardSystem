@@ -5001,6 +5001,13 @@
         "description": "Current source-reachable HTTP error; not_found."
       },
       {
+        "status": 409,
+        "codes": [
+          "concurrency_conflict"
+        ],
+        "description": "Task assignment, linked sources or telemetry changed during the read; fetch a fresh task detail."
+      },
+      {
         "status": 500,
         "codes": [
           "internal_error"
@@ -5011,7 +5018,8 @@
     "instructions": [
       "Caller scope: PM / Supervisor / assigned Crew.",
       "Prerequisite producers from stable inventory: SWG-006, SWG-088, SWG-135, SWG-033, SWG-040. Obtain IDs/current source pins through legitimate producer responses; preserve existing evidence acceptance.",
-      "GET taskCode is the stored task code, matching Mobile current task. Legacy empty value is not regenerated. Web status keeps enum casing; Mobile current status uppercases it; rejected assignment history is separate from current task status."
+      "GET taskCode is the stored task code, matching Mobile current task. Legacy empty value is not regenerated. Web status keeps enum casing; Mobile current status uppercases it; rejected assignment history is separate from current task status.",
+      "Assigned Crew receives optional locationReferences: bounded source GPS with provenance and independent version; these points never replace geometry-only defectTarget or verify FIELD location proof."
     ],
     "conditionalInputs": [
       "Crew actions require current assigned actor; start offline proof/position/time, submission capture and evidence declarations follow current business guards."

@@ -1,5 +1,18 @@
 # Backend error catalog
 
+## Kiểm GPS và validation giao việc
+
+| HTTP | `code` | Cách xử lý |
+| --- | --- | --- |
+| 409 | `survey_gps_not_ready` | Đọc `videoGpsChecks` để theo dõi kiểm GPS hoặc lỗi xử lý. |
+| 409 | `survey_gps_supplement_required` | Yêu cầu bay bổ sung cho nhiệm vụ của dataset. |
+| 409 | `survey_plan_completion_blocked` | Đọc `reasonCode` để tìm nhiệm vụ hoặc bằng chứng còn thiếu. |
+| 422 | `survey_supplement_due_at_required` | Điền `dueAt` trong cửa sổ được phép khi hạn của nhiệm vụ cha đã hết. |
+| 409 | `field_observation_before_photo_required` | Yêu cầu ảnh `BEFORE` đã `VERIFIED` trong lần nộp mới nhất. |
+| 400 | `validation_error` | Khi tạo dự án, điền `warrantyEndDate` hoặc `endDate` theo payload đang dùng. |
+| 422 | `project_dates_invalid` | Sửa ngày hết bảo hành để bằng hoặc sau ngày bàn giao. |
+| 422 | `due_at_must_be_future` | Sửa hạn giao Crew và gửi bằng khóa idempotency mới nếu đổi payload. |
+
 <!-- CURRENT-DOCS-SYNC-BEGIN -->
 
 ## Current integration — 2026-10-27

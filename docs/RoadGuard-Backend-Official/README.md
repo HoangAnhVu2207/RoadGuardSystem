@@ -1,5 +1,7 @@
 # RoadGuard Backend Official — source-verified documentation baseline
 
+Các bản thay đổi và bằng chứng kiểm thử theo gói nằm trong [nhật ký Knowledge Space](CHANGELOG.md).
+
 Đã kiểm các contract BE trên local. [Đọc nguồn Defect, quyết định PM, ảnh WebP và độ phủ Fast Track](../../deploy/fe-handoff/VIDEO-FIELD-REVIEW.md) · [Phạm vi kiểm local](../../planning/development/VIDEO-FIELD-CONVERGENCE.md)
 
 BE trích SRT DJI trước khi tạo preview. PM đọc timeline GPS của drone và ghép theo timestamp gốc của ảnh AI. [Spec và kết quả kiểm GPS local](../../planning/development/VIDEO-GPS-BE-AI-PLAN-20261204.md) · [Contract BE–AI v2](../../contracts/ai/worker-v2.md)

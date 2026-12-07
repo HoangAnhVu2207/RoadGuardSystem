@@ -204,3 +204,25 @@ return false;
 | R4 · Ngày hết bảo hành và lịch | 7 | 9–11 |
 | R5 · Hạn giao mới | 8 | 9–11 |
 | Nhánh làm việc, giữ thay đổi sẵn có, kiểm local rồi phát hành và cập nhật Knowledge Space | 0, 9–11 | Hai lượt tự review và receipt tương ứng với từng SHA. |
+
+## Kết quả thực hiện và tự review
+
+Base BE đã đối chiếu là `31af52e1d9cf767d20cc396d20685486094d69a2`. Worker AI `1d101f5bd97c9c0041f98b7b9f2e0c724e11c21f` đã có trên remote AI. Bảng dưới ghi các điểm kiểm đã thực hiện. Checklist phía trên giữ chi tiết cách nghiệm thu từng task.
+
+| Task | Kết quả đối chiếu sau khi thực hiện |
+| --- | --- |
+| 1 · Đọc GPS | `94f41f97`. FFmpeg kiểm 8 fixture, gồm bốn clip DJI_0162 đạt, một clip thiếu SRT và ba clip hở GPS bị chặn. |
+| 2 · Điều kiện tạo job | `ec37ba3a`. Trạng thái từng clip lưu qua outbox SQL hiện hành. Kiểm job bằng khóa theo dataset, replay và retry. Tích hợp thật xác nhận clip hở GPS không có work item. |
+| 3 · Sidecar worker | `6900c7d4` cùng gitlink AI mới. Suite AI đạt 91 ca, 3 ca opt-in bỏ qua và 86 subtest đạt. Tự review phát hiện đường dẫn Windows không nhất quán khi PUT cùng sidecar đồng thời. Regression tái hiện `422` và đã đạt sau khi chuẩn hóa cách so đường dẫn. |
+| 4 · Bay bổ sung | `0caaef51`. Kiểm API hai lượt liên tiếp, yêu cầu đồng thời, version và replay. Thông báo ở lớp API dùng contract Operator hiện hành. |
+| 5 · Duyệt và đóng | `dd8096ad`. Kiểm dataset chờ hoặc lỗi bị chặn. Bằng chứng đã duyệt từ hậu duệ đúng phạm vi được dùng để hoàn tất kế hoạch. Fixture API kiểm kết quả nghiệp vụ bằng trạng thái GPS đã lưu. |
+| 6 · Ảnh trước sửa | `f61f90e4`. Kiểm ảnh `BEFORE` thuộc đúng lần nộp mới nhất và đã `VERIFIED`. Hồ sơ thiếu ảnh giữ `PENDING_PM`. |
+| 7 · Bảo hành | `5104e8d4`. Kiểm ngày bắt buộc cho hai payload, ngày trước bàn giao và cửa sổ lịch tuần/tháng. |
+| 8 · Hạn giao mới | `573e12b6` cùng thay đổi trả `field`. Kiểm mốc bằng và trước thời điểm nhận request, replay, mã `422` và đường dẫn hai trường lỗi. |
+| 9 · Local | 71/71 unit, 28/28 API và 61/61 integration SQL trong container cô lập. Kiểm tích hợp thật BE → AI → MinIO → SQL đạt 1/1. Kiểm Web trên trình duyệt và APK trên thiết bị còn chờ. |
+| 10 · Bàn giao | Cập nhật Knowledge Space BE, tài liệu tích hợp AI và [hướng dẫn Web](../../../deploy/fe-handoff/DRONE-GPS-SUPPLEMENT-AND-VALIDATIONS-WEB.md). Ghi kết quả theo lần phát hành tại [nhật ký Backend](../../RoadGuard-Backend-Official/CHANGELOG.md). |
+
+- **Tự review nghiệp vụ.** Đối chiếu từ nộp `201` qua kiểm GPS từng clip, lỗi hệ thống, hai lượt bay bổ sung, duyệt và đóng. Xác minh phân quyền theo dự án và mỗi cửa chặn validation trước bước ghi dữ liệu. Bổ sung trường `field` sau khi kiểm lại body của lỗi hạn giao việc.
+- **Tự review kỹ thuật.** Đối chiếu đường ghi cùng giao dịch, kiểm khóa theo dataset và attempt của worker, replay, gitlink và triển khai đồng thời BE/AI. Dùng outbox hiện có nên gói này không có migration. Review bên ngoài chưa có bằng chứng trong lần kiểm này.
+- **AI thật ở 3 fps.** DJI_0162 clip 01–04 lần lượt đạt 151/169, 136/157, 151/258 và 140/222 khung hình/phát hiện. Tổng thời gian worker 217,73 giây. Bộ đọc GPS của BE ghép được 578/578 khung và 806/806 phát hiện với SRT đã đối chiếu hash. Test tích hợp thật cho clip 01 ghi 151 khung, 169 phát hiện, 153 tệp kết quả và lỗi `GPS_COVERAGE_GAP` cho clip hở 1 ms cùng dataset. Test đó dùng fixture hình học và khởi tạo upload đã xác minh trong SQL, còn FFmpeg, worker HTTP, AI, SQL và MinIO chạy thật. Báo cáo cục bộ nằm ở `E:/RoadGuardTestsTemp/drone-gps-task3-worker-smoke-data` và `E:/RoadGuardTestsTemp/drone-gps-vertical`.
+- **Môi trường.** SQL cấu hình riêng trên máy không chạy, lần xác minh thành công dùng SQL Docker dùng một lần. Các test C# chạy tuần tự để tránh tranh file build. Worker thật dùng Linux container và volume thử nghiệm trên E: đáp ứng dự trữ dung lượng.

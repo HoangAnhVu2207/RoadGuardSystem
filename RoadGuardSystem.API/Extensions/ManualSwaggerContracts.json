@@ -4768,6 +4768,13 @@
         "description": "Current source-reachable HTTP error; unsupported_media_type."
       },
       {
+        "status": 422,
+        "codes": [
+          "due_at_must_be_future"
+        ],
+        "description": "The dueAt field must be after server receipt time."
+      },
+      {
         "status": 428,
         "codes": [
           "precondition_required"
@@ -19385,6 +19392,23 @@
         "mediaTypes": [
           "application/json"
         ]
+      },
+      {
+        "status": 202,
+        "type": "RoadGuardSystem.DTOs.Processing.ProcessingJobResponseDto",
+        "description": "A historical source must pass GPS screening before a fresh AI attempt. Poll the dataset in Location and match gpsRecheckVideoFileId.",
+        "headers": [
+          {
+            "name": "Location",
+            "description": "Dataset detail URI for the queued GPS check.",
+            "format": null,
+            "pattern": "^/api/v1/datasets/",
+            "uiDescription": "Read the dataset to check the source video GPS state."
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
       }
     ],
     "errors": [
@@ -20543,13 +20567,20 @@
           "duplicate_request"
         ],
         "description": "Project code or request reuse conflict."
+      },
+      {
+        "status": 422,
+        "codes": [
+          "project_dates_invalid"
+        ],
+        "description": "Warranty end precedes the handover date."
       }
     ],
     "instructions": "Use authorized handover provenance and eligible PM. Response ETag is quoted response.version. Do not require both operationId and header.",
     "conditionalInputs": [
       "Supply nonempty operationId OR nonblank Idempotency-Key.",
       "Nonblank code selects canonical body: primaryPmId, handoverDate, warrantyEndDate and handoverFileIds must be supplied; file list allows at most one.",
-      "Without code use legacy projectCode, primaryProjectManagerUserId and handover details."
+      "Without code use legacy projectCode, primaryProjectManagerUserId, endDate and handover details."
     ],
     "wireLimitations": [],
     "uiDescription": "Create projects resources. Permissions: Supervisor."
@@ -22182,6 +22213,13 @@
           "source_not_ready"
         ],
         "description": "Current state, source, concurrency or idempotency conflict."
+      },
+      {
+        "status": 422,
+        "codes": [
+          "due_at_must_be_future"
+        ],
+        "description": "The task.dueAt field must be after server receipt time."
       },
       {
         "status": 428,
@@ -26175,7 +26213,9 @@
       {
         "status": 409,
         "codes": [
-          "duplicate_request"
+          "duplicate_request",
+          "survey_gps_not_ready",
+          "survey_gps_supplement_required"
         ],
         "description": "Emitted by source guards or action result mapping; exact branches retained in source excerpts."
       },
@@ -26334,7 +26374,9 @@
         "status": 409,
         "codes": [
           "baseline_selection_conflict",
-          "duplicate_request"
+          "duplicate_request",
+          "survey_gps_not_ready",
+          "survey_gps_supplement_required"
         ],
         "description": "Emitted by source guards or action result mapping; exact branches retained in source excerpts."
       },
@@ -27084,7 +27126,7 @@
       {
         "status": 200,
         "type": "RoadGuardSystem.DTOs.Surveys.DatasetDetailView",
-        "description": "Current successful action result; replay status preserved unless separately listed.",
+        "description": "Returns the dataset and per-video GPS screening status. An empty videoGpsChecks array means there are no screening records for this dataset.",
         "headers": [
           {
             "name": "ETag",
@@ -27092,6 +27134,13 @@
             "format": null,
             "pattern": "^\"[A-Za-z0-9+/]+={0,2}\"$",
             "uiDescription": "Current strong quoted rowversion ETag."
+          },
+          {
+            "name": "Cache-Control",
+            "description": "The GPS screening status is asynchronous. The response uses no-store.",
+            "format": null,
+            "pattern": "^no-store$",
+            "uiDescription": "Read again while screening is pending."
           }
         ],
         "mediaTypes": [
@@ -27947,7 +27996,8 @@
       {
         "status": 422,
         "codes": [
-          "survey_validation_failed"
+          "survey_validation_failed",
+          "survey_supplement_due_at_required"
         ],
         "description": "Emitted by source guards or action result mapping; exact branches retained in source excerpts."
       },

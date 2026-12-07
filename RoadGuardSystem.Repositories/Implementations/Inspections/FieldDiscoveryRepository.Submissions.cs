@@ -94,6 +94,11 @@ public sealed partial class FieldDiscoveryRepository
                 if (input.Decision == "KEEP_NEW")
                 {
                     var submission = await Entries.AsNoTracking().SingleAsync(x => x.Id == row.LatestSubmissionId, ct);
+                    var hasBeforePhoto = await (from evidence in db.Set<FieldDiscoveryEvidence>().AsNoTracking()
+                                                join upload in VerifiedPhotos(row) on evidence.FileId equals upload.FileId
+                                                where evidence.EntryId == submission.Id && evidence.Checksum == upload.ExpectedChecksumSha256
+                                                select evidence.FileId).AnyAsync(ct);
+                    if (!hasBeforePhoto) Deny(409, "field_observation_before_photo_required");
                     var submitted = JsonSerializer.Deserialize<FieldDiscoverySubmitInput>(submission.PayloadJson, Json)!;
                     if (!await db.DefectTypes.AnyAsync(x => x.Code == submitted.DefectTypeCode && x.IsActive, ct))
                         Deny(409, "defect_type_invalid");
@@ -162,22 +167,27 @@ public sealed partial class FieldDiscoveryRepository
     {
         var ids = input.Select(x => x.FileId).ToArray();
         if (ids.Length == 0) return [];
-        var photos = await (from file in db.Files.AsNoTracking()
-                            join scope in db.FileScopes.AsNoTracking() on file.Id equals scope.FileId
-                            join upload in db.UploadSessions.AsNoTracking() on file.Id equals upload.FileId
-                            where ids.Contains(file.Id) && file.UploadedByUserId == row.CrewId &&
-                                scope.ProjectId == row.ProjectId && scope.TargetId == row.Id && scope.OwnerUserId == row.CrewId &&
-                                scope.Purpose == FieldDiscovery.PhotoPurpose && upload.Purpose == FieldDiscovery.PhotoPurpose &&
-                                upload.OwnerUserId == row.CrewId && upload.Status == UploadSessionStatus.Verified &&
-                                file.MimeType.StartsWith("image/") && file.Checksum == upload.ExpectedChecksumSha256
-                            select new { file.Id, file.Checksum, upload.RowVersion }).ToDictionaryAsync(x => x.Id, token);
+        var photos = await VerifiedPhotos(row).Where(upload => ids.Contains(upload.FileId))
+            .Select(upload => new { upload.FileId, Checksum = upload.ExpectedChecksumSha256, upload.RowVersion })
+            .ToDictionaryAsync(upload => upload.FileId, token);
         return input.Select(item =>
         {
             if (!photos.TryGetValue(item.FileId, out var file) || file.Checksum != item.ChecksumSha256)
                 Deny(409, "evidence_scope_mismatch");
-            return new FieldDiscoveryEvidence(entry, file.Id, file.Checksum, Version(file.RowVersion));
+            return new FieldDiscoveryEvidence(entry, file.FileId, file.Checksum, Version(file.RowVersion));
         }).ToArray();
     }
+
+    private IQueryable<UploadSession> VerifiedPhotos(FieldDiscovery row)
+        => from file in db.Files.AsNoTracking()
+           join scope in db.FileScopes.AsNoTracking() on file.Id equals scope.FileId
+           join upload in db.UploadSessions.AsNoTracking() on file.Id equals upload.FileId
+           where file.UploadedByUserId == row.CrewId &&
+               scope.ProjectId == row.ProjectId && scope.TargetId == row.Id && scope.OwnerUserId == row.CrewId &&
+               scope.Purpose == FieldDiscovery.PhotoPurpose && upload.Purpose == FieldDiscovery.PhotoPurpose &&
+               upload.OwnerUserId == row.CrewId && upload.Status == UploadSessionStatus.Verified &&
+               file.MimeType.StartsWith("image/") && file.Checksum == upload.ExpectedChecksumSha256
+           select upload;
 
     private sealed record Admission(FieldDiscoveryGrant? Grant, RepairPolicyRevision? Policy, RepairActualScope? Scope,
         string[] Missing);

@@ -22,8 +22,11 @@ public sealed class FieldDiscoveryHttpEvidenceTests(AuthenticationSqlServerFixtu
     private static readonly byte[] Photo = [255, 216, 255, 217];
     private static readonly string Checksum = Convert.ToHexString(SHA256.HashData(Photo)).ToLowerInvariant();
 
-    [Fact]
-    public async Task CrewPhotoIsPrivateUntilSubmittedAndPmDecisionPreservesParentTask()
+    [Theory]
+    [InlineData("LINK_EXISTING")]
+    [InlineData("KEEP_NEW")]
+    [InlineData("REQUEST_SUPPLEMENT")]
+    public async Task CrewPhotoIsPrivateUntilSubmittedAndPmDecisionPreservesParentTask(string review)
     {
         var pm = await sql.CreateUserAsync($"discovery-pm-{Guid.NewGuid():N}", Password, UserRoleCode.ProjectManager);
         var crew = await sql.CreateUserAsync($"discovery-crew-{Guid.NewGuid():N}", Password, UserRoleCode.RepairCrew);
@@ -124,6 +127,22 @@ public sealed class FieldDiscoveryHttpEvidenceTests(AuthenticationSqlServerFixtu
         using var wrongPhoto = await PostAsync(crewClient, wrongObservation + "/submissions", submission, differentDraft.Headers.ETag?.Tag);
         Assert.Equal("evidence_scope_mismatch", (await ReadAsync(wrongPhoto, HttpStatusCode.Conflict)).GetProperty("code").GetString());
 
+        var withoutPhoto = new
+        {
+            originId = Guid.NewGuid(), submission.description, submission.defectTypeCode, submission.severity, submission.observedAt
+        };
+        using var withoutPhotoSubmission = await PostAsync(crewClient, wrongObservation + "/submissions",
+            withoutPhoto, differentDraft.Headers.ETag?.Tag);
+        Assert.Equal("PENDING_PM", (await ReadAsync(withoutPhotoSubmission, HttpStatusCode.Created)).GetProperty("state").GetString());
+        var keepNew = new { originId = Guid.NewGuid(), decision = "KEEP_NEW", reason = "New road edge damage" };
+        using var rejected = await PostAsync(manager, wrongObservation + "/decisions", keepNew, withoutPhotoSubmission.Headers.ETag?.Tag);
+        Assert.Equal("field_observation_before_photo_required", (await ReadAsync(rejected, HttpStatusCode.Conflict)).GetProperty("code").GetString());
+        using var untouched = await manager.GetAsync(wrongObservation);
+        var untouchedBody = await ReadAsync(untouched, HttpStatusCode.OK);
+        Assert.Equal("PENDING_PM", untouchedBody.GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, untouchedBody.GetProperty("defectId").ValueKind);
+        Assert.Single(untouchedBody.GetProperty("history").EnumerateArray());
+
         using var submitted = await PostAsync(crewClient, observation + "/submissions", submission, draft.Headers.ETag?.Tag);
         var pending = await ReadAsync(submitted, HttpStatusCode.Created);
         Assert.Equal("PENDING_PM", pending.GetProperty("state").GetString());
@@ -148,11 +167,28 @@ public sealed class FieldDiscoveryHttpEvidenceTests(AuthenticationSqlServerFixtu
         }
 
         using var decided = await PostAsync(manager, observation + "/decisions",
-            new { originId = Guid.NewGuid(), decision = "LINK_EXISTING", reason = "Same road edge damage", defectId = source.Defect },
+            new { originId = Guid.NewGuid(), decision = review, reason = "Reviewed damage",
+                defectId = review == "LINK_EXISTING" ? (Guid?)source.Defect : null },
             managerView.Headers.ETag?.Tag);
         var decision = await ReadAsync(decided, HttpStatusCode.Created);
-        Assert.Equal("LINK_EXISTING", decision.GetProperty("state").GetString());
-        Assert.Equal(source.Defect, decision.GetProperty("defectId").GetGuid());
+        if (review == "REQUEST_SUPPLEMENT")
+        {
+            Assert.Equal("SUPPLEMENT_REQUIRED", decision.GetProperty("state").GetString());
+            using var resubmitted = await PostAsync(crewClient, observation + "/submissions",
+                withoutPhoto with { originId = Guid.NewGuid() }, decided.Headers.ETag?.Tag);
+            Assert.Equal("PENDING_PM", (await ReadAsync(resubmitted, HttpStatusCode.Created)).GetProperty("state").GetString());
+            using var previousPhoto = await PostAsync(manager, observation + "/decisions", keepNew with { originId = Guid.NewGuid() },
+                resubmitted.Headers.ETag?.Tag);
+            Assert.Equal("field_observation_before_photo_required",
+                (await ReadAsync(previousPhoto, HttpStatusCode.Conflict)).GetProperty("code").GetString());
+        }
+        else
+        {
+            Assert.Equal(review, decision.GetProperty("state").GetString());
+            var defect = decision.GetProperty("defectId").GetGuid();
+            if (review == "LINK_EXISTING") Assert.Equal(source.Defect, defect);
+            else Assert.NotEqual(source.Defect, defect);
+        }
         Assert.Equal(2, decision.GetProperty("history").GetArrayLength());
         using var parent = await manager.GetAsync(task);
         Assert.Equal("InProgress", (await ReadAsync(parent, HttpStatusCode.OK)).GetProperty("status").GetString());

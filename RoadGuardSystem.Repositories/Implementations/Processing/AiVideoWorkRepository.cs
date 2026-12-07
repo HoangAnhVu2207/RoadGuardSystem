@@ -18,16 +18,22 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
         IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null, DateTimeOffset? now = null)
     {
         // Only explicit post-submission intents are eligible; enabling this worker never sweeps historical data.
-        var intents = db.OutboxMessages.AsNoTracking().Where(x => x.MessageType == SurveyVideoGpsChecks.IntentType);
+        var intents = db.OutboxMessages.AsNoTracking().Where(x => x.MessageType == SurveyVideoGpsChecks.IntentType || x.MessageType == SurveyVideoGpsChecks.RecheckIntentType);
         var currentTime = now ?? DateTimeOffset.UtcNow;
         if (excludedDatasetIds is { Count: > 0 })
         {
             var excluded = excludedDatasetIds.ToArray();
             intents = intents.Where(x => x.CorrelationId == null || !excluded.Contains(x.CorrelationId.Value));
         }
-        var datasets = await intents.OrderBy(x => x.OccurredAtUtc).Select(x => x.CorrelationId).ToListAsync(ct);
-        foreach (var datasetId in datasets.OfType<Guid>().Distinct())
+        var eligible = await intents.OrderBy(x => x.OccurredAtUtc)
+            .Select(x => new { x.CorrelationId, x.MessageType,
+                RecheckPayload = x.MessageType == SurveyVideoGpsChecks.RecheckIntentType ? x.PayloadJson : null }).ToListAsync(ct);
+        foreach (var dataset in eligible.Where(x => x.CorrelationId.HasValue).GroupBy(x => x.CorrelationId!.Value))
         {
+            var datasetId = dataset.Key;
+            var automatic = dataset.Any(x => x.MessageType == SurveyVideoGpsChecks.IntentType);
+            var rechecks = dataset.Where(x => x.MessageType == SurveyVideoGpsChecks.RecheckIntentType)
+                .Select(x => SurveyVideoGpsChecks.RecheckVideoId(x.RecheckPayload!)).ToHashSet();
             var row = await (from data in db.SurveyDataVersions.AsNoTracking()
                              join survey in db.Surveys.AsNoTracking() on data.SurveyId equals survey.Id
                              where data.Id == datasetId && data.Status == SurveyDataVersionStatus.ServerConfirmed && data.IntegrityStatus == SurveyDataIntegrityStatus.Passed
@@ -36,17 +42,22 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
             var checks = await SurveyVideoGpsChecks.ReadAsync(db, datasetId, ct);
             foreach (var fileId in VideoIds(row.SourceManifest))
             {
+                var recheck = rechecks.Contains(fileId);
+                if (!automatic && !recheck) continue;
                 var check = checks.GetValueOrDefault(fileId);
                 if (check?.Status is "SUPPLEMENT_REQUIRED" or "SYSTEM_ERROR" || check?.RetryAt > currentTime) continue;
+                var config = recheck ? AiVideoGpsRecheckIdentity.For(logicalConfigurationIdentity) : logicalConfigurationIdentity;
+                var expanded = recheck && expandedFrameIdentity is not null
+                    ? AiVideoGpsRecheckIdentity.For(expandedFrameIdentity) : expandedFrameIdentity;
                 // The durable job with the old frame budget stays in history. Only its frame-limit failure can be redispatched.
                 if (await db.AiVideoWorkItems.AsNoTracking().AnyAsync(x => x.DatasetId == datasetId && x.SourceVideoFileId == fileId &&
-                    (x.LogicalConfigurationIdentity == expandedFrameIdentity ||
-                     x.LogicalConfigurationIdentity == logicalConfigurationIdentity &&
-                     (expandedFrameIdentity == null || x.State != AiVideoWorkState.TerminalFailed || x.ErrorCode != "FRAME_LIMIT_EXCEEDED")), ct)) continue;
-                var rejectedKey = RejectedKey(datasetId, fileId, logicalConfigurationIdentity);
+                    (x.LogicalConfigurationIdentity == expanded ||
+                     x.LogicalConfigurationIdentity == config &&
+                     (expanded == null || x.State != AiVideoWorkState.TerminalFailed || x.ErrorCode != "FRAME_LIMIT_EXCEEDED")), ct)) continue;
+                var rejectedKey = RejectedKey(datasetId, fileId, config);
                 if (await db.OutboxMessages.AsNoTracking().AnyAsync(x => x.MessageType == "ai.real.source_rejected.v1" && x.PayloadJson == rejectedKey, ct)) continue;
                 var source = await SourceAsync(datasetId, row.ProjectId, fileId, ct);
-                if (source is not null) return source with { GpsCheckAttempt = check?.Attempt ?? 0 };
+                if (source is not null) return source with { GpsCheckAttempt = check?.Attempt ?? 0, ExplicitGpsRecheck = recheck };
             }
         }
         return null;
@@ -110,10 +121,12 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
                 !a.TryGetProperty("telemetryInput", out var telemetry) || telemetry.GetProperty("outcome").GetString() != "EXTRACTED_VALID" ||
                 telemetry.GetProperty("sha256").GetString() != proof.SrtSha256 || telemetry.GetProperty("bytes").GetInt64() != proof.SrtBytes)
                 throw new InvalidOperationException("Prepared GPS proof mismatch.");
+            using var manifest = JsonDocument.Parse(p.ManifestJson);
+            await ConfirmPairedGpsSourceAsync(source, manifest.RootElement, telemetry, ct);
             SurveyVideoGpsChecks.Record(db, source.DatasetId, now, new(source.FileId, source.GpsCheckAttempt + 1,
                 "PASSED", null, source.Sha256, proof));
         }
-        else if (SurveyVideoGpsChecks.RequiresCheck(await SurveyVideoGpsChecks.ReadIntentsAsync(db, source.DatasetId, ct)))
+        else if (source.ExplicitGpsRecheck || SurveyVideoGpsChecks.RequiresCheck(await SurveyVideoGpsChecks.ReadIntentsAsync(db, source.DatasetId, ct)))
             throw new InvalidOperationException("Prepared GPS proof is required.");
         var blockNo = (await db.ProcessingBlocks.Where(x => x.SurveyDataVersionId == source.DatasetId).MaxAsync(x => (int?)x.BlockNo, ct) ?? 0) + 1;
         var block = ProcessingBlock.Create(Guid.NewGuid(), source.DatasetId, blockNo, JsonSerializer.Serialize(new { sourceVideoFileId = source.FileId }));
@@ -123,6 +136,19 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
             p.LogicalConfigurationIdentity, p.AdmissionJson, now);
         db.ProcessingBlocks.Add(block); db.ProcessingJobs.Add(job); db.ProcessingAttempts.Add(attempt); db.Set<AiVideoWorkItem>().Add(work);
         return work.Id;
+    }
+
+    private async Task ConfirmPairedGpsSourceAsync(AiVideoSource source, JsonElement manifest, JsonElement input,
+        CancellationToken ct)
+    {
+        if (!input.TryGetProperty("source", out var kind) || kind.GetString() != "PAIRED_SRT") return;
+        var expected = manifest.GetProperty("pairedTelemetry");
+        var paired = await ReadPairedGpsSourceAsync(source, ct);
+        if (paired is null || paired.File.FileId != expected.GetProperty("fileId").GetGuid() ||
+            paired.File.Sha256 != expected.GetProperty("sha256").GetString() ||
+            paired.File.Bytes != expected.GetProperty("bytes").GetInt64() ||
+            paired.OffsetMs != expected.GetProperty("offsetMs").GetInt64())
+            throw new InvalidOperationException("Paired telemetry provenance changed.");
     }
 
     private async Task ConfirmSourceAsync(AiVideoSource source, CancellationToken ct)
@@ -160,6 +186,17 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
 
     public async Task<AiVideoSource> ReadSourceAsync(AiVideoWorkItem work, CancellationToken ct)
         => await SourceAsync(work.DatasetId, work.ProjectId, work.SourceVideoFileId, ct) ?? throw new InvalidOperationException("Source is no longer verified.");
+
+    public Task<AiPairedTelemetryFile?> ReadPairedGpsSourceAsync(AiVideoSource source, CancellationToken ct)
+        => new AiVideoTelemetryRepository(db, TimeProvider.System)
+            .ReadPairedAsync(source.DatasetId, source.ProjectId, source.FileId, source.OwnerId, ct);
+
+    public async Task<AiVideoGpsProof?> ReadGpsProofAsync(AiVideoWorkItem work, string sourceSha256, CancellationToken ct)
+    {
+        var checks = await SurveyVideoGpsChecks.ReadAsync(db, work.DatasetId, ct);
+        var check = checks.GetValueOrDefault(work.SourceVideoFileId);
+        return check is { Status: "PASSED" } && check.SourceSha256 == sourceSha256 ? check.Proof : null;
+    }
 
     public Task ChangeAsync(Guid id, string owner, Guid attemptId, AiVideoWorkState? state, string? errorCode, DateTimeOffset now, DateTimeOffset nextPoll, CancellationToken ct)
         => RunTransactionAsync(IsolationLevel.ReadCommitted, async repo => { await repo.ChangeCoreAsync(id, owner, attemptId, state, errorCode, now, nextPoll, ct); return true; }, ct);
@@ -221,6 +258,8 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
             a.GetProperty("manifestHash").GetString() != job.ManifestHash || Hash(job.ManifestJson) != job.ManifestHash ||
             manifest.RootElement.TryGetProperty("sourceVideoVersion", out var version) && version.GetString() != source.SourceVideoVersion)
             throw new InvalidOperationException("Completion source identity changed.");
+        if (a.TryGetProperty("telemetryInput", out var telemetry))
+            await ConfirmPairedGpsSourceAsync(source, manifest.RootElement, telemetry, ct);
         await CheckMapAsync(job.ModelVersionId, classMap, ct);
         if (artifacts.Count(x => x.Kind == "RAW_RESULT") != 1 || artifacts.Select(x => x.ArtifactId).Distinct().Count() != artifacts.Count || detections.Select(x => x.Id).Distinct().Count() != detections.Count)
             throw new InvalidOperationException("Invalid artifact inventory.");
@@ -253,7 +292,7 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
             AiVideoWorkState.Ingested, null, Hash(work.AdmissionJson), now));
     }
 
-    private async Task<AiVideoSource?> SourceAsync(Guid datasetId, Guid projectId, Guid fileId, CancellationToken ct)
+    internal async Task<AiVideoSource?> SourceAsync(Guid datasetId, Guid projectId, Guid fileId, CancellationToken ct)
     {
         var row = await (from data in db.SurveyDataVersions.AsNoTracking()
                          join survey in db.Surveys.AsNoTracking() on data.SurveyId equals survey.Id

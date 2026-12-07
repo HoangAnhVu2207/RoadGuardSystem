@@ -8,6 +8,7 @@ namespace RoadGuardSystem.Repositories.Implementations.Processing;
 internal static class SurveyVideoGpsChecks
 {
     internal const string IntentType = "ai.real.dataset_submitted.v1";
+    internal const string RecheckIntentType = "ai.real.video_recheck_requested.v1";
     private const string ResultType = "ai.real.video_gps_check_recorded.v1";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -34,6 +35,12 @@ internal static class SurveyVideoGpsChecks
     internal static Task<string[]> ReadIntentsAsync(RoadGuardDbContext db, Guid datasetId, CancellationToken ct) =>
         db.OutboxMessages.AsNoTracking().Where(x => x.CorrelationId == datasetId && x.MessageType == IntentType)
             .Select(x => x.PayloadJson).ToArrayAsync(ct);
+
+    private sealed record Recheck(Guid VideoFileId);
+
+    internal static string RecheckPayload(Guid fileId) => JsonSerializer.Serialize(new Recheck(fileId), JsonOptions);
+
+    internal static Guid RecheckVideoId(string payload) => JsonSerializer.Deserialize<Recheck>(payload, JsonOptions)!.VideoFileId;
 
     internal static void Record(RoadGuardDbContext db, Guid datasetId, DateTimeOffset now, Check check) =>
         db.OutboxMessages.Add(OutboxMessage.Create(Guid.NewGuid(), ResultType, now, datasetId,

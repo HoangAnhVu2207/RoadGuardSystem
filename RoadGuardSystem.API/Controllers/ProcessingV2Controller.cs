@@ -92,6 +92,8 @@ public sealed class ProcessingV2Controller : ControllerBase
 
     private ObjectResult Map(ProcessingV2ServiceResult result, bool created = false)
     {
+        if (result.Job is { GpsRecheckDatasetId: { } datasetId } recheck)
+            return Accepted($"/api/v1/datasets/{datasetId}", recheck);
         if (result.Job is not null) Response.Headers.ETag = $"\"{result.Job.Version}\"";
         return result.Status switch
         {

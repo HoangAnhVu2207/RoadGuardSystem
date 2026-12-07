@@ -4,7 +4,11 @@ namespace RoadGuardSystem.Repositories.Processing;
 
 public sealed record AiVideoSource(Guid DatasetId, Guid ProjectId, Guid FileId, Guid OwnerId,
     string ObjectKey, string Sha256, long Bytes, string? ScopeManifest = null, string? SourceVideoVersion = null,
-    int GpsCheckAttempt = 0);
+    int GpsCheckAttempt = 0, bool ExplicitGpsRecheck = false);
+public static class AiVideoGpsRecheckIdentity
+{
+    public static string For(string configuration) => "gps-recheck:" + configuration;
+}
 public sealed record AiVideoGpsProof(string SrtSha256, long SrtBytes, int StartMs, int EndMs);
 public sealed record AiPreparedVideo(Guid JobId, Guid AttemptId, Guid ModelVersionId,
     string LogicalConfigurationIdentity, string AdmissionJson, string ManifestJson, string ManifestHash,
@@ -23,6 +27,8 @@ public interface IAiVideoWorkRepository
     Task<Guid> PrepareAsync(AiVideoSource source, AiPreparedVideo p, IReadOnlyDictionary<string, string> classMap, CancellationToken ct);
     Task<AiVideoWorkItem?> ClaimAsync(string owner, DateTimeOffset now, TimeSpan lease, CancellationToken ct);
     Task<AiVideoSource> ReadSourceAsync(AiVideoWorkItem work, CancellationToken ct);
+    Task<AiPairedTelemetryFile?> ReadPairedGpsSourceAsync(AiVideoSource source, CancellationToken ct);
+    Task<AiVideoGpsProof?> ReadGpsProofAsync(AiVideoWorkItem work, string sourceSha256, CancellationToken ct);
     Task ChangeAsync(Guid id, string owner, Guid attemptId, AiVideoWorkState? state, string? errorCode,
         DateTimeOffset now, DateTimeOffset nextPoll, CancellationToken ct);
     Task CompleteAsync(Guid id, string owner, Guid attemptId, IReadOnlyList<AiRegisteredArtifact> artifacts,

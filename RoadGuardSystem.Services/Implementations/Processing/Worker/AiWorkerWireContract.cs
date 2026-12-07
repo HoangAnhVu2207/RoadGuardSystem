@@ -9,7 +9,8 @@ public sealed record AiWorkerAdmission(string ContractVersion, Guid ProjectId, G
     string PreprocessingVersion, string ConfigVersion, string InputSha256, long InputBytes,
     int InputWidth, int InputHeight, int InputDurationMs, double SampleFps, int MaxFrames,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AiWorkerTelemetryInput? TelemetryInput = null);
-public sealed record AiWorkerTelemetryInput(string Outcome, int? StreamIndex, string ExtractorVersion, string? Sha256, long? Bytes);
+public sealed record AiWorkerTelemetryInput(string Outcome, int? StreamIndex, string ExtractorVersion, string? Sha256, long? Bytes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Source = null);
 public sealed record AiWorkerArtifact(Guid ArtifactId, string Sha256, long Bytes, string MediaType, int? Width = null, int? Height = null);
 public sealed record AiWorkerDetection(Guid DetectionId, Guid FrameArtifactId, int TimestampMs, string SourceClass, double Confidence, IReadOnlyList<double> Bbox);
 public sealed record AiWorkerTelemetry(string Source, string Outcome, string SourceVideoSha256, int? StreamIndex, string ExtractorVersion, AiWorkerArtifact? SrtArtifact);
@@ -88,7 +89,10 @@ public static class AiWorkerWireContract
     }
     private static AiWorkerTelemetryInput ReadTelemetryInput(JsonElement e)
     {
-        Keys(e, ["outcome", "streamIndex", "extractorVersion", "sha256", "bytes"]);
+        var paired = e.TryGetProperty("source", out var source);
+        string[] fields = ["outcome", "streamIndex", "extractorVersion", "sha256", "bytes"];
+        Keys(e, paired ? fields.Append("source") : fields);
+        if (paired) Require(Str(source) == "PAIRED_SRT");
         var outcome = Choice(e.GetProperty("outcome"), TelemetryOutcomes);
         var stream = e.GetProperty("streamIndex");
         var index = stream.ValueKind == JsonValueKind.Null ? (int?)null : (int)Integer(stream, 0, int.MaxValue);
@@ -97,10 +101,10 @@ public static class AiWorkerWireContract
         var size = e.GetProperty("bytes");
         if (outcome == "EXTRACTED_VALID")
         {
-            Require(index.HasValue);
-            return new(outcome, index, version, Hash(hash), Integer(size, 1, 16777216));
+            Require(paired ? index is null : index.HasValue);
+            return new(outcome, index, version, Hash(hash), Integer(size, 1, 16777216), paired ? "PAIRED_SRT" : null);
         }
-        Require(hash.ValueKind == JsonValueKind.Null && size.ValueKind == JsonValueKind.Null);
+        Require(!paired && hash.ValueKind == JsonValueKind.Null && size.ValueKind == JsonValueKind.Null);
         return new(outcome, index, version, null, null);
     }
     private static AiWorkerArtifact Artifact(JsonElement e, string media, bool frame = false)
@@ -142,7 +146,7 @@ public static class AiWorkerWireContract
         {
             Require(telemetry.StreamIndex == admitted.StreamIndex && telemetry.ExtractorVersion == admitted.ExtractorVersion);
             if (outcome == "EXTRACTED_VALID")
-                Require(admitted.Outcome == outcome && source == "EMBEDDED" && srt?.Sha256 == admitted.Sha256 && srt?.Bytes == admitted.Bytes);
+                Require(admitted.Outcome == outcome && source == (admitted.Source ?? "EMBEDDED") && srt?.Sha256 == admitted.Sha256 && srt?.Bytes == admitted.Bytes);
             else
                 Require(source == "NONE" && srt is null && (outcome == admitted.Outcome ||
                     admitted.Outcome == "EXTRACTED_VALID" && outcome is "EXTRACTION_FAILED" or "INVALID_TELEMETRY"));

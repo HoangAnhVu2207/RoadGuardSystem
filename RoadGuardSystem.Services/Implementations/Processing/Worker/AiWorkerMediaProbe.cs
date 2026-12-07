@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace RoadGuardSystem.Services.Processing.Worker;
 
-public sealed record AiWorkerVideoMetadata(int Width, int Height, int DurationMs);
+public sealed record AiWorkerVideoMetadata(int Width, int Height, int DurationMs, int? StartMs = null, int? EndMs = null);
 public interface IAiWorkerMediaProbe
 {
     Task<AiWorkerVideoMetadata> ProbeAsync(string localFile, CancellationToken cancellationToken);
@@ -19,7 +19,7 @@ public sealed class AiWorkerMediaProbe(string ffprobePath) : IAiWorkerMediaProbe
         if (!Path.IsPathFullyQualified(localFile)) throw new ArgumentException("A staged local media file is required.", nameof(localFile));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken); deadline.CancelAfter(TimeSpan.FromSeconds(45));
         var start = new ProcessStartInfo(ffprobePath) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var arg in new[] { "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height:format=duration", "-of", "json", localFile }) start.ArgumentList.Add(arg);
+        foreach (var arg in new[] { "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height,start_time,duration:format=start_time,duration", "-of", "json", localFile }) start.ArgumentList.Add(arg);
         using var process = new Process { StartInfo = start };
         var started = false;
         try
@@ -59,7 +59,8 @@ public sealed class AiWorkerMediaProbe(string ffprobePath) : IAiWorkerMediaProbe
                 throw new InvalidDataException("INVALID_VIDEO_METADATA");
             var ms = AiWorkerCoordinates.TimestampMilliseconds(seconds);
             if (ms < 1) throw new InvalidDataException("INVALID_VIDEO_METADATA");
-            return new(width, height, ms);
+            var (startMs, endMs) = AiVideoSrtExtractor.OriginalVideoTimeline(document.RootElement, streams[0], ms);
+            return new(width, height, ms, startMs, startMs.HasValue ? endMs : null);
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
         { throw new InvalidDataException("INVALID_VIDEO_METADATA"); }

@@ -70,6 +70,26 @@ public static class AiVideoTelemetry
         return coveredThrough == endMs;
     }
 
+    internal static byte[] RenderSrt(IReadOnlyList<AiDroneInterval> cues)
+    {
+        var body = new StringBuilder();
+        for (var index = 0; index < cues.Count; index++)
+        {
+            var cue = cues[index];
+            body.Append(CultureInfo.InvariantCulture,
+                $"{index + 1}\n{SrtTime(cue.StartMs)} --> {SrtTime(cue.EndMs)}\nGPS({cue.Longitude}, {cue.Latitude})\n\n");
+        }
+        return Encoding.UTF8.GetBytes(body.ToString());
+    }
+
+    private static string SrtTime(long milliseconds)
+    {
+        var time = TimeSpan.FromMilliseconds(milliseconds);
+        var hours = time.Days * 24 + time.Hours;
+        if (hours > 99) throw new ArgumentException("SRT timeline exceeds two-digit hours.");
+        return FormattableString.Invariant($"{hours:00}:{time.Minutes:00}:{time.Seconds:00},{time.Milliseconds:000}");
+    }
+
     private static decimal Number(string value) => decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number)
         ? number : throw new ArgumentException("Invalid GPS number.");
     private static long Milliseconds(Match match, int first)

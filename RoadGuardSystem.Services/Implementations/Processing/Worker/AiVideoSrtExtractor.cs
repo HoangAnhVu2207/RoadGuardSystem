@@ -111,7 +111,7 @@ public sealed class AiVideoSrtExtractor
                 throw new InvalidDataException("Invalid subtitle stream index.");
 
             index = selected;
-            var (trackStartMs, trackEndMs) = OriginalVideoTimeline(document.RootElement, streams, durationMs);
+            var (trackStartMs, trackEndMs) = OriginalVideoTimeline(document.RootElement, streams.Single(s => PropertyText(s, "codec_type") == "video"), durationMs);
             var payload = await _runMediaTool(_ffmpeg, ["-nostdin", "-hide_banner", "-v", "error", "-protocol_whitelist", "file",
                 "-f", "mov", "-threads", "1", "-i", stagedPath,
                 "-map", $"0:{selected.ToString(CultureInfo.InvariantCulture)}", "-c:s", "srt", "-f", "srt", "pipe:1"],
@@ -145,9 +145,8 @@ public sealed class AiVideoSrtExtractor
         }
     }
 
-    private static (int? Start, int End) OriginalVideoTimeline(JsonElement root, JsonElement[] streams, int fallbackDurationMs)
+    internal static (int? Start, int End) OriginalVideoTimeline(JsonElement root, JsonElement video, int fallbackDurationMs)
     {
-        var video = streams.Single(s => PropertyText(s, "codec_type") == "video");
         if (!TryNumber(video, "duration", out var duration) || !TryNumber(video, "start_time", out var start) ||
             !root.TryGetProperty("format", out var format) || !TryNumber(format, "start_time", out var origin))
             return (null, fallbackDurationMs);

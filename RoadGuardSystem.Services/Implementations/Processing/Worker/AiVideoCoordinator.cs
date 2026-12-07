@@ -12,6 +12,7 @@ namespace RoadGuardSystem.Services.Processing.Worker;
 /// <summary>One bounded durable step per tick. SQL leases fence publication; no network operation runs inside a SQL transaction.</summary>
 public sealed class AiVideoCoordinator : IDisposable
 {
+    private const string PairedExtractorVersion = "be-paired-srt-v1";
     private readonly IAiVideoWorkRepository _repository;
     private readonly IUploadObjectStorage _uploads;
     private readonly IAnh02ArtifactStore _artifacts;
@@ -65,7 +66,10 @@ public sealed class AiVideoCoordinator : IDisposable
                     catch (Exception exception) when (!cancellationToken.IsCancellationRequested &&
                         exception is InvalidDataException or IOException or FileStorageException or HttpRequestException or TimeoutException or OperationCanceledException)
                     {
-                        var reason = exception is InvalidDataException ? exception.Message : "EXTRACTION_FAILED";
+                        var reason = exception is InvalidDataException && exception.Message is
+                            "NO_SUBTITLE_STREAM" or "INVALID_TELEMETRY" or "GPS_COVERAGE_GAP" or
+                            "VIDEO_TIMELINE_UNAVAILABLE" or "VIDEO_METADATA_INVALID" or "SOURCE_CHECKSUM_MISMATCH" or
+                            "PAIRED_TELEMETRY_PROVENANCE_INVALID" ? exception.Message : "EXTRACTION_FAILED";
                         var supplementRequired = reason is "NO_SUBTITLE_STREAM" or "INVALID_TELEMETRY" or "GPS_COVERAGE_GAP";
                         await _repository.RecordGpsFailureAsync(source, reason, supplementRequired, _clock.GetUtcNow(), _settings.RetryDelay, cancellationToken);
                         return true;
@@ -97,7 +101,8 @@ public sealed class AiVideoCoordinator : IDisposable
         var geometry = await AiVideoGeometrySnapshot.CaptureAsync(source, _geometry, ct)
             ?? throw new AiVideoSourceNotReadyException();
         CheckCapacity(source.Bytes + 2L * 1024 * 1024 * 1024);
-        var (metadata, srt) = await StageAndProbeAsync(source, ct);
+        var pair = await ReadPairAsync(source, ct);
+        var (metadata, srt) = await StageAndProbeAsync(source, ct, pair);
         if (srt is null) throw new InvalidDataException("EXTRACTION_FAILED");
         if (srt.Outcome is "UNSUPPORTED_STREAM" or "TELEMETRY_AMBIGUOUS")
             throw new InvalidDataException("INVALID_TELEMETRY");
@@ -106,10 +111,12 @@ public sealed class AiVideoCoordinator : IDisposable
         if (srt is not { Sha256: { } hash, Bytes: long bytes, VideoStartMs: int start, VideoEndMs: int end })
             throw new InvalidDataException("EXTRACTION_FAILED");
         const string contractVersion = AiWorkerWireContract.V2;
-        var telemetryInput = new AiWorkerTelemetryInput(srt.Outcome, srt.StreamIndex, srt.ExtractorVersion, hash, bytes);
+        var telemetryInput = new AiWorkerTelemetryInput(srt.Outcome, srt.StreamIndex, srt.ExtractorVersion, hash, bytes,
+            pair is null ? null : "PAIRED_SRT");
         var proof = new AiVideoGpsProof(hash, bytes, start, end);
         var frameBudget = _settings.FrameBudget(metadata.DurationMs);
         var identity = frameBudget > _settings.MaxFrames ? _settings.ExpandedFrameIdentity! : _settings.Identity;
+        if (source.ExplicitGpsRecheck) identity = AiVideoGpsRecheckIdentity.For(identity);
         var reservation = checked(source.Bytes + (long)frameBudget * ((long)metadata.Width * metadata.Height * 3 + 65536) + 64L * 1024 * 1024 + 2L * 1024 * 1024 * 1024);
         CheckCapacity(reservation);
         var manifestNode = JsonSerializer.SerializeToNode(new
@@ -135,7 +142,15 @@ public sealed class AiVideoCoordinator : IDisposable
             logicalConfigurationIdentity = identity
         })!.AsObject();
         manifestNode["telemetryInput"] = JsonSerializer.SerializeToNode(telemetryInput, AiWorkerWireContract.JsonOptions);
-        if (end < metadata.DurationMs) manifestNode["embeddedTelemetryEndMs"] = end;
+        if (pair is not null)
+            manifestNode["pairedTelemetry"] = JsonSerializer.SerializeToNode(new
+            {
+                fileId = pair.File.FileId,
+                sha256 = pair.File.Sha256,
+                bytes = pair.File.Bytes,
+                offsetMs = pair.OffsetMs
+            });
+        else if (end < metadata.DurationMs) manifestNode["embeddedTelemetryEndMs"] = end;
         var manifest = manifestNode.ToJsonString();
         var manifestHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(manifest))).ToLowerInvariant();
         var admission = new AiWorkerAdmission(contractVersion, source.ProjectId, Guid.NewGuid(), Guid.NewGuid(), source.DatasetId, source.FileId,
@@ -149,8 +164,11 @@ public sealed class AiVideoCoordinator : IDisposable
     {
         using var document = JsonDocument.Parse(work.AdmissionJson);
         var admission = AiWorkerWireContract.ParseAdmission(document.RootElement);
-        var budgetMatches = work.LogicalConfigurationIdentity == _settings.Identity && admission.MaxFrames == _settings.MaxFrames ||
-            work.LogicalConfigurationIdentity == _settings.ExpandedFrameIdentity && admission.MaxFrames > _settings.MaxFrames &&
+        var identity = work.LogicalConfigurationIdentity;
+        var budgetMatches = (identity == _settings.Identity || identity == AiVideoGpsRecheckIdentity.For(_settings.Identity)) &&
+            admission.MaxFrames == _settings.MaxFrames ||
+            _settings.ExpandedFrameIdentity is { } expanded &&
+            (identity == expanded || identity == AiVideoGpsRecheckIdentity.For(expanded)) && admission.MaxFrames > _settings.MaxFrames &&
             admission.MaxFrames == _settings.FrameBudget(admission.InputDurationMs);
         if (!budgetMatches || admission.ModelVersionId != _settings.ModelVersionId ||
             admission.CheckpointSha256 != _settings.CheckpointSha256 || admission.PreprocessingVersion != _settings.PreprocessingVersion ||
@@ -158,10 +176,26 @@ public sealed class AiVideoCoordinator : IDisposable
             admission.ProjectId != work.ProjectId || admission.DatasetId != work.DatasetId || admission.SourceVideoFileId != work.SourceVideoFileId ||
             admission.JobId != work.ProcessingJobId || admission.AttemptId != work.CurrentAttemptId)
         { await FailAsync(work, owner, "CONFIGURATION_IDENTITY_MISMATCH", false, ct); return; }
-        if (work.State == AiVideoWorkState.ArtifactsReady) { await IngestAsync(work, admission, owner, ct); return; }
+        if (work.State == AiVideoWorkState.ArtifactsReady)
+        {
+            var proof = await _repository.ReadGpsProofAsync(work, admission.InputSha256, ct);
+            if (!MatchesGpsProof(admission, proof))
+            {
+                await FailAsync(work, owner, "GPS_PREFLIGHT_REQUIRED", false, ct);
+                return;
+            }
+            await IngestAsync(work, admission, proof, owner, ct);
+            return;
+        }
         AiWorkerStatus status;
         if (work.State == AiVideoWorkState.Pending)
         {
+            var proof = await _repository.ReadGpsProofAsync(work, admission.InputSha256, ct);
+            if (!MatchesGpsProof(admission, proof))
+            {
+                await FailAsync(work, owner, "GPS_PREFLIGHT_REQUIRED", false, ct);
+                return;
+            }
             status = await _client.AdmitAsync(admission, ct);
             if (status.State == "AWAITING_INPUT")
             {
@@ -169,7 +203,8 @@ public sealed class AiVideoCoordinator : IDisposable
                 if (source.ProjectId != admission.ProjectId || source.DatasetId != admission.DatasetId || source.FileId != admission.SourceVideoFileId ||
                     source.Bytes != admission.InputBytes || source.Sha256 != admission.InputSha256)
                     throw new InvalidDataException("SOURCE_IDENTITY_MISMATCH");
-                status = await TryDeliverTelemetryAsync(admission, status, ct);
+                if (await DeliverTelemetryAsync(work, admission, source, owner, ct) is not { } delivered) return;
+                status = delivered;
                 if (status.State == "AWAITING_INPUT")
                 {
                     await using var input = await _uploads.OpenReadAsync(source.ObjectKey, ct);
@@ -186,31 +221,48 @@ public sealed class AiVideoCoordinator : IDisposable
         else if (status.State == "RUNNING" && work.State == AiVideoWorkState.Admitted) await ChangeAsync(work, owner, AiVideoWorkState.Running, null, _settings.PollInterval, ct);
         else await ChangeAsync(work, owner, null, null, _settings.PollInterval, ct);
     }
+    private static bool MatchesGpsProof(AiWorkerAdmission admission,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] AiVideoGpsProof? proof) =>
+        proof is not null && admission.TelemetryInput is { Outcome: "EXTRACTED_VALID" } input &&
+        input.Sha256 == proof.SrtSha256 && input.Bytes == proof.SrtBytes;
     private async Task<bool> TerminalStatusAsync(AiVideoWorkItem work, string owner, AiWorkerStatus status, CancellationToken ct)
     {
         if (status.State == "CANCELLED") { await ChangeAsync(work, owner, AiVideoWorkState.Cancelled, null, TimeSpan.Zero, ct); return true; }
         if (status.State is "FAILED" or "INTERRUPTED")
         {
             var code = status.ErrorCode is { Length: <= 80 } ? status.ErrorCode : status.State == "INTERRUPTED" ? "INTERRUPTED" : "WORKER_DATA_FAILURE";
-            var retryable = status.State == "INTERRUPTED" || code is "INPUT_TIMEOUT" or "MEDIA_TIMEOUT" or "ATTEMPT_TIMEOUT" or "WORKER_UNAVAILABLE";
+            var retryable = status.State == "INTERRUPTED" || code is "INPUT_TIMEOUT" or "MEDIA_TIMEOUT" or "ATTEMPT_TIMEOUT" or "WORKER_UNAVAILABLE"
+                or "TELEMETRY_INPUT_REQUIRED" or "TELEMETRY_INPUT_MISSING" or "TELEMETRY_INPUT_MISMATCH"
+                or "TELEMETRY_INPUT_UNREADABLE" or "TELEMETRY_TIMELINE_INVALID";
             await FailAsync(work, owner, code, retryable, ct); return true;
         }
         return false;
     }
-    private async Task IngestAsync(AiVideoWorkItem work, AiWorkerAdmission admission, string owner, CancellationToken ct)
+    private async Task IngestAsync(AiVideoWorkItem work, AiWorkerAdmission admission, AiVideoGpsProof proof, string owner, CancellationToken ct)
     {
         var result = await _client.GetResultAsync(admission, ct);
+        await using var telemetry = new MemoryStream();
+        if (!await ValidateResultTelemetryAsync(admission, result, proof, telemetry, ct))
+        {
+            await FailAsync(work, owner, "TELEMETRY_RESULT_INVALID", true, ct);
+            return;
+        }
         var inventory = result.FrameArtifacts.Select(a => (Artifact: a, Kind: "FRAME"))
-            .Append((result.RawArtifact, "RAW_RESULT")).Concat(result.Telemetry.SrtArtifact is { } srt ? [(srt, "TELEMETRY_SRT")] : []).ToArray();
+            .Append((result.RawArtifact, "RAW_RESULT"))
+            .Concat(result.Telemetry is { Source: "EMBEDDED", SrtArtifact: { } srt } ? [(srt, "TELEMETRY_SRT")] : []);
         var registered = new List<AiRegisteredArtifact>();
         foreach (var (artifact, kind) in inventory)
         {
             CheckCapacity(checked(artifact.Bytes + 2L * 1024 * 1024 * 1024));
             await using var staged = Temporary();
-            await _client.DownloadArtifactAsync(admission, result, artifact.ArtifactId, staged, ct);
-            staged.Position = 0;
+            Stream content = staged;
+            if (kind == "TELEMETRY_SRT")
+                content = telemetry;
+            else
+                await _client.DownloadArtifactAsync(admission, result, artifact.ArtifactId, content, ct);
+            content.Position = 0;
             var key = $"anh02/real/{admission.AttemptId:D}/{artifact.ArtifactId:D}";
-            var durable = await _artifacts.WriteAsync(key, staged, artifact.Bytes, artifact.MediaType, ct);
+            var durable = await _artifacts.WriteAsync(key, content, artifact.Bytes, artifact.MediaType, ct);
             if (durable.Key != key || durable.SizeBytes != artifact.Bytes || durable.Sha256 != artifact.Sha256 || durable.MediaType != artifact.MediaType)
                 throw new InvalidDataException("ARTIFACT_DURABLE_MISMATCH");
             registered.Add(new(artifact.ArtifactId, artifact.Sha256, artifact.Bytes, artifact.MediaType, kind, key, artifact.Width, artifact.Height));
@@ -240,6 +292,28 @@ public sealed class AiVideoCoordinator : IDisposable
         }).ToArray();
         await _repository.CompleteAsync(work.Id, owner, admission.AttemptId, registered, proposals, _settings.ClassMap, _clock.GetUtcNow(), ct);
     }
+
+    private async Task<bool> ValidateResultTelemetryAsync(AiWorkerAdmission admission, AiWorkerResult result,
+        AiVideoGpsProof proof, MemoryStream contents, CancellationToken ct)
+    {
+        if (result.Telemetry is not { Outcome: "EXTRACTED_VALID", SrtArtifact: { } artifact } ||
+            artifact.Sha256 != proof.SrtSha256 || artifact.Bytes != proof.SrtBytes)
+            return false;
+        try
+        {
+            await _client.DownloadArtifactAsync(admission, result, artifact.ArtifactId, contents, ct);
+            var srt = new UTF8Encoding(false, true).GetString(contents.ToArray());
+            var intervals = AiVideoTelemetry.ParseSrt(srt, proof.EndMs, 0, trimFinalCueToVideo: true);
+            // Full continuous coverage was proved by preflight. Verify the returned bytes
+            // and each detection timestamp against its exact half-open video interval.
+            return AiVideoTelemetry.Covers(intervals, proof.StartMs, proof.EndMs) &&
+                result.Detections.All(d => d.TimestampMs >= proof.StartMs && d.TimestampMs < proof.EndMs);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidDataException or System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
     private Task FailAsync(AiVideoWorkItem work, string owner, string code, bool retryable, CancellationToken ct)
         => ChangeAsync(work, owner, retryable ? AiVideoWorkState.RetryableFailed : AiVideoWorkState.TerminalFailed, code, TimeSpan.Zero, ct);
     private Task RescheduleAsync(AiVideoWorkItem work, string owner, CancellationToken ct) => ChangeAsync(work, owner, null, null, _settings.RetryDelay, ct);
@@ -247,32 +321,72 @@ public sealed class AiVideoCoordinator : IDisposable
     {
         var now = _clock.GetUtcNow(); return _repository.ChangeAsync(work.Id, owner, work.CurrentAttemptId, target, code, now, now.Add(delay), ct);
     }
-    private async Task<AiWorkerStatus> TryDeliverTelemetryAsync(AiWorkerAdmission admission, AiWorkerStatus status, CancellationToken ct)
+    private async Task<AiWorkerStatus?> DeliverTelemetryAsync(AiVideoWorkItem work, AiWorkerAdmission admission,
+        AiVideoSource source, string owner, CancellationToken ct)
     {
-        if (admission.TelemetryInput is not { Outcome: "EXTRACTED_VALID" } expected)
-            return status;
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        var expected = admission.TelemetryInput!;
+        AiVideoSrt? saved;
+        if (expected.Source == "PAIRED_SRT")
+        {
+            var pair = await ReadPairAsync(source, ct);
+            if (pair is null) saved = null;
+            else (_, saved) = await StageAndProbeAsync(source, ct, pair);
+        }
+        else
+        {
+            saved = _srtExtractor is null ? null :
+                await _srtExtractor.ReadAsync(admission.SourceVideoFileId, admission.InputSha256, ct);
+            if (saved?.Content is null && _srtExtractor is not null)
+                (_, saved) = await StageAndProbeAsync(source, ct);
+        }
+        if (saved is not { Content: { } bytes } || saved.Sha256 != expected.Sha256 || saved.Bytes != expected.Bytes ||
+            saved.StreamIndex != expected.StreamIndex || saved.ExtractorVersion != expected.ExtractorVersion)
+        {
+            await FailAsync(work, owner, "TELEMETRY_INPUT_MISMATCH", true, ct);
+            return null;
+        }
+        using var input = new MemoryStream(bytes, writable: false);
+        return await _client.UploadTelemetryInputAsync(admission, input, ct);
+    }
+    private async Task<AiPairedTelemetryFile?> ReadPairAsync(AiVideoSource source, CancellationToken ct)
+    {
+        try { return await _repository.ReadPairedGpsSourceAsync(source, ct); }
+        catch (AiRequestException e) when (e.Code == "paired_telemetry_provenance_invalid")
+        {
+            throw new InvalidDataException("PAIRED_TELEMETRY_PROVENANCE_INVALID", e);
+        }
+    }
+
+    private async Task<AiVideoSrt> ReadPairedSidecarAsync(AiPairedTelemetryFile pair, AiWorkerVideoMetadata metadata,
+        CancellationToken ct)
+    {
+        if (metadata is not { StartMs: int start, EndMs: int end })
+            return new("VIDEO_TIMELINE_UNAVAILABLE", null, PairedExtractorVersion);
+        if (pair.File.Bytes is <= 0 or > AiVideoTelemetry.MaximumSrtBytes)
+            return new("INVALID_TELEMETRY", null, PairedExtractorVersion);
+        await using var input = await _uploads.OpenReadAsync(pair.File.ObjectKey, ct);
+        using var original = new MemoryStream((int)pair.File.Bytes);
+        await CopySourceAsync(input, original, pair.File.Bytes, pair.File.Sha256, ct);
         try
         {
-            var saved = _srtExtractor is null ? null :
-                await _srtExtractor.ReadAsync(admission.SourceVideoFileId, admission.InputSha256, deadline.Token);
-            if (saved is { Content: not null } && saved.Sha256 == expected.Sha256 && saved.Bytes == expected.Bytes &&
-                saved.StreamIndex == expected.StreamIndex && saved.ExtractorVersion == expected.ExtractorVersion)
-            {
-                using var input = new MemoryStream(saved.Content, writable: false);
-                return await _client.UploadTelemetryInputAsync(admission, input, deadline.Token);
-            }
+            var text = new UTF8Encoding(false, true).GetString(original.ToArray());
+            var intervals = AiVideoTelemetry.ParseSrt(text, end, pair.OffsetMs);
+            if (!AiVideoTelemetry.Covers(intervals, start, end))
+                return new("GPS_COVERAGE_GAP", null, PairedExtractorVersion);
+            var content = AiVideoTelemetry.RenderSrt(intervals);
+            if (content.Length > AiVideoTelemetry.MaximumSrtBytes)
+                return new("INVALID_TELEMETRY", null, PairedExtractorVersion);
+            var hash = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
+            return new("EXTRACTED_VALID", null, PairedExtractorVersion, hash, content.LongLength, content, end, start);
         }
-        catch (Exception exception) when (!ct.IsCancellationRequested &&
-            exception is AiWorkerHttpException or HttpRequestException or IOException or OperationCanceledException)
+        catch (Exception e) when (e is ArgumentException or System.Text.RegularExpressions.RegexMatchTimeoutException)
         {
-            // Inference can run without the optional sidecar. The worker reports missing telemetry.
+            return new("INVALID_TELEMETRY", null, PairedExtractorVersion);
         }
-        if (_logger is not null) TelemetryWarning(_logger, admission.SourceVideoFileId, "EXTRACTION_FAILED", null);
-        return status;
     }
-    private async Task<(AiWorkerVideoMetadata Metadata, AiVideoSrt? Srt)> StageAndProbeAsync(AiVideoSource source, CancellationToken ct)
+
+    private async Task<(AiWorkerVideoMetadata Metadata, AiVideoSrt? Srt)> StageAndProbeAsync(AiVideoSource source,
+        CancellationToken ct, AiPairedTelemetryFile? pair = null)
     {
         // Native ffprobe cannot open a Windows delete-pending file. Close our
         // owned handle before invoking it, then remove only this random file.
@@ -283,16 +397,15 @@ public sealed class AiVideoCoordinator : IDisposable
             await using (staged)
             await using (var input = await _uploads.OpenReadAsync(source.ObjectKey, ct))
                 await CopySourceAsync(input, staged, source.Bytes, source.Sha256, ct);
-            try
-            {
-                var metadata = await _probe.ProbeAsync(path, ct);
-                var srt = _srtExtractor is null ? null :
-                    await _srtExtractor.ExtractAsync(source.FileId, source.Sha256, path, metadata.DurationMs, ct);
-                if (_logger is not null && srt is { Outcome: not "EXTRACTED_VALID" })
-                    TelemetryWarning(_logger, source.FileId, srt.Outcome, null);
-                return (metadata, srt);
-            }
-            catch (InvalidDataException) { throw new InvalidDataException("VIDEO_METADATA_INVALID"); }
+            AiWorkerVideoMetadata metadata;
+            try { metadata = await _probe.ProbeAsync(path, ct); }
+            catch (InvalidDataException e) { throw new InvalidDataException("VIDEO_METADATA_INVALID", e); }
+            if (pair is not null) return (metadata, await ReadPairedSidecarAsync(pair, metadata, ct));
+            var srt = _srtExtractor is null ? null :
+                await _srtExtractor.ExtractAsync(source.FileId, source.Sha256, path, metadata.DurationMs, ct);
+            if (_logger is not null && srt is { Outcome: not "EXTRACTED_VALID" })
+                TelemetryWarning(_logger, source.FileId, srt.Outcome, null);
+            return (metadata, srt);
         }
         finally { await staged.DisposeAsync(); File.Delete(path); }
     }

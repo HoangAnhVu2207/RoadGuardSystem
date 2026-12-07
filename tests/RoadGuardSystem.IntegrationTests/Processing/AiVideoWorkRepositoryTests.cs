@@ -354,6 +354,55 @@ public sealed class AiVideoWorkRepositoryTests : IAsyncLifetime, IClassFixture<S
         statuses.Should().BeEquivalentTo(["SUPPLEMENT_REQUIRED", "SYSTEM_RETRY", "SYSTEM_RETRY", "SYSTEM_ERROR", "PASSED"]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyRetryQueuesOnlyItsSourceWithoutCreatingAnUnverifiedAttempt(bool gpsValid)
+    {
+        var seed = await SeedAsync(2, intent: false);
+        var source = seed.Sources[0];
+        await using var db = _fixture.CreateDbContext();
+        var workRepo = new AiVideoWorkRepository(db);
+        await workRepo.PrepareAsync(source, Prepared(source, seed.ModelId), seed.Map, Ct);
+        var now = DateTimeOffset.UtcNow.AddSeconds(1);
+        var work = (await workRepo.ClaimAsync("worker", now, TimeSpan.FromMinutes(1), Ct))!;
+        await workRepo.ChangeAsync(work.Id, "worker", work.CurrentAttemptId, AiVideoWorkState.RetryableFailed,
+            "WORKER_UNAVAILABLE", now, now, Ct);
+        var processing = new ProcessingV2PersistenceService(db, new RoadGuardSystem.Repositories.Idempotency.IdempotencyOperationService(db));
+        var prior = (await processing.GetAsync(work.ProcessingJobId, Ct))!;
+        var request = new ProcessingJobRetryRequest(source.OwnerId, prior.Id, "repeat GPS check", prior.Version,
+            "retry-legacy", new string('a', 64), null);
+
+        var queued = await processing.RetryAsync(request, Ct);
+        queued.Status.Should().Be(ProcessingJobPersistenceStatus.Success);
+        queued.Job!.GpsRecheckDatasetId.Should().Be(source.DatasetId);
+        queued.Job.GpsRecheckVideoFileId.Should().Be(source.FileId);
+        (await processing.RetryAsync(request, Ct)).Status.Should().Be(ProcessingJobPersistenceStatus.Replayed);
+        (await processing.RetryAsync(request with { IdempotencyKey = "another-request" }, Ct)).Status.Should().Be(ProcessingJobPersistenceStatus.Success);
+        (await db.ProcessingJobs.CountAsync()).Should().Be(1);
+        (await db.ProcessingAttempts.CountAsync()).Should().Be(1);
+        (await db.OutboxMessages.CountAsync(x => x.MessageType == "ai.real.video_recheck_requested.v1")).Should().Be(1);
+
+        var candidate = (await workRepo.NextSourceAsync("config", Ct))!;
+        candidate.FileId.Should().Be(source.FileId);
+        candidate.ExplicitGpsRecheck.Should().BeTrue();
+        if (gpsValid)
+        {
+            var prepared = GpsPrepared(candidate, seed.ModelId) with
+            {
+                LogicalConfigurationIdentity = AiVideoGpsRecheckIdentity.For("config")
+            };
+            (await workRepo.PrepareAsync(candidate, prepared, seed.Map, Ct)).Should().NotBeEmpty();
+        }
+        else
+        {
+            await workRepo.RecordGpsFailureAsync(candidate, "GPS_COVERAGE_GAP", true, now, TimeSpan.FromMinutes(1), Ct);
+        }
+        (await workRepo.NextSourceAsync("config", Ct)).Should().BeNull();
+        (await db.ProcessingAttempts.CountAsync()).Should().Be(gpsValid ? 2 : 1);
+        (await processing.GetAsync(prior.Id, Ct)).Should().Be(prior);
+    }
+
     private static AiPreparedVideo GpsPrepared(AiVideoSource source, Guid model)
     {
         var draft = Prepared(source, model);

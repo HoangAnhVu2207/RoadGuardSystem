@@ -42,6 +42,9 @@ public sealed class AiVideoCoordinatorTests
         public AiVideoSource? PreparedSource { get; private set; }
         public int Prepared { get; private set; }
         public string? Manifest { get; private set; }
+        public AiVideoGpsProof? Proof { get; set; }
+        public AiPairedTelemetryFile? Pair { get; set; }
+        public Task<AiPairedTelemetryFile?> ReadPairedGpsSourceAsync(AiVideoSource source, CancellationToken ct) => Task.FromResult(Pair);
         public List<string> Rejected { get; } = [];
         public List<(string Reason, bool SupplementRequired)> GpsFailures { get; } = [];
         public IReadOnlyList<AiRegisteredArtifact> Registered { get; private set; } = [];
@@ -67,6 +70,7 @@ public sealed class AiVideoCoordinatorTests
             Prepared++;
             PreparedSource = source;
             Manifest = p.ManifestJson;
+            Proof = p.GpsProof;
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(p.ManifestJson))).ToLowerInvariant(); hash.Should().Be(p.ManifestHash);
             Work = AiVideoWorkItem.Create(Guid.NewGuid(), source.DatasetId, source.FileId, source.ProjectId, p.JobId, p.AttemptId,
                 p.LogicalConfigurationIdentity, p.AdmissionJson, clock.Now); return Task.FromResult(Work.Id);
@@ -77,6 +81,7 @@ public sealed class AiVideoCoordinatorTests
             Work.AcquireLease(owner, now, now.Add(lease)); return Task.FromResult<AiVideoWorkItem?>(Work);
         }
         public Task<AiVideoSource> ReadSourceAsync(AiVideoWorkItem work, CancellationToken ct) => Task.FromResult(Source!);
+        public Task<AiVideoGpsProof?> ReadGpsProofAsync(AiVideoWorkItem work, string sourceSha256, CancellationToken ct) => Task.FromResult(Proof);
         public Task ChangeAsync(Guid id, string owner, Guid attemptId, AiVideoWorkState? state, string? errorCode, DateTimeOffset now, DateTimeOffset nextPoll, CancellationToken ct)
         {
             if (state is { } target) Work!.Transition(owner, attemptId, target, now, nextPoll, errorCode);
@@ -91,9 +96,10 @@ public sealed class AiVideoCoordinatorTests
     }
     private sealed class Uploads(byte[] bytes) : IUploadObjectStorage
     {
+        public byte[]? PairBytes { get; set; }
         public int ReadCalls { get; private set; }
         public Task<Stream> OpenReadAsync(string objectKey, CancellationToken cancellationToken = default)
-        { ReadCalls++; return Task.FromResult<Stream>(new MemoryStream(bytes)); }
+        { ReadCalls++; return Task.FromResult<Stream>(new MemoryStream(objectKey == "test-pair" ? PairBytes! : bytes)); }
         public Task<string> InitiateAsync(string objectKey, string mediaType, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<PresignedUploadPart>> PresignPartsAsync(string objectKey, string uploadId, IReadOnlyList<int> partNumbers, DateTimeOffset expiresAt, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<UploadObjectVerification> CompleteAndVerifyAsync(string objectKey, string uploadId, IReadOnlyList<CompletedStoragePart> parts, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -120,7 +126,7 @@ public sealed class AiVideoCoordinatorTests
             Calls++;
             File.Exists(localFile).Should().BeTrue();
             if (Failure is not null) throw Failure;
-            return Task.FromResult(new AiWorkerVideoMetadata(1920, 1080, DurationMs));
+            return Task.FromResult(new AiWorkerVideoMetadata(1920, 1080, DurationMs, 0, DurationMs));
         }
     }
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> action) : HttpMessageHandler
@@ -204,18 +210,26 @@ public sealed class AiVideoCoordinatorTests
                 : $"1\n00:00:00,000 --> {end}\nGPS(106.5, 10.5, 0)\n";
             return Task.FromResult(Encoding.UTF8.GetBytes(body));
         }
-        public void Existing(AiVideoCoordinator coordinator, AiVideoWorkState state = AiVideoWorkState.Pending)
+        public void Existing(AiVideoCoordinator coordinator, AiVideoWorkState state = AiVideoWorkState.Pending, bool legacy = false)
         {
             var a = Admission();
             Repo.Source = Repo.Source! with { Bytes = a.InputBytes, Sha256 = a.InputSha256 };
+            if (!legacy)
+            {
+                ProofForFixture(a);
+                a = a with { ContractVersion = AiWorkerWireContract.V2,
+                    TelemetryInput = new("EXTRACTED_VALID", 2, "mock-v2", Repo.Proof!.SrtSha256, Repo.Proof.SrtBytes) };
+            }
             Repo.Work = AiVideoWorkItem.Create(Guid.NewGuid(), a.DatasetId, a.SourceVideoFileId, a.ProjectId, a.JobId, a.AttemptId,
-                coordinator.LogicalConfigurationIdentity, Fixture("admission"), Clock.Now);
+                coordinator.LogicalConfigurationIdentity, JsonSerializer.Serialize(a, AiWorkerWireContract.JsonOptions), Clock.Now);
             if (state == AiVideoWorkState.Pending) return;
             Repo.Work.AcquireLease("setup", Clock.Now, Clock.Now.AddMinutes(1));
             Repo.Work.Transition("setup", a.AttemptId, AiVideoWorkState.Admitted, Clock.Now);
             if (state != AiVideoWorkState.Admitted) Repo.Work.Transition("setup", a.AttemptId, state, Clock.Now);
             Repo.Work.ReleaseLease("setup", a.AttemptId, Clock.Now);
         }
+        private void ProofForFixture(AiWorkerAdmission admission) =>
+            Repo.Proof = new(new string('a', 64), 200, 0, admission.InputDurationMs);
         public void Dispose()
         {
             if (Directory.Exists(_telemetryCache)) Directory.Delete(_telemetryCache, recursive: true);
@@ -260,6 +274,46 @@ public sealed class AiVideoCoordinatorTests
         finally
         {
             if (Directory.Exists(cache)) Directory.Delete(cache, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(-500, true)]
+    [InlineData(-499, false)]
+    public async Task PairedSrtUsesVerifiedBytesAndAppliesTheStoredOffset(long offset, bool allowed)
+    {
+        using var h = new Harness();
+        h.Probe.DurationMs = 2000;
+        var original = Encoding.UTF8.GetBytes("1\n00:00:00,500 --> 00:00:02,500\nGPS(106.5, 10.5)\n");
+        h.Uploads.PairBytes = original;
+        var pairId = Guid.NewGuid();
+        h.Repo.Pair = new(new(Guid.Empty, pairId, "test-pair", Hash(original), original.Length, "application/x-subrip"), offset);
+        var requests = 0;
+        using var coordinator = h.Coordinator(async (request, ct) =>
+        {
+            requests++;
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var admission = AiWorkerWireContract.ParseAdmission(body.RootElement);
+            Assert.Equal("PAIRED_SRT", admission.TelemetryInput?.Source);
+            Assert.Null(admission.TelemetryInput?.StreamIndex);
+            Assert.NotEqual(Hash(original), admission.TelemetryInput?.Sha256);
+            return State(admission.AttemptId, "QUEUED");
+        });
+
+        Assert.True(await coordinator.TickAsync("owner"));
+        Assert.Equal(allowed ? 1 : 0, requests);
+        if (allowed)
+        {
+            using var manifest = JsonDocument.Parse(h.Repo.Manifest!);
+            var pair = manifest.RootElement.GetProperty("pairedTelemetry");
+            Assert.Equal(pairId, pair.GetProperty("fileId").GetGuid());
+            Assert.Equal(offset, pair.GetProperty("offsetMs").GetInt64());
+            Assert.Equal(Hash(original), pair.GetProperty("sha256").GetString());
+        }
+        else
+        {
+            Assert.Single(h.Repo.GpsFailures);
+            Assert.True(h.Repo.GpsFailures[0].SupplementRequired);
         }
     }
 
@@ -344,8 +398,10 @@ public sealed class AiVideoCoordinatorTests
         geometry.GetProperty("RouteVersionId").GetGuid().Should().Be(h.Geometry.Route);
         geometry.GetProperty("GeometryVersion").GetString().Should().Be("frozen-package-version");
     }
-    [Fact]
-    public async Task MockEndToEndRegistersBytesAndAllSixProposals()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MockEndToEndRegistersBytesAndAllSixProposals(bool detectionOutsideTelemetry)
     {
         using var h = new Harness(); AiWorkerAdmission? accepted = null;
         var media = Encoding.UTF8.GetBytes("synthetic artifact bytes");
@@ -379,6 +435,8 @@ public sealed class AiVideoCoordinatorTests
                 result["telemetry"]!["source"] = "EMBEDDED"; result["telemetry"]!["outcome"] = "EXTRACTED_VALID"; result["telemetry"]!["streamIndex"] = 2;
                 result["telemetry"]!["extractorVersion"] = accepted.TelemetryInput!.ExtractorVersion;
                 result["telemetry"]!["srtArtifact"] = JsonSerializer.SerializeToNode(new { artifactId = "00000000-0000-0000-0000-00000000000c", sha256 = Hash(srtBytes!), bytes = srtBytes!.Length, mediaType = "application/x-subrip" });
+                if (detectionOutsideTelemetry)
+                    result["detections"]![0]!["timestampMs"] = accepted.InputDurationMs;
                 return Json(result.ToJsonString());
             }
             if (path.Contains("/artifacts/", StringComparison.Ordinal))
@@ -393,7 +451,16 @@ public sealed class AiVideoCoordinatorTests
         });
         await coordinator.TickAsync("mock-owner"); h.Repo.Work!.State.Should().Be(AiVideoWorkState.Admitted);
         h.Clock.Now = h.Clock.Now.AddSeconds(6); await coordinator.TickAsync("mock-owner"); h.Repo.Work.State.Should().Be(AiVideoWorkState.ArtifactsReady);
-        await coordinator.TickAsync("mock-owner"); h.Repo.Work.State.Should().Be(AiVideoWorkState.Ingested);
+        await coordinator.TickAsync("mock-owner");
+        if (detectionOutsideTelemetry)
+        {
+            h.Repo.Work.State.Should().Be(AiVideoWorkState.RetryableFailed);
+            h.Repo.Work.ErrorCode.Should().Be("TELEMETRY_RESULT_INVALID");
+            h.Repo.Proposals.Should().BeEmpty();
+            h.Artifacts.Bytes.Should().BeEmpty();
+            return;
+        }
+        h.Repo.Work.State.Should().Be(AiVideoWorkState.Ingested);
         h.Repo.Prepared.Should().Be(1); h.Repo.Registered.Should().HaveCount(3); h.Artifacts.Bytes.Should().HaveCount(3);
         h.Repo.Registered.Should().ContainSingle(a => a.Kind == "TELEMETRY_SRT");
         h.Repo.Proposals.Should().HaveCount(6); h.Repo.Proposals.Single(p => p.SourceClass == "repair").TypeCode.Should().Be("REPAIR_PATCH");
@@ -404,6 +471,45 @@ public sealed class AiVideoCoordinatorTests
             root.GetProperty("groundLocationStatus").GetString().Should().Be("NOT_MEASURED"); root.TryGetProperty("latitude", out _).Should().BeFalse();
             root.GetProperty("timestampMs").GetInt32().Should().Be(1235);
         }
+    }
+    [Fact]
+    public async Task FailedSidecarUploadDoesNotSendVideoAndReplaysTheSameAttempt()
+    {
+        using var h = new Harness();
+        var admissions = new List<Guid>();
+        var sidecarCalls = 0;
+        var videoCalls = 0;
+        using var coordinator = h.Coordinator(async (request, ct) =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                admissions.Add(payload.RootElement.GetProperty("attemptId").GetGuid());
+            }
+            else if (request.RequestUri!.AbsolutePath.EndsWith("/telemetry-input", StringComparison.Ordinal))
+            {
+                if (++sidecarCalls == 1)
+                    return Json("""{"code":"WORKER_UNAVAILABLE"}""", HttpStatusCode.ServiceUnavailable);
+            }
+            else
+            {
+                videoCalls++;
+                return State(admissions[^1], "QUEUED");
+            }
+            return State(admissions[^1], "AWAITING_INPUT");
+        });
+
+        await coordinator.TickAsync("owner");
+        h.Repo.Work!.State.Should().Be(AiVideoWorkState.Pending);
+        videoCalls.Should().Be(0);
+
+        h.Clock.Now += h.Options.RetryDelay;
+        await coordinator.TickAsync("owner");
+        h.Repo.Work.State.Should().Be(AiVideoWorkState.Admitted);
+        sidecarCalls.Should().Be(2);
+        videoCalls.Should().Be(1);
+        admissions.Should().HaveCount(2);
+        admissions.Distinct().Should().ContainSingle();
     }
     [Theory]
     [InlineData(429)]
@@ -416,6 +522,15 @@ public sealed class AiVideoCoordinatorTests
         await coordinator.TickAsync("owner");
         h.Repo.Work.State.Should().Be(AiVideoWorkState.Pending); h.Repo.Work.CurrentAttemptId.Should().Be(attempt);
         h.Repo.Work.NextPollAt.Should().Be(h.Clock.Now.Add(h.Options.RetryDelay)); h.Repo.Work.LeaseOwner.Should().BeNull();
+    }
+    [Fact]
+    public async Task LegacyPendingWorkCannotContactTheWorkerWithoutGpsProof()
+    {
+        using var h = new Harness(); using var coordinator = h.Coordinator(Unexpected);
+        h.Existing(coordinator, legacy: true);
+        await coordinator.TickAsync("owner");
+        h.Repo.Work!.State.Should().Be(AiVideoWorkState.TerminalFailed);
+        h.Repo.Work.ErrorCode.Should().Be("GPS_PREFLIGHT_REQUIRED");
     }
     [Theory]
     [InlineData("INPUT_TIMEOUT", true)]
@@ -443,7 +558,12 @@ public sealed class AiVideoCoordinatorTests
         using var h = new Harness(); var attempts = new List<Guid>(); var lose = true;
         using var coordinator = h.Coordinator(async (request, ct) =>
         {
-            if (request.Method == HttpMethod.Put) { await request.Content!.CopyToAsync(Stream.Null, ct); return State(attempts[0], "QUEUED"); }
+            if (request.Method == HttpMethod.Put)
+            {
+                await request.Content!.CopyToAsync(Stream.Null, ct);
+                return State(attempts[0], request.RequestUri!.AbsolutePath.EndsWith("/telemetry-input", StringComparison.Ordinal)
+                    ? "AWAITING_INPUT" : "QUEUED");
+            }
             using var doc = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)); var admission = AiWorkerWireContract.ParseAdmission(doc.RootElement);
             attempts.Add(admission.AttemptId); if (lose) { lose = false; throw new HttpRequestException("simulated response loss"); }
             return State(admission.AttemptId, "AWAITING_INPUT");

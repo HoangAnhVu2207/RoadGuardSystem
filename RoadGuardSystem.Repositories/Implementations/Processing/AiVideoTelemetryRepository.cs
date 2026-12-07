@@ -198,11 +198,15 @@ public sealed class AiVideoTelemetryRepository(RoadGuardDbContext db, TimeProvid
         return new(work.Id, work.ProjectId, work.CurrentAttemptId, work.SourceVideoFileId, source.Sha256, duration, work.AdmissionJson, head, embedded, paired, embeddedEndMs);
     }
 
-    internal async Task<AiPairedTelemetryFile?> ReadPairedAsync(AiVideoWorkItem work, Guid ownerId, CancellationToken ct)
+    internal Task<AiPairedTelemetryFile?> ReadPairedAsync(AiVideoWorkItem work, Guid ownerId, CancellationToken ct)
+        => ReadPairedAsync(work.DatasetId, work.ProjectId, work.SourceVideoFileId, ownerId, ct);
+
+    internal async Task<AiPairedTelemetryFile?> ReadPairedAsync(Guid datasetId, Guid projectId, Guid videoFileId,
+        Guid ownerId, CancellationToken ct)
     {
         var dataset = await (from d in db.SurveyDataVersions.AsNoTracking()
                              join s in db.Surveys.AsNoTracking() on d.SurveyId equals s.Id
-                             where d.Id == work.DatasetId && s.ProjectId == work.ProjectId
+                             where d.Id == datasetId && s.ProjectId == projectId
                              select new { d.PairsManifest, d.SourceManifest, s.SurveyRequestId }).SingleAsync(ct);
         if (string.IsNullOrWhiteSpace(dataset.PairsManifest)) return null;
         Guid telemetryId; long offset;
@@ -210,7 +214,7 @@ public sealed class AiVideoTelemetryRepository(RoadGuardDbContext db, TimeProvid
         {
             var pairs = JsonSerializer.Deserialize<StoredPair[]>(dataset.PairsManifest, PairJsonOptions)
                 ?? throw new JsonException();
-            var matches = pairs.Where(p => p.VideoFileId == work.SourceVideoFileId).ToArray();
+            var matches = pairs.Where(p => p.VideoFileId == videoFileId).ToArray();
             if (matches.Length == 0) return null;
             if (matches.Length != 1) throw new InvalidOperationException();
             var pair = matches[0];
@@ -224,7 +228,7 @@ public sealed class AiVideoTelemetryRepository(RoadGuardDbContext db, TimeProvid
         var file = await (from f in db.Files.AsNoTracking()
                           join u in db.UploadSessions.AsNoTracking() on f.Id equals u.FileId
                           join s in db.FileScopes.AsNoTracking() on f.Id equals s.FileId
-                          where f.Id == telemetryId && s.ProjectId == work.ProjectId && s.TargetId == dataset.SurveyRequestId && s.Purpose == "TELEMETRY" &&
+                          where f.Id == telemetryId && s.ProjectId == projectId && s.TargetId == dataset.SurveyRequestId && s.Purpose == "TELEMETRY" &&
                               s.OwnerUserId == ownerId && u.OwnerUserId == ownerId && f.UploadedByUserId == ownerId && u.Purpose == s.Purpose &&
                               u.Status == UploadSessionStatus.Verified && u.ExpectedChecksumSha256 == f.Checksum && u.ExpectedSizeBytes == f.SizeBytes &&
                               u.MediaType == f.MimeType && u.ObjectKey == f.StorageUri

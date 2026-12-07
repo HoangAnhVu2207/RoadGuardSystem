@@ -36,6 +36,7 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
     public async Task<FieldWorkflowResultFact> ExecuteAsync(FieldWorkflowCommand command,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken)
     {
+        var receivedAt = command.Action == "create" ? clock.GetUtcNow() : default;
         try
         {
             if (IsRead(command.Action))
@@ -56,7 +57,7 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
                     await Guard(token);
                     if (await db.IdempotencyRecords.AsNoTracking().AnyAsync(x => x.ProjectId == command.ProjectId && x.ActorUserId == command.Admission.CallerId &&
                         x.Operation == "h3.field." + command.Action + ".v1" && x.IdempotencyKey == command.Key, token)) throw new ExistingReceipt();
-                    var result = await ApplyBusinessAsync(command, token);
+                    var result = await ApplyBusinessAsync(command, receivedAt, token);
                     await db.SaveChangesAsync(token);
                     var value = await FinalizeResultAsync(command, result, token);
                     return (Guid.NewGuid(), JsonSerializer.Serialize(value.Value, Json));
@@ -77,12 +78,13 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
     public async Task<FieldWorkflowResultFact> ApplyInTransactionAsync(FieldWorkflowCommand command,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken)
     {
+        var receivedAt = command.Action == "create" ? clock.GetUtcNow() : default;
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Caller-owned FIELD transaction required.");
         try
         {
             await GuardAsync(command, projectGuard, cancellationToken);
             if (IsRead(command.Action)) return await ReadAsync(command, cancellationToken);
-            var result = await ApplyBusinessAsync(command, cancellationToken);
+            var result = await ApplyBusinessAsync(command, receivedAt, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await GuardAsync(command, projectGuard, cancellationToken);
             return await FinalizeResultAsync(command, result, cancellationToken);

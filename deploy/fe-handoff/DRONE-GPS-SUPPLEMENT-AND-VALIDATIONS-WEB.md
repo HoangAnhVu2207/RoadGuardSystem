@@ -19,7 +19,7 @@ Gói này bổ sung trạng thái GPS trước AI và lỗi theo từng thao tá
 
 Để tạo lượt bay bổ sung, gọi `POST /api/v1/survey-tasks/{taskId}/supplements` bằng WebSession và header CSRF hiện hành. Gửi `If-Match` từ chính nhiệm vụ vừa nộp lỗi và `Idempotency-Key`. Body gồm `operatorId`, `reason` và `scope[]` có `routeVersionId`, `segmentSetId`, `segmentIds` và `targetBand` đúng phạm vi lượt nộp. `dueAt` là tùy chọn nếu hạn cũ còn hiệu lực. Nếu BE trả `422 survey_supplement_due_at_required`, nhập hạn mới trong cửa sổ khảo sát được phép.
 
-Đọc `supplementTaskId` hoặc `Location` trong response `201` để mở nhiệm vụ mới. Khi retry cùng yêu cầu, gửi lại khóa và nội dung cũ. Khi gặp `412`, đọc lại nhiệm vụ và version. Khi gặp `409 survey_invalid_state_transition`, làm mới dữ liệu để kiểm tra lượt bổ sung đã được tạo hoặc trạng thái đã đổi. Lượt A nộp thiếu GPS thì tạo lượt B từ A. Lượt B đạt thì PM duyệt dataset của B và tiếp tục luồng hoàn tất.
+Đọc `supplementTaskId` hoặc `Location` trong response `201` để mở nhiệm vụ mới. Khi retry cùng yêu cầu, gửi lại khóa và nội dung cũ. Khi gặp `412`, đọc lại nhiệm vụ và version. Khi gặp `409 survey_invalid_state_transition`, làm mới dữ liệu để kiểm tra lượt bổ sung đã được tạo hoặc trạng thái đã đổi. Nếu lượt A cần bổ sung, tạo lượt B từ A. Nếu B vẫn thiếu GPS, tạo lượt C từ B. Khi C đạt, PM duyệt dataset của C và tiếp tục luồng hoàn tất.
 
 | API | Dùng khi |
 | --- | --- |
@@ -29,6 +29,12 @@ Gói này bổ sung trạng thái GPS trước AI và lỗi theo từng thao tá
 | `POST /api/v1/survey-plans/{planId}/complete` | Hoàn tất kế hoạch. Nếu `409 survey_plan_completion_blocked`, đọc thêm `reasonCode`. |
 
 Operator tiếp tục nhận nhiệm vụ qua `GET /api/v1/me/survey-tasks` và thông báo `survey.task.supplement_requested.v1`, rồi upload và nộp video DJI gốc bằng màn hình cũ. Các API này dùng contract Mobile hiện hành. Trạng thái kiểm APK thực tế có trong nhật ký phát hành.
+
+## PM · Hiển thị GPS tham chiếu của ảnh AI
+
+1. Dùng `GET /api/v1/projects/{projectId}/ai-videos?datasetId={datasetId}` để lấy `workId` và `jobId` của clip.
+2. Dùng `GET /api/v1/projects/{projectId}/ai-jobs/{jobId}/detections` để tải danh sách. Khi mở ảnh, đọc `GET /api/v1/projects/{projectId}/ai-candidates/{detectionId}` để lấy `timestampMs` và `frameFileId`. Tải ảnh theo `GET /api/v1/files/{frameFileId}/content` bằng WebSession.
+3. Đọc `GET /api/v1/projects/{projectId}/ai-videos/{workId}/telemetry` bằng WebSession và tìm khoảng có `startMs <= timestampMs < endMs`. Nếu `intervals` rỗng hoặc không có khoảng khớp, hiện **Chưa có GPS**. Với `positionMeaning=DRONE_REFERENCE_NOT_GROUND_LOCATION`, gắn nhãn **Vị trí drone lúc ghi hình**. FE dùng vị trí khiếm khuyết từ contract riêng cho điều hướng Crew.
 
 ## PM · Duyệt phát hiện Crew và giao nhiệm vụ
 

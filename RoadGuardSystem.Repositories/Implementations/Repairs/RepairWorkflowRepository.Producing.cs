@@ -574,7 +574,9 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
             }, cancellationToken);
 
     public Task<RepairWorkflowResult> AssignItemAsync(RepairItemAssignCommand command, CancellationToken cancellationToken)
-        => ProduceAsync(command.ActorId, command.Role, UserRoleCode.ProjectManager, command.ProjectId, command.Key, AssignOperation, command,
+    {
+        var receivedAt = clock.GetUtcNow();
+        return ProduceAsync(command.ActorId, command.Role, UserRoleCode.ProjectManager, command.ProjectId, command.Key, AssignOperation, command,
             ct => GuardItemResource(command.ProjectId, command.PackageId, command.ItemId, ct), async ct =>
             {
                 var package = await LockedPackage(command.PackageId, ct); var defect = await FreshAnchor(package.ProjectId, package.DefectId, ct, command.ItemId);
@@ -586,7 +588,6 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 if (input.DefectId != defect.Id || input.RouteVersionId != defect.RoadSectionVersionId ||
                     input.DefectVersion != VersionOf(defect)) Deny(409, "repair_source_conflict");
                 if (input.Purpose != "POST_REPAIR" || input.RequiredMeasurementType is < 1 or > 6) Deny(400, "validation_error");
-                var receivedAt = clock.GetUtcNow();
                 if (input.DueAt <= receivedAt) Deny(422, "due_at_must_be_future");
                 var check = await FieldCore().ValidateRepairTaskSourcesInTransactionAsync(package.ProjectId, input, defect, ct);
                 if (check.Code is not null) Deny(check.Status, check.Code);
@@ -612,19 +613,19 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 }
                 else if (command.Input.PolicyRevisionId is not null) Deny(400, "validation_error");
                 var (binding, task, version) = await BindAssignedRepairAsync(package, obligation, item, defect, input,
-                    policy, command.ActorId, command.Input.Reason, command.ExpectedItemVersion, receivedAt, ct);
+                    policy, command.ActorId, command.Input.Reason, command.ExpectedItemVersion, clock.GetUtcNow(), ct);
                 var view = new RepairTaskBindingFact(item.Id, obligation.Id, task.Id, binding.AssignmentId, task.TaskMode,
                     binding.AuthorizationId, binding.PolicyRevisionId, task.RoadSectionVersionId, task.SegmentSetId,
                     task.LayoutRevisionId, task.MapPublicationId, task.CrsProfileRevisionId, task.SlabId, obligation.OriginalCrewFirstStartId);
                 return (binding.Id, new ProducingOutcome<RepairTaskBindingFact>(view, version));
             }, cancellationToken);
+    }
 
     private async Task<(RepairFieldTaskBinding Binding, FieldInspectionTask Task, string Version)> BindAssignedRepairAsync(
         RepairPackage package, RepairObligation obligation, RepairItem item, Defect defect, RepairFieldTaskData input,
-        RepairPolicyRevision? policy, Guid manager, string reason, string previousVersion, DateTimeOffset receivedAt, CancellationToken token,
+        RepairPolicyRevision? policy, Guid manager, string reason, string previousVersion, DateTimeOffset now, CancellationToken token,
         Guid? discoveryCrew = null)
     {
-        var now = receivedAt;
         item.Assign(input.AssignedToUserId, manager, UserRoleCode.ProjectManager, now);
         // The native task trigger must see the item assignment before its INSERT.
         Touch(package);

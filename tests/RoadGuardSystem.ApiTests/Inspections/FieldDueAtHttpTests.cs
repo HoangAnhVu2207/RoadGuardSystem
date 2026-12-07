@@ -1,11 +1,14 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using RoadGuardSystem.ApiTests.Infrastructure;
+using RoadGuardSystem.Repositories;
 using Xunit;
 
 namespace RoadGuardSystem.ApiTests.Inspections;
@@ -19,10 +22,14 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
     {
         await using var db = sql.CreateDbContext(); var source = await GenuineProtectedSource.Seed(db, sql);
         var instant = DateTimeOffset.UtcNow; var testClock = new FixedClock(instant);
+        var advanceOnReceipt = new AdvanceClockOnReceiptRead(testClock);
         Guid? reassignTarget = null;
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString, configureTestServices: services =>
         {
             services.RemoveAll<TimeProvider>(); services.AddSingleton<TimeProvider>(testClock);
+            services.RemoveAll<RoadGuardDbContext>();
+            services.AddScoped(sp => new RoadGuardDbContext(new DbContextOptionsBuilder<RoadGuardDbContext>(
+                sp.GetRequiredService<DbContextOptions<RoadGuardDbContext>>()).AddInterceptors(advanceOnReceipt).Options));
             services.PostConfigure<RoadGuardSystem.Services.Exports.ExportOptions>(x => x.UnicodeFontPath = Environment.GetEnvironmentVariable("RG_TEST_UNICODE_FONT") ?? x.UnicodeFontPath);
         });
         using var pm = await WebCookieTestClient.Login(factory, (await db.Users.SingleAsync(x => x.Id == source.Pm)).Email!);
@@ -54,7 +61,9 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
             var draft = await Body(draftResponse, 201);
             policyId = (await Body(await Post(pm, policies + $"/drafts/{draft.GetProperty("id").GetGuid()}/publish", new { reason = "TEST_ONLY" }, draftResponse.Headers.ETag!.Tag), 201)).GetProperty("id").GetGuid();
         }
-        var dates = new JsonNode?[] { null, JsonValue.Create(DateTimeOffset.MinValue), JsonValue.Create(instant.AddDays(-1)), JsonValue.Create(instant), JsonValue.Create(instant.AddDays(1)), JsonValue.Create(instant.AddDays(1).ToOffset(TimeSpan.FromHours(7))), JsonValue.Create("not-a-date") };
+        var nearDeadline = instant.AddSeconds(2).ToOffset(TimeSpan.FromHours(7));
+        var afterDeadline = instant.AddSeconds(3);
+        var dates = new JsonNode?[] { null, JsonValue.Create(DateTimeOffset.MinValue), JsonValue.Create(instant.AddDays(-1)), JsonValue.Create(instant), JsonValue.Create(instant.AddDays(1)), JsonValue.Create(nearDeadline), JsonValue.Create("not-a-date") };
         for (var i = 0; i < dates.Length; i++)
         {
             var task = JsonSerializer.SerializeToNode(new
@@ -70,7 +79,10 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
                 assignedToUserId = source.Crew
             })!.AsObject();
             if (dates[i] is not null) task["dueAt"] = dates[i]!.DeepClone();
-            using var measured = await Post(pm, fieldRoot, task);
+            var measureKey = Guid.NewGuid().ToString();
+            if (i == 5) advanceOnReceipt.To = afterDeadline;
+            using var measured = await Post(pm, fieldRoot, task, key: measureKey);
+            if (i == 5) Assert.Equal(afterDeadline, testClock.Now);
             if (i is 0 or 1 or 2 or 3 or 6)
             {
                 var problem = await Body(measured, i is 2 or 3 ? 422 : 400);
@@ -80,7 +92,13 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
             else
             {
                 var created = await Body(measured, 201); var id = created.GetProperty("id").GetGuid();
-                var expected = i == 2 ? instant.AddDays(-1) : i == 3 ? instant : instant.AddDays(1);
+                var expected = i == 5 ? nearDeadline : instant.AddDays(1);
+                if (i == 5)
+                {
+                    using var replay = await Post(pm, fieldRoot, task, key: measureKey);
+                    Assert.Equal(id, (await Body(replay)).GetProperty("id").GetGuid());
+                    testClock.Now = instant;
+                }
                 var detail = await Body(await pm.GetAsync(fieldRoot + "/" + id));
                 Assert.Equal(expected.UtcTicks, detail.GetProperty("dueAt").GetDateTimeOffset().UtcTicks);
                 Assert.Equal(TimeSpan.Zero, detail.GetProperty("dueAt").GetDateTimeOffset().Offset);
@@ -92,7 +110,13 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
             var itemPath = packageRoot + $"/{packageId}/items/{proposed.GetProperty("id").GetGuid()}";
             if (mode == "NORMAL") await Body(await Post(supervisor, itemPath + "/approve", new { reason = "TEST_ONLY" }, await Version(supervisor, itemPath)), 201);
             task["purpose"] = "POST_REPAIR";
-            using var assigned = await Post(pm, itemPath + "/assign", new { task, policyRevisionId = policyId, reason = "TEST_ONLY" }, await Version(pm, itemPath));
+            var assignPath = itemPath + "/assign";
+            var assignBody = new { task, policyRevisionId = policyId, reason = "TEST_ONLY" };
+            var assignKey = Guid.NewGuid().ToString();
+            var itemVersion = await Version(pm, itemPath);
+            if (i == 5) advanceOnReceipt.To = afterDeadline;
+            using var assigned = await Post(pm, assignPath, assignBody, itemVersion, assignKey);
+            if (i == 5) Assert.Equal(afterDeadline, testClock.Now);
             if (i is 0 or 1 or 2 or 3 or 6)
             {
                 var problem = await Body(assigned, i is 2 or 3 ? 422 : 400);
@@ -100,9 +124,15 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
                 if (i is 2 or 3) Assert.Equal("task.dueAt", problem.GetProperty("field").GetString());
                 continue;
             }
-            await Body(assigned, 201);
+            var assignedBody = await Body(assigned, 201);
+            if (i == 5)
+            {
+                using var replay = await Post(pm, assignPath, assignBody, itemVersion, assignKey);
+                Assert.Equal(assignedBody.GetProperty("taskId").GetGuid(), (await Body(replay)).GetProperty("taskId").GetGuid());
+                testClock.Now = instant;
+            }
             var repairTask = await db.FieldInspectionTasks.AsNoTracking().SingleAsync(x => x.RepairItemId == proposed.GetProperty("id").GetGuid());
-            var expectedRepair = instant.AddDays(1);
+            var expectedRepair = i == 5 ? nearDeadline : instant.AddDays(1);
             Assert.Equal(expectedRepair, repairTask.DueAt);
             Assert.Equal(TimeSpan.Zero, repairTask.DueAt.Offset);
             var reopened = await Body(await pm.GetAsync(fieldRoot + "/" + repairTask.Id));
@@ -125,10 +155,26 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
         Assert.Equal(instant.AddDays(1), (await Body(await pm.GetAsync(targetPath))).GetProperty("dueAt").GetDateTimeOffset());
     }
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider { public DateTimeOffset Now { get; set; } = now; public override DateTimeOffset GetUtcNow() => Now; }
-    private static Task<HttpResponseMessage> Post(HttpClient client, string path, object input, string? version = null)
+    private sealed class AdvanceClockOnReceiptRead(FixedClock clock) : DbCommandInterceptor
+    {
+        public DateTimeOffset? To { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (To is { } time && command.CommandText.Contains("[IdempotencyRecords]", StringComparison.Ordinal))
+            {
+                clock.Now = time;
+                To = null;
+            }
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private static Task<HttpResponseMessage> Post(HttpClient client, string path, object input, string? version = null, string? key = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(input) };
-        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString()); if (version is not null) request.Headers.Add("If-Match", version);
+        request.Headers.Add("Idempotency-Key", key ?? Guid.NewGuid().ToString()); if (version is not null) request.Headers.Add("If-Match", version);
         return client.SendAsync(request);
     }
     private static async Task<string> Version(HttpClient client, string path) { using var response = await client.GetAsync(path); await Body(response); return response.Headers.ETag!.Tag; }

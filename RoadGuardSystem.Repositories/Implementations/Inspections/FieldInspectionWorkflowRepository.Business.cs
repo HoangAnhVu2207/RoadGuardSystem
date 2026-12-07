@@ -28,10 +28,10 @@ public sealed partial class FieldInspectionWorkflowRepository
             value.SegmentSetId, value.LayoutRevisionId, value.SlabId, value.Purpose, value.RequiredMeasurementType,
             value.MeasurementScope, value.Instructions, value.AssignedToUserId, value.DueAt,
             value.MapPublicationId, value.CrsProfileRevisionId, value.FieldDiscoveryId);
-    private async Task<FieldWorkflowResultFact> ApplyBusinessAsync(FieldWorkflowCommand c, CancellationToken token)
+    private async Task<FieldWorkflowResultFact> ApplyBusinessAsync(FieldWorkflowCommand c, DateTimeOffset receivedAt, CancellationToken token)
     {
         if (!await db.Projects.AnyAsync(x => x.Id == c.ProjectId && x.Status == ProjectStatus.Active, token)) Deny(409, "project_not_active");
-        if (c.Action == "create") return await CreateTaskAsync(c, token);
+        if (c.Action == "create") return await CreateTaskAsync(c, receivedAt, token);
         var task = await TaskAsync(c.TaskId!.Value, token);
         if (task.LifecycleVersion != 2) Deny(409, "legacy_task_read_only");
         if ((task.TaskMode is "NORMAL" or "CONDITIONAL_FT") && (c.Action is "cancel" or "reassign" or "assign" or "review" or "impact"))
@@ -120,11 +120,10 @@ public sealed partial class FieldInspectionWorkflowRepository
             !await db.ProjectMembers.AnyAsync(x => x.ProjectId == project && x.UserId == crew && x.RoleCode == UserRoleCode.RepairCrew &&
                 x.Status == ProjectMemberStatus.Active && x.ValidFrom <= date && (x.ValidTo == null || x.ValidTo >= date), token)) Deny(403, "assignee_not_authorized");
     }
-    private async Task<FieldWorkflowResultFact> CreateTaskAsync(FieldWorkflowCommand c, CancellationToken token)
+    private async Task<FieldWorkflowResultFact> CreateTaskAsync(FieldWorkflowCommand c, DateTimeOffset receivedAt, CancellationToken token)
     {
         var input = c.Input as FieldTaskCreateInputFact ?? throw new ArgumentException("Task input required.");
         if (input.RequiredMeasurementType is < 1 or > 6 || string.IsNullOrWhiteSpace(input.DefectVersion) || input.DueAt == default || input.AssignedToUserId == Guid.Empty) Deny(400, "validation_error");
-        var receivedAt = clock.GetUtcNow();
         if (input.DueAt <= receivedAt) Deny(422, "due_at_must_be_future");
         var defect = await db.Defects.FromSqlInterpolated($"SELECT * FROM [Defects] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={input.DefectId}").SingleOrDefaultAsync(token);
         if (defect is null || defect.ProjectId != c.ProjectId) Deny(404, "not_found");
@@ -134,7 +133,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         await ValidatePinsAsync(c.ProjectId, input, token);
         await GuardCrewAsync(c.ProjectId, input.AssignedToUserId, token);
         var purpose = input.Purpose switch { "PRE_MEASUREMENT" => FieldInspectionPurpose.PreMeasurement, "POST_REPAIR" => FieldInspectionPurpose.PostRepair, "VERIFICATION" => FieldInspectionPurpose.Verification, _ => FieldInspectionPurpose.Unknown };
-        var now = receivedAt;
+        var now = clock.GetUtcNow();
         var task = FieldInspectionTask.CreateOperational(Guid.NewGuid(), "FIELD-" + Guid.NewGuid().ToString("N"), c.ProjectId, input.DefectId,
             input.SurveyId, input.SourceKind, input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId, input.SlabId, purpose,
             input.RequiredMeasurementType, input.MeasurementScope, input.Instructions, input.DueAt, c.Admission.CallerId, input.MapPublicationId, input.CrsProfileRevisionId, input.FieldDiscoveryId);

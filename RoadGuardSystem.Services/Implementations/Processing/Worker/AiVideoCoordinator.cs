@@ -19,6 +19,7 @@ public sealed class AiVideoCoordinator : IDisposable
     private readonly AiWorkerClient _client;
     private readonly IAiWorkerMediaProbe _probe;
     private readonly AiWorkerSettings _settings;
+    private readonly Func<string, long> _availableSpoolBytes;
     private readonly TimeProvider _clock;
     private readonly RoadGuardSystem.Repositories.Projects.IGeometryWorkflowRepository? _geometry;
     private readonly AiVideoSrtExtractor? _srtExtractor;
@@ -31,9 +32,18 @@ public sealed class AiVideoCoordinator : IDisposable
         AiWorkerClient client, IAiWorkerMediaProbe probe, AiWorkerRuntimeOptions options, TimeProvider? clock = null,
         RoadGuardSystem.Repositories.Projects.IGeometryWorkflowRepository? geometry = null,
         AiVideoSrtExtractor? srtExtractor = null, ILogger<AiVideoCoordinator>? logger = null)
+        : this(repository, uploads, artifacts, client, probe, options, clock, geometry, srtExtractor, logger, AvailableSpoolBytes)
+    {
+    }
+
+    internal AiVideoCoordinator(IAiVideoWorkRepository repository, IUploadObjectStorage uploads, IAnh02ArtifactStore artifacts,
+        AiWorkerClient client, IAiWorkerMediaProbe probe, AiWorkerRuntimeOptions options, TimeProvider? clock,
+        RoadGuardSystem.Repositories.Projects.IGeometryWorkflowRepository? geometry, AiVideoSrtExtractor? srtExtractor,
+        ILogger<AiVideoCoordinator>? logger, Func<string, long> availableSpoolBytes)
     {
         _repository = repository; _uploads = uploads; _artifacts = artifacts; _client = client; _probe = probe;
         _settings = options.Freeze(); _clock = clock ?? TimeProvider.System;
+        _availableSpoolBytes = availableSpoolBytes;
         _geometry = geometry;
         _srtExtractor = srtExtractor;
         _logger = logger;
@@ -430,11 +440,14 @@ public sealed class AiVideoCoordinator : IDisposable
             if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("UNSAFE_TEMP_STORAGE");
             if (entry is FileInfo file) used = checked(used + file.Length);
         }
-        var volume = new DriveInfo(AiVideoSpoolVolume.ResolvePath(_settings.TempRoot, DriveInfo.GetDrives().Select(drive => drive.Name)));
-        var free = volume.AvailableFreeSpace;
+        var free = _availableSpoolBytes(_settings.TempRoot);
         if (reservation < 0 || reservation > _settings.DiskBudgetBytes - used || free < _settings.MinimumFreeBytes || reservation > free - _settings.MinimumFreeBytes)
             throw new IOException("DISK_BUDGET_EXCEEDED");
     }
+
+    private static long AvailableSpoolBytes(string path) =>
+        new DriveInfo(AiVideoSpoolVolume.ResolvePath(path, DriveInfo.GetDrives().Select(drive => drive.Name))).AvailableFreeSpace;
+
     private static async Task CopySourceAsync(Stream source, Stream destination, long bytes, string sha256, CancellationToken ct)
     {
         if (bytes <= 0 || sha256 is null || !System.Text.RegularExpressions.Regex.IsMatch(sha256, "\\A[0-9a-f]{64}\\z")) throw new InvalidDataException("SOURCE_CHECKSUM_MISMATCH");

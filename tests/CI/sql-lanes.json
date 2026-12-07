@@ -995,6 +995,8 @@
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoTelemetryRepositoryTests.AppendRechecksCurrentAuthorityAttemptSourceAndEmbeddedEvidence",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.Discovery_RequiresSubmissionIntentAndPreparesEveryVideoExactlyOnce",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.FailureProjectsDurableLedgerToPublicJobState",
+        "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.GpsGatePersistsMixedChecksAndRejectsStalePreparation",
+        "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.LegacyRetryQueuesOnlyItsSourceWithoutCreatingAnUnverifiedAttempt",
         "RoadGuardSystem.IntegrationTests.Retention.Anh02RetentionPersistenceTests.Basis_and_release_deny_replay_or_conflict_after_preflight",
         "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused"
       ],
@@ -1069,6 +1071,9 @@
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoTelemetryRepositoryTests.AppendRechecksCurrentAuthorityAttemptSourceAndEmbeddedEvidence(mutation: \"source\", status: 409)",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.Discovery_RequiresSubmissionIntentAndPreparesEveryVideoExactlyOnce",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.FailureProjectsDurableLedgerToPublicJobState",
+        "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.GpsGatePersistsMixedChecksAndRejectsStalePreparation",
+        "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.LegacyRetryQueuesOnlyItsSourceWithoutCreatingAnUnverifiedAttempt(gpsValid: False)",
+        "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.LegacyRetryQueuesOnlyItsSourceWithoutCreatingAnUnverifiedAttempt(gpsValid: True)",
         "RoadGuardSystem.IntegrationTests.Projects.H2NativeMigrationTests.Fresh_and_populated_upgrade_preserve_legacy_geometry_receipts_and_model",
         "RoadGuardSystem.IntegrationTests.Projects.H6ProjectLifecycleSourceSqlTests.ActualRenewedScopeAppendsAtomicallyAndReplayRequiresCurrentSupervisorAuthority",
         "RoadGuardSystem.IntegrationTests.Projects.H6ProjectLifecycleSourceSqlTests.AuditFailureRollsBackRenewedHistoryAndReceiptWithoutRewritingOriginalSource",

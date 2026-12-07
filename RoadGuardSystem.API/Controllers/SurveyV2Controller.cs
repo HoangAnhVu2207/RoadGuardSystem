@@ -179,6 +179,7 @@ public sealed class SurveyV2Controller : ControllerBase
     public Task<IActionResult> ReadPlan(Guid id, CancellationToken token) => ReadResource(id, "plan", token);
     [Authorize, HttpGet("datasets/{id:guid}")]
     [RoadGuardSystem.API.Authentication.WebCookieEligible]
+    [ProducesResponseType<DatasetDetailView>(StatusCodes.Status200OK)]
     public Task<IActionResult> ReadDataset(Guid id, CancellationToken token) => ReadResource(id, "dataset", token);
     [Authorize, HttpGet("survey-tasks/{id:guid}/work-package")]
     [RoadGuardSystem.API.Authentication.WebCookieEligible]
@@ -187,7 +188,7 @@ public sealed class SurveyV2Controller : ControllerBase
     {
         if (!TryGetActor(out var actor, out var role)) return ProblemResponse(401, ApiErrorCodes.Unauthorized, "Unauthorized");
         var result = await _service.ReadResourceAsync(actor, role, id, resource, token);
-        if (resource == "plan") Response.Headers.CacheControl = "no-store";
+        if (resource is "plan" or "dataset") Response.Headers.CacheControl = "no-store";
         if (result.Version is not null) Response.Headers.ETag = $"\"{result.Version}\"";
         return result.Status == SurveyV2ServiceStatus.Success ? Ok(result.Value) : result.Status == SurveyV2ServiceStatus.Forbidden ?
             ProblemResponse(403, ApiErrorCodes.AccessForbidden, "Forbidden") : ProblemResponse(404, ApiErrorCodes.NotFound, "Not found");

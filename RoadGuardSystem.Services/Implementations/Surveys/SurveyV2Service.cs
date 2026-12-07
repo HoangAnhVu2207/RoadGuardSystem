@@ -390,8 +390,11 @@ public sealed class SurveyV2Service : ISurveyV2Service
         var files = JsonSerializer.Deserialize<DatasetSourceFileDto[]>(dataset.SourceJson, ResponseJsonOptions) ?? [];
         var scope = JsonSerializer.Deserialize<BandScopeDto[]>(dataset.ScopeJson, ResponseJsonOptions) ?? [];
         var pairs = JsonSerializer.Deserialize<DatasetPairDto[]>(dataset.PairsJson, ResponseJsonOptions) ?? [];
+        var videoGpsChecks = (dataset.VideoGpsChecks ?? []).Select(check =>
+            new DatasetVideoGpsCheckDto(check.VideoFileId, check.Status, check.ReasonCode)).ToArray();
         return (SurveyV2ServiceStatus.Success, new DatasetDetailView(id, dataset.TaskId, dataset.ProjectId, id, dataset.SubmittedBy, dataset.SubmittedAt,
-            dataset.RecordedAt, dataset.DeviceId, scope, dataset.IntegrityStatus, files.Any(f => f.Purpose == "TELEMETRY") ? "PRESENT" : "MISSING", files, pairs, dataset.Version, dataset.SurveyId), dataset.Version);
+            dataset.RecordedAt, dataset.DeviceId, scope, dataset.IntegrityStatus, files.Any(f => f.Purpose == "TELEMETRY") ? "PRESENT" : "MISSING",
+            files, pairs, dataset.Version, dataset.SurveyId, videoGpsChecks), dataset.Version);
     }
 
     private async Task<bool> InScope(Guid actor, UserRoleCode role, Guid project, CancellationToken token) => await _scopeGuard.AuthorizeAsync(actor, role, project, token) is not null;

@@ -53,18 +53,26 @@ public sealed class AiVideoCoordinator : IDisposable
                 var excludedDatasets = new HashSet<Guid>();
                 while (true)
                 {
-                    var source = await _repository.NextSourceAsync(_settings.Identity, deadline.Token, excludedDatasets, _settings.ExpandedFrameIdentity);
+                    var source = await _repository.NextSourceAsync(_settings.Identity, deadline.Token, excludedDatasets, _settings.ExpandedFrameIdentity, _clock.GetUtcNow());
                     if (source is null)
                     {
                         if (excludedDatasets.Count > 0) throw new AiVideoSourceNotReadyException();
                         return false;
                     }
-                    try { await PrepareAsync(source, deadline.Token); break; }
-                    catch (AiVideoSourceNotReadyException) { excludedDatasets.Add(source.DatasetId); }
-                    catch (InvalidDataException e) when (e.Message is "SOURCE_CHECKSUM_MISMATCH" or "VIDEO_METADATA_INVALID")
+                    AiPreparedVideo prepared;
+                    try { prepared = await PrepareAsync(source, deadline.Token); }
+                    catch (AiVideoSourceNotReadyException) { excludedDatasets.Add(source.DatasetId); continue; }
+                    catch (Exception exception) when (!cancellationToken.IsCancellationRequested &&
+                        exception is InvalidDataException or IOException or FileStorageException or HttpRequestException or TimeoutException or OperationCanceledException)
                     {
-                        await _repository.RecordSourceFailureAsync(source, _settings.Identity, e.Message, cancellationToken); return true;
+                        var reason = exception is InvalidDataException ? exception.Message : "EXTRACTION_FAILED";
+                        var supplementRequired = reason is "NO_SUBTITLE_STREAM" or "INVALID_TELEMETRY" or "GPS_COVERAGE_GAP";
+                        await _repository.RecordGpsFailureAsync(source, reason, supplementRequired, _clock.GetUtcNow(), _settings.RetryDelay, cancellationToken);
+                        return true;
                     }
+                    var preparedId = await _repository.PrepareAsync(source, prepared, _settings.ClassMap, deadline.Token);
+                    if (preparedId == Guid.Empty) return true;
+                    break;
                 }
                 work = await _repository.ClaimAsync(owner, _clock.GetUtcNow(), _settings.LeaseDuration, deadline.Token);
                 if (work is null) return true;
@@ -82,7 +90,7 @@ public sealed class AiVideoCoordinator : IDisposable
         }
         finally { _gate.Release(); }
     }
-    private async Task PrepareAsync(AiVideoSource source, CancellationToken ct)
+    private async Task<AiPreparedVideo> PrepareAsync(AiVideoSource source, CancellationToken ct)
     {
         // Do not freeze an immutable manifest until its review geometry is usable.
         // This readiness condition must leave the source eligible without media IO or quarantine.
@@ -90,8 +98,16 @@ public sealed class AiVideoCoordinator : IDisposable
             ?? throw new AiVideoSourceNotReadyException();
         CheckCapacity(source.Bytes + 2L * 1024 * 1024 * 1024);
         var (metadata, srt) = await StageAndProbeAsync(source, ct);
-        var contractVersion = srt is null ? AiWorkerWireContract.V1 : AiWorkerWireContract.V2;
-        var telemetryInput = srt is null ? null : new AiWorkerTelemetryInput(srt.Outcome, srt.StreamIndex, srt.ExtractorVersion, srt.Sha256, srt.Bytes);
+        if (srt is null) throw new InvalidDataException("EXTRACTION_FAILED");
+        if (srt.Outcome is "UNSUPPORTED_STREAM" or "TELEMETRY_AMBIGUOUS")
+            throw new InvalidDataException("INVALID_TELEMETRY");
+        if (srt.Outcome != "EXTRACTED_VALID") throw new InvalidDataException(srt.Outcome);
+        if (srt.CoverageFailure is { } failure) throw new InvalidDataException(failure);
+        if (srt is not { Sha256: { } hash, Bytes: long bytes, VideoStartMs: int start, VideoEndMs: int end })
+            throw new InvalidDataException("EXTRACTION_FAILED");
+        const string contractVersion = AiWorkerWireContract.V2;
+        var telemetryInput = new AiWorkerTelemetryInput(srt.Outcome, srt.StreamIndex, srt.ExtractorVersion, hash, bytes);
+        var proof = new AiVideoGpsProof(hash, bytes, start, end);
         var frameBudget = _settings.FrameBudget(metadata.DurationMs);
         var identity = frameBudget > _settings.MaxFrames ? _settings.ExpandedFrameIdentity! : _settings.Identity;
         var reservation = checked(source.Bytes + (long)frameBudget * ((long)metadata.Width * metadata.Height * 3 + 65536) + 64L * 1024 * 1024 + 2L * 1024 * 1024 * 1024);
@@ -118,18 +134,16 @@ public sealed class AiVideoCoordinator : IDisposable
             classMap = _settings.ClassMap,
             logicalConfigurationIdentity = identity
         })!.AsObject();
-        if (telemetryInput is not null)
-            manifestNode["telemetryInput"] = JsonSerializer.SerializeToNode(telemetryInput, AiWorkerWireContract.JsonOptions);
-        if (srt?.VideoEndMs is int endMs && endMs < metadata.DurationMs)
-            manifestNode["embeddedTelemetryEndMs"] = endMs;
+        manifestNode["telemetryInput"] = JsonSerializer.SerializeToNode(telemetryInput, AiWorkerWireContract.JsonOptions);
+        if (end < metadata.DurationMs) manifestNode["embeddedTelemetryEndMs"] = end;
         var manifest = manifestNode.ToJsonString();
         var manifestHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(manifest))).ToLowerInvariant();
         var admission = new AiWorkerAdmission(contractVersion, source.ProjectId, Guid.NewGuid(), Guid.NewGuid(), source.DatasetId, source.FileId,
             manifestHash, _settings.ModelVersionId, _settings.CheckpointSha256, _settings.PreprocessingVersion, _settings.ConfigVersion, source.Sha256, source.Bytes,
             metadata.Width, metadata.Height, metadata.DurationMs, _settings.SampleFps, frameBudget, telemetryInput);
         AiWorkerWireContract.Validate(admission);
-        await _repository.PrepareAsync(source, new(admission.JobId, admission.AttemptId, admission.ModelVersionId, identity,
-            JsonSerializer.Serialize(admission, AiWorkerWireContract.JsonOptions), manifest, manifestHash), _settings.ClassMap, ct);
+        return new(admission.JobId, admission.AttemptId, admission.ModelVersionId, identity,
+            JsonSerializer.Serialize(admission, AiWorkerWireContract.JsonOptions), manifest, manifestHash, proof);
     }
     private async Task AdvanceAsync(AiVideoWorkItem work, string owner, CancellationToken ct)
     {

@@ -15,25 +15,29 @@ namespace RoadGuardSystem.Repositories.Implementations.Processing;
 public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVideoWorkRepository
 {
     public async Task<AiVideoSource?> NextSourceAsync(string logicalConfigurationIdentity, CancellationToken ct,
-        IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null)
+        IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null, DateTimeOffset? now = null)
     {
         // Only explicit post-submission intents are eligible; enabling this worker never sweeps historical data.
-        var intents = db.OutboxMessages.AsNoTracking().Where(x => x.MessageType == "ai.real.dataset_submitted.v1");
+        var intents = db.OutboxMessages.AsNoTracking().Where(x => x.MessageType == SurveyVideoGpsChecks.IntentType);
+        var currentTime = now ?? DateTimeOffset.UtcNow;
         if (excludedDatasetIds is { Count: > 0 })
         {
             var excluded = excludedDatasetIds.ToArray();
             intents = intents.Where(x => x.CorrelationId == null || !excluded.Contains(x.CorrelationId.Value));
         }
         var datasets = await intents.OrderBy(x => x.OccurredAtUtc).Select(x => x.CorrelationId).ToListAsync(ct);
-        foreach (var datasetId in datasets.OfType<Guid>())
+        foreach (var datasetId in datasets.OfType<Guid>().Distinct())
         {
             var row = await (from data in db.SurveyDataVersions.AsNoTracking()
                              join survey in db.Surveys.AsNoTracking() on data.SurveyId equals survey.Id
                              where data.Id == datasetId && data.Status == SurveyDataVersionStatus.ServerConfirmed && data.IntegrityStatus == SurveyDataIntegrityStatus.Passed
                              select new { data.SourceManifest, survey.ProjectId }).SingleOrDefaultAsync(ct);
             if (row is null) continue;
+            var checks = await SurveyVideoGpsChecks.ReadAsync(db, datasetId, ct);
             foreach (var fileId in VideoIds(row.SourceManifest))
             {
+                var check = checks.GetValueOrDefault(fileId);
+                if (check?.Status is "SUPPLEMENT_REQUIRED" or "SYSTEM_ERROR" || check?.RetryAt > currentTime) continue;
                 // The durable job with the old frame budget stays in history. Only its frame-limit failure can be redispatched.
                 if (await db.AiVideoWorkItems.AsNoTracking().AnyAsync(x => x.DatasetId == datasetId && x.SourceVideoFileId == fileId &&
                     (x.LogicalConfigurationIdentity == expandedFrameIdentity ||
@@ -42,7 +46,7 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
                 var rejectedKey = RejectedKey(datasetId, fileId, logicalConfigurationIdentity);
                 if (await db.OutboxMessages.AsNoTracking().AnyAsync(x => x.MessageType == "ai.real.source_rejected.v1" && x.PayloadJson == rejectedKey, ct)) continue;
                 var source = await SourceAsync(datasetId, row.ProjectId, fileId, ct);
-                if (source is not null) return source;
+                if (source is not null) return source with { GpsCheckAttempt = check?.Attempt ?? 0 };
             }
         }
         return null;
@@ -60,16 +64,31 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
     public Task<Guid> PrepareAsync(AiVideoSource source, AiPreparedVideo p, IReadOnlyDictionary<string, string> classMap, CancellationToken ct)
         => RunTransactionAsync(IsolationLevel.Serializable, repo => repo.PrepareCoreAsync(source, p, classMap, ct), ct);
 
+    public Task RecordGpsFailureAsync(AiVideoSource source, string reason, bool supplementRequired,
+        DateTimeOffset now, TimeSpan retryDelay, CancellationToken ct)
+        => RunTransactionAsync(IsolationLevel.Serializable,
+            repo => repo.RecordGpsFailureCoreAsync(source, reason, supplementRequired, now, retryDelay, ct), ct);
+
+    private async Task<bool> RecordGpsFailureCoreAsync(AiVideoSource source, string reason, bool supplementRequired,
+        DateTimeOffset now, TimeSpan retryDelay, CancellationToken ct)
+    {
+        await SurveyVideoGpsChecks.LockDatasetAsync(db, source.DatasetId, ct);
+        await ConfirmSourceAsync(source, ct);
+        var check = (await SurveyVideoGpsChecks.ReadAsync(db, source.DatasetId, ct)).GetValueOrDefault(source.FileId);
+        if ((check?.Attempt ?? 0) != source.GpsCheckAttempt || check?.Status is "SUPPLEMENT_REQUIRED" or "SYSTEM_ERROR")
+            return false;
+        var attempt = source.GpsCheckAttempt + 1;
+        var failures = (check?.Failures ?? 0) + 1;
+        var status = supplementRequired ? "SUPPLEMENT_REQUIRED" : failures >= 3 ? "SYSTEM_ERROR" : "SYSTEM_RETRY";
+        SurveyVideoGpsChecks.Record(db, source.DatasetId, now, new(source.FileId, attempt, status, reason, source.Sha256,
+            RetryAt: status == "SYSTEM_RETRY" ? now.Add(retryDelay) : null, Failures: failures));
+        return true;
+    }
+
     private async Task<Guid> PrepareCoreAsync(AiVideoSource source, AiPreparedVideo p, IReadOnlyDictionary<string, string> classMap, CancellationToken ct)
     {
-        var resource = "ai-video-dataset:" + source.DatasetId.ToString("D");
-        await db.Database.ExecuteSqlInterpolatedAsync($"DECLARE @r int; EXEC @r = sp_getapplock @Resource={resource}, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000; IF @r < 0 THROW 51000, 'AI_DATASET_LOCK_UNAVAILABLE', 1;", ct);
-        var current = await SourceAsync(source.DatasetId, source.ProjectId, source.FileId, ct);
-        if (current is null || current.DatasetId != source.DatasetId || current.ProjectId != source.ProjectId || current.FileId != source.FileId ||
-            current.OwnerId != source.OwnerId || current.ObjectKey != source.ObjectKey || current.Sha256 != source.Sha256 || current.Bytes != source.Bytes ||
-            source.ScopeManifest is not null && source.ScopeManifest != current.ScopeManifest ||
-            source.SourceVideoVersion is not null && source.SourceVideoVersion != current.SourceVideoVersion)
-            throw new InvalidOperationException("Source scope changed.");
+        await SurveyVideoGpsChecks.LockDatasetAsync(db, source.DatasetId, ct);
+        await ConfirmSourceAsync(source, ct);
         await CheckMapAsync(p.ModelVersionId, classMap, ct);
         var prior = await db.Set<AiVideoWorkItem>().SingleOrDefaultAsync(x => x.DatasetId == source.DatasetId && x.SourceVideoFileId == source.FileId && x.LogicalConfigurationIdentity == p.LogicalConfigurationIdentity, ct);
         if (prior is not null) return prior.Id;
@@ -81,15 +100,39 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
             a.GetProperty("inputSha256").GetString() != source.Sha256 || a.GetProperty("inputBytes").GetInt64() != source.Bytes ||
             a.GetProperty("manifestHash").GetString() != p.ManifestHash || Hash(p.ManifestJson) != p.ManifestHash)
             throw new InvalidOperationException("Prepared identity mismatch.");
+        var check = (await SurveyVideoGpsChecks.ReadAsync(db, source.DatasetId, ct)).GetValueOrDefault(source.FileId);
+        if ((check?.Attempt ?? 0) != source.GpsCheckAttempt || check?.Status is "SUPPLEMENT_REQUIRED" or "SYSTEM_ERROR")
+            return Guid.Empty;
+        var now = DateTimeOffset.UtcNow;
+        if (p.GpsProof is { } proof)
+        {
+            if (proof.StartMs < 0 || proof.EndMs <= proof.StartMs || proof.EndMs > a.GetProperty("inputDurationMs").GetInt32() ||
+                !a.TryGetProperty("telemetryInput", out var telemetry) || telemetry.GetProperty("outcome").GetString() != "EXTRACTED_VALID" ||
+                telemetry.GetProperty("sha256").GetString() != proof.SrtSha256 || telemetry.GetProperty("bytes").GetInt64() != proof.SrtBytes)
+                throw new InvalidOperationException("Prepared GPS proof mismatch.");
+            SurveyVideoGpsChecks.Record(db, source.DatasetId, now, new(source.FileId, source.GpsCheckAttempt + 1,
+                "PASSED", null, source.Sha256, proof));
+        }
+        else if (SurveyVideoGpsChecks.RequiresCheck(await SurveyVideoGpsChecks.ReadIntentsAsync(db, source.DatasetId, ct)))
+            throw new InvalidOperationException("Prepared GPS proof is required.");
         var blockNo = (await db.ProcessingBlocks.Where(x => x.SurveyDataVersionId == source.DatasetId).MaxAsync(x => (int?)x.BlockNo, ct) ?? 0) + 1;
         var block = ProcessingBlock.Create(Guid.NewGuid(), source.DatasetId, blockNo, JsonSerializer.Serialize(new { sourceVideoFileId = source.FileId }));
         var job = ProcessingJob.CreateQueued(p.JobId, block.Id, p.ModelVersionId, source.ProjectId, p.ManifestHash, p.ManifestJson, "REAL");
-        var now = DateTimeOffset.UtcNow;
         var attempt = ProcessingAttempt.Create(p.AttemptId, job.Id, 1, now, null, null, null);
         var work = AiVideoWorkItem.Create(Guid.NewGuid(), source.DatasetId, source.FileId, source.ProjectId, job.Id, attempt.Id,
             p.LogicalConfigurationIdentity, p.AdmissionJson, now);
         db.ProcessingBlocks.Add(block); db.ProcessingJobs.Add(job); db.ProcessingAttempts.Add(attempt); db.Set<AiVideoWorkItem>().Add(work);
         return work.Id;
+    }
+
+    private async Task ConfirmSourceAsync(AiVideoSource source, CancellationToken ct)
+    {
+        var current = await SourceAsync(source.DatasetId, source.ProjectId, source.FileId, ct);
+        if (current is null || current.OwnerId != source.OwnerId || current.ObjectKey != source.ObjectKey ||
+            current.Sha256 != source.Sha256 || current.Bytes != source.Bytes ||
+            source.ScopeManifest is not null && source.ScopeManifest != current.ScopeManifest ||
+            source.SourceVideoVersion is not null && source.SourceVideoVersion != current.SourceVideoVersion)
+            throw new InvalidOperationException("Source scope changed.");
     }
 
     public async Task<AiVideoWorkItem?> ClaimAsync(string owner, DateTimeOffset now, TimeSpan lease, CancellationToken ct)
@@ -258,7 +301,7 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
         if (await db.DefectTypes.AsNoTracking().CountAsync(x => codes.Contains(x.Code) && x.IsActive, ct) != 6) throw new InvalidOperationException("Active six-class catalog is not ready.");
     }
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-    private static Guid[] VideoIds(string json)
+    internal static Guid[] VideoIds(string json)
     {
         try
         {

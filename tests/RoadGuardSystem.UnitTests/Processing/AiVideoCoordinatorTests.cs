@@ -43,10 +43,11 @@ public sealed class AiVideoCoordinatorTests
         public int Prepared { get; private set; }
         public string? Manifest { get; private set; }
         public List<string> Rejected { get; } = [];
+        public List<(string Reason, bool SupplementRequired)> GpsFailures { get; } = [];
         public IReadOnlyList<AiRegisteredArtifact> Registered { get; private set; } = [];
         public IReadOnlyList<AiProposedDetection> Proposals { get; private set; } = [];
         public Task<AiVideoSource?> NextSourceAsync(string logicalConfigurationIdentity, CancellationToken ct,
-            IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null)
+            IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null, DateTimeOffset? now = null)
         {
             IEnumerable<AiVideoSource> sources = Source is { } first ? [first] : [];
             var next = sources.Concat(AdditionalSources).FirstOrDefault(x => excludedDatasetIds?.Contains(x.DatasetId) != true);
@@ -55,6 +56,12 @@ public sealed class AiVideoCoordinatorTests
         }
         public Task RecordSourceFailureAsync(AiVideoSource source, string logicalConfigurationIdentity, string errorCode, CancellationToken ct)
         { Rejected.Add(errorCode); Source = null; return Task.CompletedTask; }
+        public Task RecordGpsFailureAsync(AiVideoSource source, string reason, bool supplementRequired, DateTimeOffset now,
+            TimeSpan retryDelay, CancellationToken ct)
+        {
+            GpsFailures.Add((reason, supplementRequired));
+            return Task.CompletedTask;
+        }
         public Task<Guid> PrepareAsync(AiVideoSource source, AiPreparedVideo p, IReadOnlyDictionary<string, string> classMap, CancellationToken ct)
         {
             Prepared++;
@@ -147,6 +154,7 @@ public sealed class AiVideoCoordinatorTests
     }
     private sealed class Harness : IDisposable
     {
+        private readonly string _telemetryCache = Path.Combine(Path.GetTempPath(), "roadguard-coordinator-srt-" + Guid.NewGuid().ToString("N"));
         public Clock Clock { get; } = new();
         public Repo Repo { get; }
         public Artifacts Artifacts { get; } = new();
@@ -182,8 +190,20 @@ public sealed class AiVideoCoordinatorTests
             Repo.Source = new(a.DatasetId, a.ProjectId, a.SourceVideoFileId, Guid.NewGuid(), "test-video", Hash(Input), Input.Length,
                 JsonSerializer.Serialize(new[] { new { routeVersionId = Geometry.Route, segmentSetId = Geometry.Set, segmentIds = new[] { Geometry.Segment } } }));
         }
-        public AiVideoCoordinator Coordinator(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
-            => new(Repo, Uploads, Artifacts, new AiWorkerClient(new HttpClient(new Handler(handler)), new Uri("http://127.0.0.1:8999/"), new string('t', 32)), Probe, Options, Clock, Geometry);
+        public AiVideoCoordinator Coordinator(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler,
+            AiVideoSrtExtractor? extractor = null)
+            => new(Repo, Uploads, Artifacts, new AiWorkerClient(new HttpClient(new Handler(handler)), new Uri("http://127.0.0.1:8999/"), new string('t', 32)),
+                Probe, Options, Clock, Geometry, extractor ?? new AiVideoSrtExtractor(Options, _telemetryCache, ExtractFixtureAsync));
+
+        private Task<byte[]> ExtractFixtureAsync(string tool, IReadOnlyList<string> args, int maxBytes, CancellationToken ct)
+        {
+            var duration = ((decimal)Probe.DurationMs / 1000).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var end = TimeSpan.FromMilliseconds(Probe.DurationMs).ToString(@"hh\:mm\:ss\,fff");
+            var body = tool == "ffprobe"
+                ? $$$"""{"streams":[{"index":0,"codec_type":"video","start_time":"0","duration":"{{{duration}}}"},{"index":2,"codec_type":"subtitle","codec_name":"mov_text"}],"format":{"start_time":"0"}}"""
+                : $"1\n00:00:00,000 --> {end}\nGPS(106.5, 10.5, 0)\n";
+            return Task.FromResult(Encoding.UTF8.GetBytes(body));
+        }
         public void Existing(AiVideoCoordinator coordinator, AiVideoWorkState state = AiVideoWorkState.Pending)
         {
             var a = Admission();
@@ -198,6 +218,7 @@ public sealed class AiVideoCoordinatorTests
         }
         public void Dispose()
         {
+            if (Directory.Exists(_telemetryCache)) Directory.Delete(_telemetryCache, recursive: true);
             if (Directory.Exists(Options.TempRoot)) { Directory.EnumerateFileSystemEntries(Options.TempRoot).Should().BeEmpty(); Directory.Delete(Options.TempRoot); }
         }
     }
@@ -205,6 +226,43 @@ public sealed class AiVideoCoordinatorTests
     private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     private static HttpResponseMessage State(Guid attempt, string state) => Json(JsonSerializer.Serialize(new { attemptId = attempt, state, cancellationRequested = false, errorCode = (string?)null }));
     private static Task<HttpResponseMessage> Unexpected(HttpRequestMessage request, CancellationToken ct) => throw new InvalidOperationException("Unexpected mock HTTP call");
+    [Theory]
+    [InlineData(false, "NO_SUBTITLE_STREAM")]
+    [InlineData(true, "GPS_COVERAGE_GAP")]
+    public async Task DoesNotPrepareOrContactWorkerWhenOriginalVideoLacksContinuousGps(bool includeSubtitle, string reason)
+    {
+        using var harness = new Harness();
+        harness.Probe.DurationMs = 2000;
+        var cache = Path.Combine(Path.GetTempPath(), "roadguard-gps-gate-test-" + Guid.NewGuid().ToString("N"));
+        var extractor = new AiVideoSrtExtractor(harness.Options, cache, (tool, _, _, _) =>
+        {
+            const string video = """{"index":0,"codec_type":"video","start_time":"0","duration":"2"}""";
+            var subtitle = includeSubtitle ? """,{"index":1,"codec_type":"subtitle","codec_name":"mov_text"}""" : "";
+            var response = tool == "ffprobe"
+                ? $$$"""{"streams":[{{{video}}}{{{subtitle}}}],"format":{"start_time":"0"}}"""
+                : "1\n00:00:00,000 --> 00:00:01,999\nGPS(106.5, 10.5, 0)\n";
+            return Task.FromResult(Encoding.UTF8.GetBytes(response));
+        });
+        var requests = 0;
+        using var coordinator = harness.Coordinator(async (request, ct) =>
+        {
+            requests++;
+            using var document = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            return State(document.RootElement.GetProperty("attemptId").GetGuid(), "QUEUED");
+        }, extractor);
+        try
+        {
+            Assert.True(await coordinator.TickAsync("owner"));
+            Assert.Equal(0, harness.Repo.Prepared);
+            Assert.Equal(0, requests);
+            Assert.Equal([(reason, true)], harness.Repo.GpsFailures);
+        }
+        finally
+        {
+            if (Directory.Exists(cache)) Directory.Delete(cache, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(60000, 180)]
     [InlineData(191566, 192)]
@@ -291,6 +349,7 @@ public sealed class AiVideoCoordinatorTests
     {
         using var h = new Harness(); AiWorkerAdmission? accepted = null;
         var media = Encoding.UTF8.GetBytes("synthetic artifact bytes");
+        byte[]? srtBytes = null;
         using var coordinator = h.Coordinator(async (request, ct) =>
         {
             var path = request.RequestUri!.AbsolutePath;
@@ -300,7 +359,16 @@ public sealed class AiVideoCoordinatorTests
                 return State(accepted.AttemptId, "AWAITING_INPUT");
             }
             if (request.Method == HttpMethod.Put)
-            { (await request.Content!.ReadAsByteArrayAsync(ct)).Should().Equal(h.Input); return State(accepted!.AttemptId, "QUEUED"); }
+            {
+                if (path.EndsWith("/telemetry-input", StringComparison.Ordinal))
+                {
+                    srtBytes = await request.Content!.ReadAsByteArrayAsync(ct);
+                    Hash(srtBytes).Should().Be(accepted!.TelemetryInput!.Sha256);
+                    return State(accepted.AttemptId, "AWAITING_INPUT");
+                }
+                (await request.Content!.ReadAsByteArrayAsync(ct)).Should().Equal(h.Input);
+                return State(accepted!.AttemptId, "QUEUED");
+            }
             if (path.EndsWith("/result", StringComparison.Ordinal))
             {
                 var result = JsonNode.Parse(Fixture("result"))!.AsObject();
@@ -309,12 +377,16 @@ public sealed class AiVideoCoordinatorTests
                 foreach (var artifact in new[] { result["rawArtifact"]!, result["frameArtifacts"]![0]! }) { artifact["sha256"] = Hash(media); artifact["bytes"] = media.Length; }
                 result["telemetry"]!["sourceVideoSha256"] = accepted!.InputSha256;
                 result["telemetry"]!["source"] = "EMBEDDED"; result["telemetry"]!["outcome"] = "EXTRACTED_VALID"; result["telemetry"]!["streamIndex"] = 2;
-                result["telemetry"]!["srtArtifact"] = JsonSerializer.SerializeToNode(new { artifactId = "00000000-0000-0000-0000-00000000000c", sha256 = Hash(media), bytes = media.Length, mediaType = "application/x-subrip" });
+                result["telemetry"]!["extractorVersion"] = accepted.TelemetryInput!.ExtractorVersion;
+                result["telemetry"]!["srtArtifact"] = JsonSerializer.SerializeToNode(new { artifactId = "00000000-0000-0000-0000-00000000000c", sha256 = Hash(srtBytes!), bytes = srtBytes!.Length, mediaType = "application/x-subrip" });
                 return Json(result.ToJsonString());
             }
             if (path.Contains("/artifacts/", StringComparison.Ordinal))
             {
-                var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(media) };
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(path.EndsWith("00000000000c", StringComparison.Ordinal) ? srtBytes! : media)
+                };
                 response.Content.Headers.ContentType = new(path.EndsWith("00000000000a", StringComparison.Ordinal) ? "application/json" : path.EndsWith("00000000000c", StringComparison.Ordinal) ? "application/x-subrip" : "image/jpeg"); return response;
             }
             return State(accepted!.AttemptId, "COMPLETED");
@@ -383,18 +455,20 @@ public sealed class AiVideoCoordinatorTests
     [Theory]
     [InlineData(true, "SOURCE_CHECKSUM_MISMATCH")]
     [InlineData(false, "VIDEO_METADATA_INVALID")]
-    public async Task PermanentSourceFailureIsDurableAndNeverDispatched(bool checksum, string expected)
+    public async Task VerificationFailureUsesSystemRetryAndNeverDispatches(bool checksum, string expected)
     {
         using var h = new Harness();
         if (checksum) h.Repo.Source = h.Repo.Source! with { Sha256 = new string('0', 64) }; else h.Probe.Failure = new InvalidDataException("mock bad media");
         using var coordinator = h.Coordinator(Unexpected); await coordinator.TickAsync("owner");
-        h.Repo.Rejected.Should().Equal(expected); h.Repo.Prepared.Should().Be(0); h.Repo.Work.Should().BeNull();
+        h.Repo.GpsFailures.Should().Equal((expected, false)); h.Repo.Prepared.Should().Be(0); h.Repo.Work.Should().BeNull();
     }
     [Fact]
     public async Task MissingProbeToolIsNotPermanentSourceFailure()
     {
         using var h = new Harness(); h.Probe.Failure = new IOException("MEDIA_PROBE_UNAVAILABLE"); using var coordinator = h.Coordinator(Unexpected);
-        await Assert.ThrowsAsync<IOException>(() => coordinator.TickAsync("owner")); h.Repo.Rejected.Should().BeEmpty(); h.Repo.Prepared.Should().Be(0);
+        Assert.True(await coordinator.TickAsync("owner"));
+        h.Repo.GpsFailures.Should().Equal(("EXTRACTION_FAILED", false));
+        h.Repo.Prepared.Should().Be(0);
     }
     [Fact]
     public async Task ConfigMutationDoesNotChangeFrozenRunAndPersistedMismatchFailsBeforeHttp()

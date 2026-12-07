@@ -252,6 +252,7 @@ public sealed class ProcessingLifecycleValidationAcceptanceTests(AuthenticationS
             await Error(path, input, HttpStatusCode.Conflict, stored: true);
         }
         await using (var db = sql.CreateDbContext()) await db.AIModelVersions.Where(m => m.Id == model).ExecuteUpdateAsync(u => u.SetProperty(m => m.Status, AIModelVersionStatus.Released));
+        await Error(path, input with { Mode = "REAL" }, HttpStatusCode.Conflict, stored: true);
         using var web = await WebCookieTestClient.Login(factory, manager.Email!);
         web.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         using (var rejected = await Command(web, path, input)) rejected.StatusCode.Should().Be(HttpStatusCode.Forbidden);

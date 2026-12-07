@@ -3,9 +3,12 @@ using RoadGuardSystem.BusinessObjects.Processing.Worker;
 namespace RoadGuardSystem.Repositories.Processing;
 
 public sealed record AiVideoSource(Guid DatasetId, Guid ProjectId, Guid FileId, Guid OwnerId,
-    string ObjectKey, string Sha256, long Bytes, string? ScopeManifest = null, string? SourceVideoVersion = null);
+    string ObjectKey, string Sha256, long Bytes, string? ScopeManifest = null, string? SourceVideoVersion = null,
+    int GpsCheckAttempt = 0);
+public sealed record AiVideoGpsProof(string SrtSha256, long SrtBytes, int StartMs, int EndMs);
 public sealed record AiPreparedVideo(Guid JobId, Guid AttemptId, Guid ModelVersionId,
-    string LogicalConfigurationIdentity, string AdmissionJson, string ManifestJson, string ManifestHash);
+    string LogicalConfigurationIdentity, string AdmissionJson, string ManifestJson, string ManifestHash,
+    AiVideoGpsProof? GpsProof = null);
 public sealed record AiRegisteredArtifact(Guid ArtifactId, string Sha256, long Bytes, string MediaType,
     string Kind, string ObjectKey, int? Width, int? Height);
 public sealed record AiProposedDetection(Guid Id, Guid FrameArtifactId, string SourceClass,
@@ -13,8 +16,10 @@ public sealed record AiProposedDetection(Guid Id, Guid FrameArtifactId, string S
 public interface IAiVideoWorkRepository
 {
     Task<AiVideoSource?> NextSourceAsync(string logicalConfigurationIdentity, CancellationToken ct,
-        IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null);
+        IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null, DateTimeOffset? now = null);
     Task RecordSourceFailureAsync(AiVideoSource source, string logicalConfigurationIdentity, string errorCode, CancellationToken ct);
+    Task RecordGpsFailureAsync(AiVideoSource source, string reason, bool supplementRequired, DateTimeOffset now,
+        TimeSpan retryDelay, CancellationToken ct);
     Task<Guid> PrepareAsync(AiVideoSource source, AiPreparedVideo p, IReadOnlyDictionary<string, string> classMap, CancellationToken ct);
     Task<AiVideoWorkItem?> ClaimAsync(string owner, DateTimeOffset now, TimeSpan lease, CancellationToken ct);
     Task<AiVideoSource> ReadSourceAsync(AiVideoWorkItem work, CancellationToken ct);

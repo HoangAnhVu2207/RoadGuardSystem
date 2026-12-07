@@ -4,6 +4,7 @@ using RoadGuardSystem.BusinessObjects.Auditing;
 using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.BusinessObjects.Surveys;
 using RoadGuardSystem.Repositories.Idempotency;
+using RoadGuardSystem.Repositories.Implementations.Processing;
 using RoadGuardSystem.Repositories.Surveys;
 using RoadGuardSystem.aBusinessObjects.Commons;
 
@@ -148,8 +149,8 @@ public sealed partial class SurveyV2PersistenceService
                     // A durable intent commits with the dataset; an opt-in REAL worker prepares
                     // every video later. No file/model/network operation runs in this transaction.
                     _context.OutboxMessages.Add(RoadGuardSystem.BusinessObjects.Messaging.OutboxMessage.Create(
-                        Guid.NewGuid(), "ai.real.dataset_submitted.v1", now, dataVersion.Id,
-                        JsonSerializer.Serialize(new { datasetId = dataVersion.Id, projectId = task.ProjectId })));
+                        Guid.NewGuid(), SurveyVideoGpsChecks.IntentType, now, dataVersion.Id,
+                        JsonSerializer.Serialize(new { datasetId = dataVersion.Id, projectId = task.ProjectId, gpsGateRequired = true })));
                     _context.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), request.ActorUserId, now, "survey_dataset_submitted", "SurveyDataVersion", dataVersion.Id, null,
                         JsonSerializer.Serialize(new { surveyTaskId = task.Id, dataVersionId = dataVersion.Id, allFileIds }), "Survey dataset submitted", "p2-019", request.CorrelationId, ["surveyTaskId", "dataVersionId"]));
                     await _context.SaveChangesAsync(token);
@@ -234,8 +235,23 @@ public sealed partial class SurveyV2PersistenceService
                          join s in _context.Surveys.AsNoTracking() on d.SurveyId equals s.Id
                          where d.Id == id
                          select new { d, s.ProjectId, s.SurveyRequestId }).SingleOrDefaultAsync(token);
-        return row is null || row.SurveyRequestId is null ? null : new(row.d.Id, row.SurveyRequestId.Value, row.ProjectId, row.d.SubmittedBy, row.d.ConfirmedAt,
-            row.d.RecordedAt, row.d.DeviceId, row.d.ScopeManifest ?? "[]", row.d.SourceManifest, row.d.PairsManifest ?? "[]", Version(row.d), row.d.IntegrityStatus.ToString().ToUpperInvariant(), row.d.SurveyId);
+        if (row is null || row.SurveyRequestId is null) return null;
+        var requiresGps = SurveyVideoGpsChecks.RequiresCheck(await SurveyVideoGpsChecks.ReadIntentsAsync(_context, id, token));
+        var checks = await SurveyVideoGpsChecks.ReadAsync(_context, id, token);
+        var videoGpsChecks = AiVideoWorkRepository.VideoIds(row.d.SourceManifest)
+            .Where(videoId => requiresGps || checks.ContainsKey(videoId))
+            .Select(videoId => checks.TryGetValue(videoId, out var check)
+                ? new DatasetVideoGpsCheckRecord(videoId, check.Status, check.Status switch
+                {
+                    "SYSTEM_RETRY" => "SRT_CHECK_RETRY",
+                    "SYSTEM_ERROR" => "SRT_CHECK_FAILED",
+                    _ => check.ReasonCode
+                })
+                : new DatasetVideoGpsCheckRecord(videoId, "PENDING", null))
+            .ToArray();
+        return new(row.d.Id, row.SurveyRequestId.Value, row.ProjectId, row.d.SubmittedBy, row.d.ConfirmedAt,
+            row.d.RecordedAt, row.d.DeviceId, row.d.ScopeManifest ?? "[]", row.d.SourceManifest, row.d.PairsManifest ?? "[]",
+            Version(row.d), row.d.IntegrityStatus.ToString().ToUpperInvariant(), row.d.SurveyId, videoGpsChecks);
     }
 
     private async Task<bool> IsDatasetScopeWithinTaskAsync(Guid taskId, string scopeJson, CancellationToken cancellationToken)

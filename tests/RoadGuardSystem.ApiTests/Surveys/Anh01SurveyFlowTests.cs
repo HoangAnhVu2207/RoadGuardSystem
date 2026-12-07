@@ -428,6 +428,11 @@ public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
         datasetForReview.StatusCode.Should().Be(HttpStatusCode.OK);
         var datasetETag = datasetForReview.Headers.ETag!.Tag;
         datasetETag.Should().Be(submitted.Headers.ETag!.Tag);
+        datasetForReview.Headers.CacheControl!.NoStore.Should().BeTrue();
+        var gpsCheck = (await Body(datasetForReview)).GetProperty("videoGpsChecks").EnumerateArray().ToArray().Should().ContainSingle().Which;
+        gpsCheck.GetProperty("videoFileId").GetGuid().Should().Be(video);
+        gpsCheck.GetProperty("status").GetString().Should().Be("PENDING");
+        gpsCheck.GetProperty("reasonCode").ValueKind.Should().Be(JsonValueKind.Null);
         using var staleAssessment = await Command(pmActions, assessmentPath, assessmentBody, "\"//////////8=\"");
         staleAssessment.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
         (await Body(staleAssessment)).GetProperty("code").GetString().Should().Be("concurrency_conflict");

@@ -299,6 +299,72 @@ public sealed class AiVideoWorkRepositoryTests : IAsyncLifetime, IClassFixture<S
     }
 
     [Fact]
+    public async Task GpsGatePersistsMixedChecksAndRejectsStalePreparation()
+    {
+        var seed = await SeedAsync(3);
+        await using var db = _fixture.CreateDbContext();
+        var repo = new AiVideoWorkRepository(db);
+        var now = DateTimeOffset.UtcNow;
+        var delay = TimeSpan.FromSeconds(30);
+        var dataset = seed.Sources[0].DatasetId;
+        db.OutboxMessages.Add(OutboxMessage.Create(Guid.NewGuid(), "ai.real.dataset_submitted.v1", now, dataset,
+            """{"gpsGateRequired":true}"""));
+        await db.SaveChangesAsync(Ct);
+
+        var missing = (await repo.NextSourceAsync("config", Ct, now: now))!;
+        await FluentActions.Awaiting(() => repo.PrepareAsync(missing, Prepared(missing, seed.ModelId), seed.Map, Ct))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("Prepared GPS proof is required.");
+        await repo.RecordGpsFailureAsync(missing, "GPS_COVERAGE_GAP", true, now, delay, Ct);
+        (await repo.PrepareAsync(missing, GpsPrepared(missing, seed.ModelId), seed.Map, Ct)).Should().BeEmpty();
+
+        var intermittent = (await repo.NextSourceAsync("config", Ct, now: now))!;
+        intermittent.FileId.Should().NotBe(missing.FileId);
+        await repo.RecordGpsFailureAsync(intermittent, "EXTRACTION_FAILED", false, now, delay, Ct);
+        await repo.RecordGpsFailureAsync(intermittent, "EXTRACTION_FAILED", false, now, delay, Ct);
+
+        await using var restartedDb = _fixture.CreateDbContext();
+        var restarted = new AiVideoWorkRepository(restartedDb);
+        var good = (await restarted.NextSourceAsync("config", Ct, now: now))!;
+        good.FileId.Should().NotBe(missing.FileId).And.NotBe(intermittent.FileId);
+        var goodPrepared = GpsPrepared(good, seed.ModelId);
+        var attempted = await Task.WhenAll(
+            repo.PrepareAsync(good, goodPrepared, seed.Map, Ct),
+            restarted.PrepareAsync(good, goodPrepared, seed.Map, Ct));
+        attempted.Should().OnlyContain(x => x != Guid.Empty && x == attempted[0]);
+        (await restarted.NextSourceAsync("config", Ct, now: now)).Should().BeNull();
+
+        for (var retryNumber = 1; retryNumber <= 2; retryNumber++)
+        {
+            var retryAt = now.Add(delay * retryNumber);
+            var retry = (await restarted.NextSourceAsync("config", Ct, now: retryAt))!;
+            retry.FileId.Should().Be(intermittent.FileId);
+            retry.GpsCheckAttempt.Should().Be(retryNumber);
+            await restarted.RecordGpsFailureAsync(retry, "EXTRACTION_FAILED", false, retryAt, delay, Ct);
+        }
+        (await restarted.NextSourceAsync("config", Ct, now: now.AddMinutes(10))).Should().BeNull();
+
+        var jobs = await db.AiVideoWorkItems.AsNoTracking().Where(x => x.DatasetId == dataset).ToArrayAsync(Ct);
+        jobs.Should().ContainSingle().Which.SourceVideoFileId.Should().Be(good.FileId);
+        (await db.ProcessingAttempts.CountAsync(x => x.ProcessingJobId == jobs[0].ProcessingJobId, Ct)).Should().Be(1);
+        (await db.ProcessingBlocks.CountAsync(x => x.SurveyDataVersionId == dataset, Ct)).Should().Be(1);
+        var checks = await db.OutboxMessages.AsNoTracking()
+            .Where(x => x.CorrelationId == dataset && x.MessageType == "ai.real.video_gps_check_recorded.v1")
+            .Select(x => x.PayloadJson).ToArrayAsync(Ct);
+        var statuses = checks.Select(x => JsonSerializer.Deserialize<JsonElement>(x).GetProperty("status").GetString());
+        statuses.Should().BeEquivalentTo(["SUPPLEMENT_REQUIRED", "SYSTEM_RETRY", "SYSTEM_RETRY", "SYSTEM_ERROR", "PASSED"]);
+    }
+
+    private static AiPreparedVideo GpsPrepared(AiVideoSource source, Guid model)
+    {
+        var draft = Prepared(source, model);
+        var admission = System.Text.Json.Nodes.JsonNode.Parse(draft.AdmissionJson)!.AsObject();
+        var proof = new AiVideoGpsProof(new string('a', 64), 100, 0, 1000);
+        admission["inputDurationMs"] = 1000;
+        admission["telemetryInput"] = JsonSerializer.SerializeToNode(new { outcome = "EXTRACTED_VALID", sha256 = proof.SrtSha256, bytes = proof.SrtBytes });
+        return draft with { AdmissionJson = admission.ToJsonString(), GpsProof = proof };
+    }
+
+    [Fact]
     public async Task Completion_RegistersPrivateIdentitiesAndPreservesSixProposalLabels()
     {
         var seed = await SeedAsync();

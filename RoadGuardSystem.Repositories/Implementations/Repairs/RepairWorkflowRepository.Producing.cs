@@ -586,6 +586,8 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 if (input.DefectId != defect.Id || input.RouteVersionId != defect.RoadSectionVersionId ||
                     input.DefectVersion != VersionOf(defect)) Deny(409, "repair_source_conflict");
                 if (input.Purpose != "POST_REPAIR" || input.RequiredMeasurementType is < 1 or > 6) Deny(400, "validation_error");
+                var receivedAt = clock.GetUtcNow();
+                if (input.DueAt <= receivedAt) Deny(422, "due_at_must_be_future");
                 var check = await FieldCore().ValidateRepairTaskSourcesInTransactionAsync(package.ProjectId, input, defect, ct);
                 if (check.Code is not null) Deny(check.Status, check.Code);
                 var declaredFrame = "h4-frame-v1:" + SourceHash(new
@@ -610,7 +612,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 }
                 else if (command.Input.PolicyRevisionId is not null) Deny(400, "validation_error");
                 var (binding, task, version) = await BindAssignedRepairAsync(package, obligation, item, defect, input,
-                    policy, command.ActorId, command.Input.Reason, command.ExpectedItemVersion, ct);
+                    policy, command.ActorId, command.Input.Reason, command.ExpectedItemVersion, receivedAt, ct);
                 var view = new RepairTaskBindingFact(item.Id, obligation.Id, task.Id, binding.AssignmentId, task.TaskMode,
                     binding.AuthorizationId, binding.PolicyRevisionId, task.RoadSectionVersionId, task.SegmentSetId,
                     task.LayoutRevisionId, task.MapPublicationId, task.CrsProfileRevisionId, task.SlabId, obligation.OriginalCrewFirstStartId);
@@ -619,10 +621,10 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
 
     private async Task<(RepairFieldTaskBinding Binding, FieldInspectionTask Task, string Version)> BindAssignedRepairAsync(
         RepairPackage package, RepairObligation obligation, RepairItem item, Defect defect, RepairFieldTaskData input,
-        RepairPolicyRevision? policy, Guid manager, string reason, string previousVersion, CancellationToken token,
+        RepairPolicyRevision? policy, Guid manager, string reason, string previousVersion, DateTimeOffset receivedAt, CancellationToken token,
         Guid? discoveryCrew = null)
     {
-        var now = clock.GetUtcNow();
+        var now = receivedAt;
         item.Assign(input.AssignedToUserId, manager, UserRoleCode.ProjectManager, now);
         // The native task trigger must see the item assignment before its INSERT.
         Touch(package);

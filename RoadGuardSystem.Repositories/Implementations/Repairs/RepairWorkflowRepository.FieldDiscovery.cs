@@ -92,7 +92,7 @@ public sealed partial class RepairWorkflowRepository
         await db.SaveChangesAsync(token);
 
         var (binding, task, version) = await BindAssignedRepairAsync(package, obligation, item, defect, input, policy,
-            grant.GrantedBy, reason, VersionOf(item), token, observation.CrewId);
+            grant.GrantedBy, reason, VersionOf(item), now, token, observation.CrewId);
         return new(package.Id, item.Id, task.Id, binding.AssignmentId, version);
     }
 

@@ -71,9 +71,10 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
             })!.AsObject();
             if (dates[i] is not null) task["dueAt"] = dates[i]!.DeepClone();
             using var measured = await Post(pm, fieldRoot, task);
-            if (i is 0 or 1 or 6)
+            if (i is 0 or 1 or 2 or 3 or 6)
             {
-                var problem = await Body(measured, 400); Assert.Equal("validation_error", problem.GetProperty("code").GetString());
+                var problem = await Body(measured, i is 2 or 3 ? 422 : 400);
+                Assert.Equal(i is 2 or 3 ? "due_at_must_be_future" : "validation_error", problem.GetProperty("code").GetString());
             }
             else
             {
@@ -83,7 +84,7 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
                 Assert.Equal(expected.UtcTicks, detail.GetProperty("dueAt").GetDateTimeOffset().UtcTicks);
                 Assert.Equal(TimeSpan.Zero, detail.GetProperty("dueAt").GetDateTimeOffset().Offset);
                 Assert.Equal(expected, await db.FieldInspectionTasks.Where(x => x.Id == id).Select(x => x.DueAt).SingleAsync());
-                if (i == 2) reassignTarget = id;
+                if (i == 4) reassignTarget = id;
             }
             var packageVersion = (await Body(await pm.GetAsync(packageRoot))).GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == packageId).GetProperty("version").GetString();
             var proposed = await Body(await Post(pm, packageRoot + $"/{packageId}/items", new { obligationId = obligations[i], mode, repairPlan = "TEST_ONLY DueAt plan", checklistVersion = "due-v1", reason = "TEST_ONLY" }, '"' + packageVersion + '"'), 201);
@@ -91,10 +92,15 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
             if (mode == "NORMAL") await Body(await Post(supervisor, itemPath + "/approve", new { reason = "TEST_ONLY" }, await Version(supervisor, itemPath)), 201);
             task["purpose"] = "POST_REPAIR";
             using var assigned = await Post(pm, itemPath + "/assign", new { task, policyRevisionId = policyId, reason = "TEST_ONLY" }, await Version(pm, itemPath));
-            if (i is 0 or 1 or 6) { var problem = await Body(assigned, 400); Assert.Equal("validation_error", problem.GetProperty("code").GetString()); continue; }
+            if (i is 0 or 1 or 2 or 3 or 6)
+            {
+                var problem = await Body(assigned, i is 2 or 3 ? 422 : 400);
+                Assert.Equal(i is 2 or 3 ? "due_at_must_be_future" : "validation_error", problem.GetProperty("code").GetString());
+                continue;
+            }
             await Body(assigned, 201);
             var repairTask = await db.FieldInspectionTasks.AsNoTracking().SingleAsync(x => x.RepairItemId == proposed.GetProperty("id").GetGuid());
-            var expectedRepair = i is 0 or 1 ? DateTimeOffset.MinValue : i == 2 ? instant.AddDays(-1) : i == 3 ? instant : instant.AddDays(1);
+            var expectedRepair = instant.AddDays(1);
             Assert.Equal(expectedRepair, repairTask.DueAt);
             Assert.Equal(TimeSpan.Zero, repairTask.DueAt.Offset);
             var reopened = await Body(await pm.GetAsync(fieldRoot + "/" + repairTask.Id));
@@ -114,7 +120,7 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
         testClock.Now = instant.AddMinutes(1);
         var targetPath = fieldRoot + "/" + reassignTarget!.Value;
         await Body(await Post(pm, targetPath + "/reassign", new { assignedToUserId = replacement.Id, reason = "TEST_ONLY reassign keeps DueAt" }, await Version(pm, targetPath)), 201);
-        Assert.Equal(instant.AddDays(-1), (await Body(await pm.GetAsync(targetPath))).GetProperty("dueAt").GetDateTimeOffset());
+        Assert.Equal(instant.AddDays(1), (await Body(await pm.GetAsync(targetPath))).GetProperty("dueAt").GetDateTimeOffset());
     }
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider { public DateTimeOffset Now { get; set; } = now; public override DateTimeOffset GetUtcNow() => Now; }
     private static Task<HttpResponseMessage> Post(HttpClient client, string path, object input, string? version = null)

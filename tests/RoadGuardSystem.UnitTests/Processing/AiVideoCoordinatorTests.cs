@@ -221,8 +221,11 @@ public sealed class AiVideoCoordinatorTests
             if (!legacy)
             {
                 ProofForFixture(a);
-                a = a with { ContractVersion = AiWorkerWireContract.V2,
-                    TelemetryInput = new("EXTRACTED_VALID", 2, "mock-v2", Repo.Proof!.SrtSha256, Repo.Proof.SrtBytes) };
+                a = a with
+                {
+                    ContractVersion = AiWorkerWireContract.V2,
+                    TelemetryInput = new("EXTRACTED_VALID", 2, "mock-v2", Repo.Proof!.SrtSha256, Repo.Proof.SrtBytes)
+                };
             }
             Repo.Work = AiVideoWorkItem.Create(Guid.NewGuid(), a.DatasetId, a.SourceVideoFileId, a.ProjectId, a.JobId, a.AttemptId,
                 coordinator.LogicalConfigurationIdentity, JsonSerializer.Serialize(a, AiWorkerWireContract.JsonOptions), Clock.Now);

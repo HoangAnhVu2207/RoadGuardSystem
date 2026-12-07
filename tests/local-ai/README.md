@@ -1,10 +1,9 @@
 # Isolated REAL vertical acceptance
 
 `AiRealVerticalTests` is opt-in. It starts fixture-owned SQL Server and MinIO
-containers and a loopback private Python worker. It ignores configured SQL
-connection strings. Requirements include the cached disposable MinIO image,
-actual pinned FT95 checkpoint, Python runtime and authorized sample paths in
-the test source; this is deliberately a local acceptance harness.
+containers and a token-authenticated worker. The worker runs as a local Python
+process or in a disposable Linux container. The fixture uses its own SQL Server,
+a cached MinIO image, the pinned FT95 checkpoint and authorized test clips.
 
 After a coordinated integration build, run from the repository root:
 
@@ -19,9 +18,18 @@ dotnet test tests/RoadGuardSystem.IntegrationTests/RoadGuardSystem.IntegrationTe
 Mutable worker data, BE spools, logs and successful `evidence.json` remain in a
 unique `D:/RoadGuard-AI-LocalTest/be-vertical-*` directory. Tokens are removed
 after owned-child shutdown. The test checks free space and test-root footprint;
-the existing worker/coordinator budgets preserve 30 GiB free. Docker backing
-storage must already be verified on D:. No disk relocation or unrelated cleanup
-occurs. Containers are disposed by fixture ownership.
+the existing worker/coordinator budgets preserve 30 GiB free. Set
+`ROADGUARD_REAL_WORK_ROOT` to an absolute test directory on a drive with enough
+free space. Containers are disposed by fixture ownership.
+
+Set `ROADGUARD_REAL_VIDEO` and `ROADGUARD_REAL_VIDEO_SHA256` together for a
+different authorized source. Set `ROADGUARD_REAL_SAMPLE_FPS` and
+`ROADGUARD_REAL_EXPECTED_FRAMES` to the matching sampling and frame count.
+`ROADGUARD_REAL_GPS_GAP_VIDEO` adds an authorized fixture with a GPS gap and
+checks that it creates zero work while the valid sample completes. Use absolute
+host tool paths in `ROADGUARD_REAL_FFMPEG` and `ROADGUARD_REAL_FFPROBE`.
+Set `ROADGUARD_REAL_WORKER_IMAGE` to use a local Linux worker image on port 8999.
+Use `ROADGUARD_REAL_MINIO_IMAGE` to select the cached MinIO image for this fixture.
 
 Checks include source hash, ffprobe metadata, actual FT95 inference over HTTP,
 60 evidence frames, nonzero proposals, completed REAL BE job, durable MinIO

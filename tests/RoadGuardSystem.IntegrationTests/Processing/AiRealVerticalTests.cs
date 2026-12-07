@@ -24,6 +24,7 @@ using System.Net.Sockets;
 using Amazon.S3;
 using Amazon.S3.Model;
 using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Configurations;
 using Microsoft.Extensions.Options;
 using RoadGuardSystem.Repositories.Options;
 using RoadGuardSystem.Repositories.Storage;
@@ -52,26 +53,56 @@ public sealed class AiRealVerticalTests
     {
         var pilotCount = Environment.GetEnvironmentVariable("ROADGUARD_REAL_PILOT_COUNT") == "5" ? 5 : 1;
         var repoRoot = Environment.GetEnvironmentVariable("ROADGUARD_REAL_REPO_ROOT") ?? throw new InvalidOperationException("ROADGUARD_REAL_REPO_ROOT required");
-        var root = Path.Combine("D:/RoadGuard-AI-LocalTest", "be-vertical-" + Guid.NewGuid().ToString("N"));
+        var workRoot = Environment.GetEnvironmentVariable("ROADGUARD_REAL_WORK_ROOT") ?? "D:/RoadGuard-AI-LocalTest";
+        var root = Path.Combine(workRoot, "be-vertical-" + Guid.NewGuid().ToString("N"));
+        var video = Environment.GetEnvironmentVariable("ROADGUARD_REAL_VIDEO") ?? Video;
+        var videoHash = Environment.GetEnvironmentVariable("ROADGUARD_REAL_VIDEO_SHA256") ?? VideoHash;
+        var rejectedVideo = Environment.GetEnvironmentVariable("ROADGUARD_REAL_GPS_GAP_VIDEO");
+        const string mediaTools = "C:/Users/HoangAnhVu/AppData/Local/Temp/roadguard-media-tools/ffmpeg-9.0.2-essentials_build/bin";
+        var ffmpeg = Environment.GetEnvironmentVariable("ROADGUARD_REAL_FFMPEG") ?? Path.Combine(mediaTools, "ffmpeg.exe");
+        var ffprobe = Environment.GetEnvironmentVariable("ROADGUARD_REAL_FFPROBE") ?? Path.Combine(mediaTools, "ffprobe.exe");
+        var python = Environment.GetEnvironmentVariable("ROADGUARD_REAL_PYTHON") ?? "D:/RoadGuard-AI-LocalTest/venv/Scripts/python.exe";
+        var workerImage = Environment.GetEnvironmentVariable("ROADGUARD_REAL_WORKER_IMAGE");
+        var minioImage = Environment.GetEnvironmentVariable("ROADGUARD_REAL_MINIO_IMAGE") ?? "rg-low-resource-20261030-minio:latest";
+        var sampleFps = int.Parse(Environment.GetEnvironmentVariable("ROADGUARD_REAL_SAMPLE_FPS") ?? "1", System.Globalization.CultureInfo.InvariantCulture);
+        var expectedFrames = int.Parse(Environment.GetEnvironmentVariable("ROADGUARD_REAL_EXPECTED_FRAMES") ?? "60", System.Globalization.CultureInfo.InvariantCulture);
         Directory.CreateDirectory(root);
-        new DriveInfo("D:/").AvailableFreeSpace.Should().BeGreaterThan(32L * 1024 * 1024 * 1024);
-        var existingBytes = new DirectoryInfo("D:/RoadGuard-AI-LocalTest").EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+        new DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace.Should().BeGreaterThan(32L * 1024 * 1024 * 1024);
+        var existingBytes = new DirectoryInfo(workRoot).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
         existingBytes.Should().BeLessThan(38L * 1024 * 1024 * 1024);
-        await using (var source = File.OpenRead(Video)) Convert.ToHexString(await SHA256.HashDataAsync(source)).ToLowerInvariant().Should().Be(VideoHash);
+        var inputs = Enumerable.Repeat(video, pilotCount).Concat(rejectedVideo is null ? [] : new[] { rejectedVideo }).ToArray();
+        var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var inputPath in inputs.Distinct(StringComparer.Ordinal))
+        {
+            await using var source = File.OpenRead(inputPath);
+            hashes[inputPath] = Convert.ToHexString(await SHA256.HashDataAsync(source)).ToLowerInvariant();
+        }
+        hashes[video].Should().Be(videoHash);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var tokenFile = Path.Combine(root, "worker.token"); await File.WriteAllTextAsync(tokenFile, token);
-        var tools = "C:/Users/HoangAnhVu/AppData/Local/Temp/roadguard-media-tools/ffmpeg-9.0.2-essentials_build/bin";
         var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); var port = ((IPEndPoint)listener.LocalEndpoint).Port; listener.Stop();
-        var psi = new ProcessStartInfo("D:/RoadGuard-AI-LocalTest/venv/Scripts/python.exe") { WorkingDirectory = Path.Combine(repoRoot, "AI/roadguard-ai-engine"), UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo(python) { WorkingDirectory = Path.Combine(repoRoot, "AI/roadguard-ai-engine"), UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in new[] { "-m", "uvicorn", "src.api.be_worker_runtime:create_app_from_env", "--factory", "--host", "127.0.0.1", "--port", port.ToString(), "--no-access-log" }) psi.ArgumentList.Add(arg);
         psi.Environment["ROADGUARD_WORKER_DATA_ROOT"] = Path.Combine(root, "worker"); psi.Environment["ROADGUARD_WORKER_TOKEN_FILE"] = tokenFile;
         psi.Environment["ROADGUARD_WORKER_CHECKPOINT"] = Path.Combine(repoRoot, "AI/roadguard-ai-engine/weights/trained/RoadGuard_YOLO11_UAVPDD2023_FT95_v1.pt");
-        psi.Environment["ROADGUARD_WORKER_FFMPEG"] = Path.Combine(tools, "ffmpeg.exe"); psi.Environment["ROADGUARD_WORKER_FFPROBE"] = Path.Combine(tools, "ffprobe.exe");
+        psi.Environment["ROADGUARD_WORKER_FFMPEG"] = ffmpeg; psi.Environment["ROADGUARD_WORKER_FFPROBE"] = ffprobe;
         psi.Environment["TEMP"] = root; psi.Environment["TMP"] = root;
         using var worker = new Process { StartInfo = psi };
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        await using var minio = new ContainerBuilder("rg-low-resource-20261030-minio:latest").WithEnvironment("MINIO_ROOT_USER", "verticalfixture").WithEnvironment("MINIO_ROOT_PASSWORD", secret)
+        await using var minio = new ContainerBuilder(minioImage).WithEnvironment("MINIO_ROOT_USER", "verticalfixture").WithEnvironment("MINIO_ROOT_PASSWORD", secret)
             .WithCommand("server", "/data").WithPortBinding(9000, true).WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(9000).ForPath("/minio/health/ready"))).Build();
+        await using var dockerWorker = workerImage is null ? null : new ContainerBuilder(workerImage)
+            .WithBindMount(Path.Combine(repoRoot, "AI/roadguard-ai-engine"), "/app", AccessMode.ReadOnly)
+            .WithBindMount(root, "/fixture", AccessMode.ReadWrite)
+            .WithEnvironment("ROADGUARD_WORKER_DATA_ROOT", "/fixture/worker")
+            .WithEnvironment("ROADGUARD_WORKER_TOKEN_FILE", "/fixture/worker.token")
+            .WithEnvironment("ROADGUARD_WORKER_CHECKPOINT", "/app/weights/trained/RoadGuard_YOLO11_UAVPDD2023_FT95_v1.pt")
+            .WithEnvironment("ROADGUARD_WORKER_FFMPEG", "/usr/bin/ffmpeg")
+            .WithEnvironment("ROADGUARD_WORKER_FFPROBE", "/usr/bin/ffprobe")
+            .WithEnvironment("OMP_NUM_THREADS", "3")
+            .WithEnvironment("MKL_NUM_THREADS", "3")
+            .WithPortBinding(8999, true)
+            .Build();
         Task<string>? stdout = null; Task<string>? stderr = null; var workerStarted = false;
         try
         {
@@ -80,15 +111,25 @@ public sealed class AiRealVerticalTests
             var storage = Options.Create(new MinioStorageOptions { Endpoint = endpoint, BucketName = "real-vertical", AccessKey = "verticalfixture", SecretKey = secret });
             using var s3 = new AmazonS3Client("verticalfixture", secret, new AmazonS3Config { ServiceURL = endpoint, ForcePathStyle = true, AuthenticationRegion = "us-east-1" });
             await s3.PutBucketAsync("real-vertical");
-            var seed = await SeedAsync(pilotCount);
-            foreach (var source in seed.Sources)
-                await using (var input = File.OpenRead(Video)) await s3.PutObjectAsync(new PutObjectRequest { BucketName = "real-vertical", Key = source.ObjectKey, InputStream = input, ContentType = "video/mp4" });
-            workerStarted = worker.Start(); workerStarted.Should().BeTrue(); stdout = worker.StandardOutput.ReadToEndAsync(); stderr = worker.StandardError.ReadToEndAsync();
-            using var http = AiWorkerClient.CreateHttpClient(); http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token); var origin = new Uri($"http://127.0.0.1:{port}/");
+            var seed = await SeedAsync(inputs.Select(path => (new FileInfo(path).Length, hashes[path])).ToArray());
+            foreach (var (source, inputPath) in seed.Sources.Zip(inputs))
+                await using (var input = File.OpenRead(inputPath)) await s3.PutObjectAsync(new PutObjectRequest { BucketName = "real-vertical", Key = source.ObjectKey, InputStream = input, ContentType = "video/mp4" });
+            Uri origin;
+            if (dockerWorker is null)
+            {
+                workerStarted = worker.Start(); workerStarted.Should().BeTrue(); stdout = worker.StandardOutput.ReadToEndAsync(); stderr = worker.StandardError.ReadToEndAsync();
+                origin = new Uri($"http://127.0.0.1:{port}/");
+            }
+            else
+            {
+                await dockerWorker.StartAsync();
+                origin = new Uri($"http://{dockerWorker.Hostname}:{dockerWorker.GetMappedPublicPort(8999)}/");
+            }
+            using var http = AiWorkerClient.CreateHttpClient(); http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
             var ready = false;
             for (var i = 0; i < 120; i++)
             {
-                if (worker.HasExited) throw new InvalidOperationException("Worker startup failed: " + await stderr);
+                if (stderr is { } workerError && worker.HasExited) throw new InvalidOperationException("Worker startup failed: " + await workerError);
                 try { using var response = await http.GetAsync(new Uri(origin, "internal/v1/health")); if (response.IsSuccessStatusCode) { ready = true; break; } } catch (HttpRequestException) { }
                 await Task.Delay(500);
             }
@@ -101,29 +142,37 @@ public sealed class AiRealVerticalTests
                 CheckpointSha256 = ModelHash,
                 ClassMap = seed.Map,
                 TempRoot = Path.Combine(root, "be-spool"),
-                FfprobePath = Path.Combine(tools, "ffprobe.exe"),
-                MaxFrames = 60,
+                FfprobePath = ffprobe,
+                FfmpegPath = ffmpeg,
+                SampleFps = sampleFps,
+                MaxFrames = expectedFrames,
                 PollInterval = TimeSpan.FromSeconds(1)
             };
             var artifacts = new MinioAnh02ArtifactStore(storage); var uploads = new MinioUploadObjectStorage(storage);
+            var extractor = new AiVideoSrtExtractor(options);
+            var gpsGapRecorded = rejectedVideo is null;
             var timer = Stopwatch.StartNew(); AiVideoWorkItem? state = null;
             while (timer.Elapsed < TimeSpan.FromMinutes(10 * pilotCount))
             {
                 await using var db = _fixture.CreateDbContext();
-                using var coordinator = new AiVideoCoordinator(new AiVideoWorkRepository(db), uploads, artifacts, client, new AiWorkerMediaProbe(options.FfprobePath), options, geometry: new FixtureGeometry(_route, _set, _segment));
+                using var coordinator = new AiVideoCoordinator(new AiVideoWorkRepository(db), uploads, artifacts, client, new AiWorkerMediaProbe(options.FfprobePath), options, geometry: new FixtureGeometry(_route, _set, _segment), srtExtractor: extractor);
                 await coordinator.TickAsync("real-vertical");
                 var works = await db.AiVideoWorkItems.AsNoTracking().ToListAsync();
                 state = works.FirstOrDefault(x => x.State is AiVideoWorkState.TerminalFailed or AiVideoWorkState.RetryableFailed) ?? works.LastOrDefault();
                 (await db.OutboxMessages.AnyAsync(x => x.MessageType == "ai.real.source_rejected.v1")).Should().BeFalse("actual media must not be quarantined before real admission");
-                if (works.Any(x => x.State is AiVideoWorkState.TerminalFailed or AiVideoWorkState.RetryableFailed) || works.Count == pilotCount && works.All(x => x.State == AiVideoWorkState.Ingested)) break;
+                if (rejectedVideo is not null)
+                    gpsGapRecorded = await db.OutboxMessages.AnyAsync(x => x.PayloadJson.Contains("GPS_COVERAGE_GAP"));
+                if (works.Any(x => x.State is AiVideoWorkState.TerminalFailed or AiVideoWorkState.RetryableFailed) ||
+                    gpsGapRecorded && works.Count == pilotCount && works.All(x => x.State == AiVideoWorkState.Ingested)) break;
                 await Task.Delay(1000);
             }
             state.Should().NotBeNull(); state!.State.Should().Be(AiVideoWorkState.Ingested, "error={0}", state.ErrorCode);
             var status = await client.GetStatusAsync(state.CurrentAttemptId); status.State.Should().Be("COMPLETED");
             await using var verify = _fixture.CreateDbContext();
+            gpsGapRecorded.Should().BeTrue();
             var jobs = await verify.ProcessingJobs.ToListAsync(); jobs.Should().HaveCount(pilotCount);
             foreach (var job in jobs) { job.Mode.Should().Be("REAL"); job.Status.Should().Be(ProcessingJobStatus.Completed); job.CompletedAt.Should().NotBeNull(); }
-            var proofs = await verify.AiWorkerArtifacts.ToListAsync(); proofs.Count(x => x.Kind == "FRAME").Should().Be(60 * pilotCount);
+            var proofs = await verify.AiWorkerArtifacts.ToListAsync(); proofs.Count(x => x.Kind == "FRAME").Should().Be(expectedFrames * pilotCount);
             (await verify.AIDetections.CountAsync()).Should().BeGreaterThan(0); (await verify.Defects.CountAsync()).Should().Be(0);
             foreach (var proof in proofs)
             {
@@ -137,12 +186,13 @@ public sealed class AiRealVerticalTests
             for (var i = 0; i < 3; i++)
             {
                 await using var replayDb = _fixture.CreateDbContext();
-                using var replay = new AiVideoCoordinator(new AiVideoWorkRepository(replayDb), uploads, artifacts, client, new AiWorkerMediaProbe(options.FfprobePath), options, geometry: new FixtureGeometry(_route, _set, _segment));
+                using var replay = new AiVideoCoordinator(new AiVideoWorkRepository(replayDb), uploads, artifacts, client, new AiWorkerMediaProbe(options.FfprobePath), options, geometry: new FixtureGeometry(_route, _set, _segment), srtExtractor: extractor);
                 (await replay.TickAsync("replay")).Should().BeFalse();
             }
             (await verify.AIDetections.CountAsync()).Should().Be(count); (await verify.ProcessingJobs.CountAsync()).Should().Be(pilotCount);
             var completedWorks = await verify.AiVideoWorkItems.AsNoTracking().ToListAsync();
             completedWorks.Should().HaveCount(pilotCount);
+            completedWorks.Select(x => x.SourceVideoFileId).Should().BeEquivalentTo(seed.Sources.Take(pilotCount).Select(x => x.FileId));
             foreach (var completedWork in completedWorks)
             {
                 var beforeReplay = await client.GetStatusAsync(completedWork.CurrentAttemptId); beforeReplay.State.Should().Be("COMPLETED");
@@ -150,11 +200,13 @@ public sealed class AiRealVerticalTests
                 (await client.AdmitAsync(AiWorkerWireContract.ParseAdmission(admissionDoc.RootElement))).Should().BeEquivalentTo(beforeReplay);
                 (await verify.AIDetections.CountAsync(x => x.ProcessingJobId == completedWork.ProcessingJobId)).Should().BeGreaterThan(0);
             }
-            await File.WriteAllTextAsync(Path.Combine(root, "evidence.json"), JsonSerializer.Serialize(new { status = "CURRENT_VERIFIED", elapsedSeconds = timer.Elapsed.TotalSeconds, pilotCount, geometryEvidence = "MOCK_VERIFIED fixture package; inference, HTTP, MinIO and SQL actual", workload = "repeated authorized one-minute sample, not diverse inputs", frames = 60 * pilotCount, detections = count, artifacts = proofs.Count, artifactBytes = proofs.Sum(p => p.Bytes), workId = state.Id, attemptId = state.CurrentAttemptId, sourceSha256 = VideoHash, checkpointSha256 = ModelHash, zeroDefects = true, replayNoNewJob = true }));
+            await File.WriteAllTextAsync(Path.Combine(root, "evidence.json"), JsonSerializer.Serialize(new { status = "CURRENT_VERIFIED", elapsedSeconds = timer.Elapsed.TotalSeconds, pilotCount, geometryEvidence = "MOCK_VERIFIED fixture package; inference, HTTP, MinIO and SQL actual", frames = expectedFrames * pilotCount, detections = count, artifacts = proofs.Count, artifactBytes = proofs.Sum(p => p.Bytes), workId = state.Id, attemptId = state.CurrentAttemptId, sourceSha256 = videoHash, checkpointSha256 = ModelHash, gpsGapBlocked = rejectedVideo is not null, zeroDefects = true, replayNoNewJob = true }));
         }
         finally
         {
             // Only this test-owned child and containers are eligible for shutdown.
+            if (dockerWorker is not null && dockerWorker.State == DotNet.Testcontainers.Containers.TestcontainersStates.Running)
+                await dockerWorker.StopAsync();
             if (workerStarted && !worker.HasExited) { worker.Kill(entireProcessTree: true); await worker.WaitForExitAsync(); }
             if (stdout is not null) await File.WriteAllTextAsync(Path.Combine(root, "worker.stdout.log"), await stdout);
             if (stderr is not null) await File.WriteAllTextAsync(Path.Combine(root, "worker.stderr.log"), await stderr);
@@ -183,7 +235,7 @@ public sealed class AiRealVerticalTests
     }
     private static OutboxMessage Intent(Guid id) => OutboxMessage.Create(Guid.NewGuid(), "ai.real.dataset_submitted.v1", DateTimeOffset.UtcNow, id, "{}");
     private sealed record Seed(AiVideoSource[] Sources, Guid ModelId, Dictionary<string, string> Map);
-    private async Task<Seed> SeedAsync(int count = 1, bool intent = true, bool malformed = false)
+    private async Task<Seed> SeedAsync((long Bytes, string Sha256)[] inputs)
     {
         await using var db = _fixture.CreateDbContext();
         var now = DateTimeOffset.UtcNow;
@@ -195,9 +247,8 @@ public sealed class AiRealVerticalTests
         var geometry = new GeometryFactory(new PrecisionModel(), 32648).CreateLineString([new Coordinate(500000, 1200000), new Coordinate(500100, 1200000)]);
         var version = RoadSectionVersion.Create(Guid.NewGuid(), road.Id, 1, true, geometry, now, "fixture");
         var survey = Survey.Create(Guid.NewGuid(), null, project.Id, version.Id, SurveyType.Periodic, SurveyStatus.InProgress, false, null, null);
-        var files = Enumerable.Range(0, count).Select(_ => StoredFile.Create(Guid.NewGuid(), $"fixture/{Guid.NewGuid():N}", "video.mp4", "video/mp4", new FileInfo(Video).Length, VideoHash, owner, now, null)).ToArray();
+        var files = inputs.Select(input => StoredFile.Create(Guid.NewGuid(), $"fixture/{Guid.NewGuid():N}", "video.mp4", "video/mp4", input.Bytes, input.Sha256, owner, now, null)).ToArray();
         var manifest = JsonSerializer.Serialize(files.Select(f => new { fileId = f.Id, checksumSha256 = f.Checksum, sizeBytes = f.SizeBytes, purpose = "SURVEY_VIDEO" }));
-        if (malformed) manifest = JsonSerializer.Serialize(new object[] { new { purpose = "SURVEY_VIDEO", fileId = "invalid" }, new { purpose = "SURVEY_VIDEO", fileId = files[1].Id.ToString("D"), checksumSha256 = files[1].Checksum, sizeBytes = "invalid" }, new { purpose = "SURVEY_VIDEO", fileId = files[1].Id.ToString("D"), checksumSha256 = files[1].Checksum, sizeBytes = files[1].SizeBytes } });
         var dataset = SurveyDataVersion.CreateSubmitted(Guid.NewGuid(), survey.Id, 1, now, now, Guid.NewGuid(), manifest,
             JsonSerializer.Serialize(new[] { new { routeVersionId = _route, segmentSetId = _set, segmentIds = new[] { _segment } } }));
         var model = AIModelVersion.Create(Guid.NewGuid(), "FT95", Guid.NewGuid().ToString("N"), "fixture/model", null, null, AIModelVersionStatus.Released, null, null);
@@ -213,7 +264,7 @@ public sealed class AiRealVerticalTests
             upload.StartVerification(Convert.ToBase64String(upload.RowVersion), now); await db.SaveChangesAsync();
             upload.MarkVerified(); await db.SaveChangesAsync();
         }
-        if (intent) { db.OutboxMessages.Add(Intent(dataset.Id)); await db.SaveChangesAsync(); }
+        db.OutboxMessages.Add(Intent(dataset.Id)); await db.SaveChangesAsync();
         return new(files.Select(f => new AiVideoSource(dataset.Id, project.Id, f.Id, owner, f.StorageUri, f.Checksum, f.SizeBytes)).ToArray(), model.Id, map);
     }
 }

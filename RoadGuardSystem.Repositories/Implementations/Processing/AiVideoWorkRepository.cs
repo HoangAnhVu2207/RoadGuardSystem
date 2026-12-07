@@ -26,8 +26,12 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
             intents = intents.Where(x => x.CorrelationId == null || !excluded.Contains(x.CorrelationId.Value));
         }
         var eligible = await intents.OrderBy(x => x.OccurredAtUtc)
-            .Select(x => new { x.CorrelationId, x.MessageType,
-                RecheckPayload = x.MessageType == SurveyVideoGpsChecks.RecheckIntentType ? x.PayloadJson : null }).ToListAsync(ct);
+            .Select(x => new
+            {
+                x.CorrelationId,
+                x.MessageType,
+                RecheckPayload = x.MessageType == SurveyVideoGpsChecks.RecheckIntentType ? x.PayloadJson : null
+            }).ToListAsync(ct);
         foreach (var dataset in eligible.Where(x => x.CorrelationId.HasValue).GroupBy(x => x.CorrelationId!.Value))
         {
             var datasetId = dataset.Key;

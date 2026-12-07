@@ -102,10 +102,10 @@ public sealed class SurveyAssessmentRepository(RoadGuardDbContext context, Idemp
                 foreach (var item in items)
                 {
                     var source = await (from d in context.SurveyDataVersions.AsNoTracking()
-                                         join s in context.Surveys.AsNoTracking() on d.SurveyId equals s.Id
-                                         join a in context.Set<DatasetAssessment>().AsNoTracking() on d.Id equals a.DatasetId
-                                         where d.Id == item.DatasetId && s.ProjectId == project && a.Id == item.AssessmentId && a.MethodVersion == "pm-evidence-review.v1"
-                                         select d.SourceManifest).SingleOrDefaultAsync(ct);
+                                        join s in context.Surveys.AsNoTracking() on d.SurveyId equals s.Id
+                                        join a in context.Set<DatasetAssessment>().AsNoTracking() on d.Id equals a.DatasetId
+                                        where d.Id == item.DatasetId && s.ProjectId == project && a.Id == item.AssessmentId && a.MethodVersion == "pm-evidence-review.v1"
+                                        select d.SourceManifest).SingleOrDefaultAsync(ct);
                     if (source is null) throw new AssessmentReject("not_found");
                     if (checkedDatasets.Add(item.DatasetId) &&
                         (await SurveyVideoGpsChecks.ReadReviewAsync(context, item.DatasetId, source, ct)).BlockCode is { } gpsBlock)

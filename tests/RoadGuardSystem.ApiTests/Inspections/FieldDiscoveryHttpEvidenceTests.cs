@@ -129,7 +129,11 @@ public sealed class FieldDiscoveryHttpEvidenceTests(AuthenticationSqlServerFixtu
 
         var withoutPhoto = new
         {
-            originId = Guid.NewGuid(), submission.description, submission.defectTypeCode, submission.severity, submission.observedAt
+            originId = Guid.NewGuid(),
+            submission.description,
+            submission.defectTypeCode,
+            submission.severity,
+            submission.observedAt
         };
         using var withoutPhotoSubmission = await PostAsync(crewClient, wrongObservation + "/submissions",
             withoutPhoto, differentDraft.Headers.ETag?.Tag);
@@ -167,8 +171,13 @@ public sealed class FieldDiscoveryHttpEvidenceTests(AuthenticationSqlServerFixtu
         }
 
         using var decided = await PostAsync(manager, observation + "/decisions",
-            new { originId = Guid.NewGuid(), decision = review, reason = "Reviewed damage",
-                defectId = review == "LINK_EXISTING" ? (Guid?)source.Defect : null },
+            new
+            {
+                originId = Guid.NewGuid(),
+                decision = review,
+                reason = "Reviewed damage",
+                defectId = review == "LINK_EXISTING" ? (Guid?)source.Defect : null
+            },
             managerView.Headers.ETag?.Tag);
         var decision = await ReadAsync(decided, HttpStatusCode.Created);
         if (review == "REQUEST_SUPPLEMENT")

@@ -18,7 +18,9 @@ internal static class SurveyGpsTestEvidence
         {
             var payload = JsonSerializer.Serialize(new
             {
-                videoFileId = entry.GetProperty("fileId").GetGuid(), attempt = 1, status = "PASSED",
+                videoFileId = entry.GetProperty("fileId").GetGuid(),
+                attempt = 1,
+                status = "PASSED",
                 sourceSha256 = entry.GetProperty("checksumSha256").GetString()
             });
             db.OutboxMessages.Add(OutboxMessage.Create(Guid.NewGuid(), "ai.real.video_gps_check_recorded.v1",

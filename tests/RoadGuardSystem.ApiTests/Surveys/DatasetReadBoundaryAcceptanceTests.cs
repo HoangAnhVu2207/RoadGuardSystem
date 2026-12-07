@@ -184,7 +184,8 @@ public sealed class DatasetReadBoundaryAcceptanceTests(AuthenticationSqlServerFi
         var datasetPath = $"/api/v1/datasets/{dataset}";
         var coveragePath = datasetPath + "/coverage";
         var projection = await Read(datasetPath, true);
-        Fields(projection, "id", "surveyTaskId", "projectId", "dataVersionId", "submittedBy", "submittedAt", "recordedAt", "deviceId", "scope", "integrityStatus", "telemetryStatus", "sourceFiles", "pairs", "version", "surveyId");
+        Fields(projection, "id", "surveyTaskId", "projectId", "dataVersionId", "submittedBy", "submittedAt", "recordedAt", "deviceId", "scope", "integrityStatus", "telemetryStatus", "sourceFiles", "pairs", "version", "surveyId", "videoGpsChecks");
+        projection.GetProperty("videoGpsChecks").EnumerateArray().Single().GetProperty("status").GetString().Should().Be("PENDING");
         await using (var surveyCheck = sql.CreateDbContext())
             Assert.Equal(await surveyCheck.SurveyDataVersions.Where(row => row.Id == dataset).Select(row => row.SurveyId).SingleAsync(), projection.GetProperty("surveyId").GetGuid());
         projection.GetProperty("id").GetGuid().Should().Be(dataset);
@@ -229,6 +230,7 @@ public sealed class DatasetReadBoundaryAcceptanceTests(AuthenticationSqlServerFi
             item.GetProperty("positionCoverage").GetString().Should().Be("UNKNOWN");
             item.GetProperty("qualityCoverage").GetString().Should().Be("UNKNOWN");
         }
+        await SurveyGpsTestEvidence.MarkPassedAsync(sql, dataset);
         var assessed = await Command(client, datasetPath + "/assessments", new
         {
             methodVersion = "pm-evidence-review.v1",

@@ -462,6 +462,7 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
             var stored = JsonSerializer.Deserialize<StoredTaskOutcome>(outcome.OutcomeJson) ?? throw new InvalidOperationException("Invalid survey task outcome.");
             return new(outcome.Status == IdempotencyOperationStatus.Replayed && stored.Status == SurveyV2PersistenceStatus.Success ? SurveyV2PersistenceStatus.Replayed : stored.Status, stored.Task);
         }
+        catch (TaskGpsCompletionBlocked exception) { return new(SurveyV2PersistenceStatus.Conflict, ReasonCode: exception.Message); }
         catch (JsonException) when (request.Operation == "complete") { return new(SurveyV2PersistenceStatus.Conflict); }
         catch (SurveyScheduleException exception) { return new(SurveyV2PersistenceStatus.InvalidInput, ScheduleError: exception.Error); }
         catch (UnauthorizedAccessException) { return new(SurveyV2PersistenceStatus.Forbidden); }

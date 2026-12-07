@@ -5,6 +5,7 @@ using RoadGuardSystem.BusinessObjects.Surveys;
 using RoadGuardSystem.BusinessObjects.Auditing;
 using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.Repositories.Idempotency;
+using RoadGuardSystem.Repositories.Implementations.Processing;
 using RoadGuardSystem.Repositories.Surveys;
 using RoadGuardSystem.aBusinessObjects.Commons;
 
@@ -43,6 +44,9 @@ public sealed class SurveyAssessmentRepository(RoadGuardDbContext context, Idemp
                     if (!scopes.Any(s => s.RouteVersionId == item.RouteVersionId && s.SegmentSetId == item.SegmentSetId && s.TargetBand == item.TargetBand && s.SegmentIds.Contains(item.SegmentId)) ||
                         item.Evidence.Any(e => !verified.Contains(e.FileId))) throw new AssessmentReject("assessment_validation_failed");
                 }
+                if (items.Any(item => item.PositionStatus == "PASS" && item.QualityStatus == "PASS" && item.CoverageStatus == "PASS") &&
+                    (await SurveyVideoGpsChecks.ReadReviewAsync(context, source.Id, source.SourceManifest, ct)).BlockCode is { } gpsBlock)
+                    throw new AssessmentReject(gpsBlock);
                 var assessment = DatasetAssessment.Create(Guid.NewGuid(), dataset, actor, DateTimeOffset.UtcNow);
                 context.Set<DatasetAssessment>().Add(assessment);
                 context.Set<DatasetAssessmentItem>().AddRange(items.Select(i => DatasetAssessmentItem.Create(assessment.Id, i.RouteVersionId,
@@ -94,14 +98,18 @@ public sealed class SurveyAssessmentRepository(RoadGuardDbContext context, Idemp
                 var selection = BaselineSelection.Create(project, actor, reason.Trim(), DateTimeOffset.UtcNow);
                 context.Set<BaselineSelection>().Add(selection);
                 var selected = new List<SelectedBaselineItem>();
+                var checkedDatasets = new HashSet<Guid>();
                 foreach (var item in items)
                 {
-                    var belongs = await (from d in context.SurveyDataVersions.AsNoTracking()
+                    var source = await (from d in context.SurveyDataVersions.AsNoTracking()
                                          join s in context.Surveys.AsNoTracking() on d.SurveyId equals s.Id
                                          join a in context.Set<DatasetAssessment>().AsNoTracking() on d.Id equals a.DatasetId
                                          where d.Id == item.DatasetId && s.ProjectId == project && a.Id == item.AssessmentId && a.MethodVersion == "pm-evidence-review.v1"
-                                         select a.Id).AnyAsync(ct);
-                    if (!belongs) throw new AssessmentReject("not_found");
+                                         select d.SourceManifest).SingleOrDefaultAsync(ct);
+                    if (source is null) throw new AssessmentReject("not_found");
+                    if (checkedDatasets.Add(item.DatasetId) &&
+                        (await SurveyVideoGpsChecks.ReadReviewAsync(context, item.DatasetId, source, ct)).BlockCode is { } gpsBlock)
+                        throw new AssessmentReject(gpsBlock);
                     var eligible = await context.Set<DatasetAssessmentItem>().AsNoTracking().AnyAsync(a => a.AssessmentId == item.AssessmentId &&
                         a.RouteVersionId == item.RouteVersionId && a.SegmentSetId == item.SegmentSetId && a.SegmentId == item.SegmentId && a.TargetBand == item.TargetBand &&
                         a.PositionStatus == "PASS" && a.QualityStatus == "PASS" && a.CoverageStatus == "PASS", ct);

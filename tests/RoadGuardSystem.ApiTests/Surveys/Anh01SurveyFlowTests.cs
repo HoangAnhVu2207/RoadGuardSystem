@@ -439,7 +439,13 @@ public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
         (await Body(staleAssessment)).GetProperty("code").GetString().Should().Be("concurrency_conflict");
         if (gpsCycle)
         {
+            using var pendingReview = await Command(pmActions, assessmentPath, assessmentBody, datasetETag);
+            pendingReview.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await Body(pendingReview)).GetProperty("code").GetString().Should().Be("survey_gps_not_ready");
             await RecordGpsCheck(dataset, video, "SUPPLEMENT_REQUIRED", "NO_SUBTITLE_STREAM");
+            using var rejectedReview = await Command(pmActions, assessmentPath, assessmentBody, datasetETag);
+            rejectedReview.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await Body(rejectedReview)).GetProperty("code").GetString().Should().Be("survey_gps_supplement_required");
             var parentId = task;
             var due = new DateTimeOffset(2027, 8, 31, 10, 0, 0, TimeSpan.Zero);
             for (var round = 1; round <= 2; round++)
@@ -483,8 +489,21 @@ public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
                 await RecordGpsCheck(dataset, video, round == 1 ? "SUPPLEMENT_REQUIRED" : "PASSED", round == 1 ? "GPS_COVERAGE_GAP" : null);
                 parentId = gpsChild;
             }
+            using var finalDataset = await pmActions.GetAsync($"/api/v1/datasets/{dataset}");
+            var finalAssessmentPath = $"/api/v1/datasets/{dataset}/assessments";
+            using var finalReview = await Command(pmActions, finalAssessmentPath,
+                new { methodVersion = "pm-evidence-review.v1", items = new[] { Item("SURFACE", "PASS"), Item("RIGHT_EDGE", "PASS") } },
+                finalDataset.Headers.ETag!.Tag);
+            finalReview.StatusCode.Should().Be(HttpStatusCode.Created);
+            var finalAssessment = (await Body(finalReview)).GetProperty("id").GetGuid();
+            using var currentPlan = await pmActions.GetAsync($"/api/v1/survey-plans/{planId}");
+            using var closedPlan = await Command(pmActions, $"/api/v1/survey-plans/{planId}/complete",
+                new { sources = new[] { new { taskId = parentId, datasetId = dataset, assessmentId = finalAssessment } }, reason = "Supplement now covers both bands" },
+                currentPlan.Headers.ETag!.Tag);
+            closedPlan.StatusCode.Should().Be(HttpStatusCode.OK, await closedPlan.Content.ReadAsStringAsync());
             return;
         }
+        await RecordGpsCheck(dataset, video, "PASSED");
         var assessmentKey = Guid.NewGuid().ToString("N");
         var assessed = await WebMutation(assessmentPath, assessmentBody, datasetETag, assessmentKey);
         assessed.StatusCode.Should().Be(HttpStatusCode.Created);
@@ -779,6 +798,7 @@ public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
         concurrent.Count(r => r.StatusCode == HttpStatusCode.Created).Should().Be(1);
         concurrent.Single(r => r.StatusCode != HttpStatusCode.Created).StatusCode.Should().BeOneOf(HttpStatusCode.Conflict, HttpStatusCode.PreconditionFailed);
         var childDataset = (await Body(concurrent.Single(r => r.StatusCode == HttpStatusCode.Created))).GetProperty("id").GetGuid();
+        foreach (var largeVideo in largeVideos) await RecordGpsCheck(childDataset, largeVideo, "PASSED");
         var childDetail = await Body(await client.GetAsync($"/api/v1/datasets/{childDataset}"));
         childDetail.GetProperty("sourceFiles").EnumerateArray().Sum(f => f.GetProperty("sizeBytes").GetInt64()).Should().Be(34_359_738_368L);
         await Login(client, manager.UserName!);

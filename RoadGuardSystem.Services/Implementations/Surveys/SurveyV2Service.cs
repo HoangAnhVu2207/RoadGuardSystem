@@ -183,6 +183,7 @@ public sealed class SurveyV2Service : ISurveyV2Service
             string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 128 || string.IsNullOrWhiteSpace(expectedVersion)) return new(SurveyV2ServiceStatus.InvalidInput);
         var result = await _repository.MutateTaskAsync(new(actorUserId, taskId, "complete", request.Reason, null, null, null,
             expectedVersion.Trim('"'), idempotencyKey, Fingerprint(new { taskId, request, expectedVersion }), correlationId, request.DatasetId, request.AssessmentId), cancellationToken);
+        if (result.ReasonCode is { } reasonCode) return new(SurveyV2ServiceStatus.Conflict, ReasonCode: reasonCode);
         return result.Status switch
         {
             SurveyV2PersistenceStatus.Success => new(SurveyV2ServiceStatus.Success, Task: ToTask(result.Task)),

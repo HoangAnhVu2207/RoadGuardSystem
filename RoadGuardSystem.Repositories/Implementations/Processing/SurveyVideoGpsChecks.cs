@@ -36,6 +36,20 @@ internal static class SurveyVideoGpsChecks
         db.OutboxMessages.AsNoTracking().Where(x => x.CorrelationId == datasetId && x.MessageType == IntentType)
             .Select(x => x.PayloadJson).ToArrayAsync(ct);
 
+    internal static async Task<(string? BlockCode, bool Verified)> ReadReviewAsync(RoadGuardDbContext db, Guid datasetId,
+        string sourceManifest, CancellationToken ct)
+    {
+        var required = RequiresCheck(await ReadIntentsAsync(db, datasetId, ct));
+        var checks = await ReadAsync(db, datasetId, ct);
+        var videos = AiVideoWorkRepository.VideoIds(sourceManifest);
+        var statuses = videos
+            .Where(id => required || checks.ContainsKey(id))
+            .Select(id => checks.GetValueOrDefault(id)?.Status).ToArray();
+        if (statuses.Contains("SUPPLEMENT_REQUIRED")) return ("survey_gps_supplement_required", false);
+        if (statuses.Any(status => status != "PASSED")) return ("survey_gps_not_ready", false);
+        return (null, videos.Length > 0 && statuses.Length == videos.Length);
+    }
+
     private sealed record Recheck(Guid VideoFileId);
 
     internal static string RecheckPayload(Guid fileId) => JsonSerializer.Serialize(new Recheck(fileId), JsonOptions);

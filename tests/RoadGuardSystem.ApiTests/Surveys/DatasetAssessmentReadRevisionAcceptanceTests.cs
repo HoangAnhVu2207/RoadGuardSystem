@@ -160,6 +160,7 @@ public sealed class DatasetAssessmentReadRevisionAcceptanceTests(AuthenticationS
         var submitted = await Command(client, $"/api/v1/survey-tasks/{task}/datasets", submit, accepted.Headers.ETag!.Tag);
         submitted.StatusCode.Should().Be(HttpStatusCode.Created);
         var dataset = (await Body(submitted)).GetProperty("id").GetGuid();
+        await SurveyGpsTestEvidence.MarkPassedAsync(sql, dataset);
         var detail = await client.GetAsync(submitted.Headers.Location);
         detail.StatusCode.Should().Be(HttpStatusCode.OK);
         (await Body(detail)).GetProperty("submittedBy").GetGuid().Should().Be(first.Id);
@@ -184,7 +185,8 @@ public sealed class DatasetAssessmentReadRevisionAcceptanceTests(AuthenticationS
         var datasetPath = $"/api/v1/datasets/{dataset}";
         var coveragePath = datasetPath + "/coverage";
         var projection = await Read(datasetPath, true);
-        Fields(projection, "id", "surveyTaskId", "projectId", "dataVersionId", "submittedBy", "submittedAt", "recordedAt", "deviceId", "scope", "integrityStatus", "telemetryStatus", "sourceFiles", "pairs", "version", "surveyId");
+        Fields(projection, "id", "surveyTaskId", "projectId", "dataVersionId", "submittedBy", "submittedAt", "recordedAt", "deviceId", "scope", "integrityStatus", "telemetryStatus", "sourceFiles", "pairs", "version", "surveyId", "videoGpsChecks");
+        projection.GetProperty("videoGpsChecks").EnumerateArray().Single().GetProperty("status").GetString().Should().Be("PASSED");
         await using (var surveyCheck = sql.CreateDbContext())
             Assert.Equal(await surveyCheck.SurveyDataVersions.Where(row => row.Id == dataset).Select(row => row.SurveyId).SingleAsync(), projection.GetProperty("surveyId").GetGuid());
         projection.GetProperty("id").GetGuid().Should().Be(dataset);

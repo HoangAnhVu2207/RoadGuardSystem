@@ -411,6 +411,7 @@ public sealed class SurveyV2Controller : ControllerBase
     private ObjectResult MapTaskMutation(SurveyV2ServiceResult result)
     {
         if (result.ScheduleError is { } scheduleError) return ScheduleProblem(scheduleError);
+        if (result.ReasonCode is { } reasonCode) return ProblemResponse(409, reasonCode, "Survey GPS validation blocks task completion");
         if (result.Task is not null) Response.Headers.ETag = $"\"{result.Task.Version}\"";
         return result.Status switch
         {

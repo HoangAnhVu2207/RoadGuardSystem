@@ -683,8 +683,14 @@ public sealed class ManualSwaggerContractTests
         fastTrack.GetProperty("windowState").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("UNPROVEN", "NOT_YET_OPEN", "OPEN", "EXPIRED");
         Assert.True(fastTrack.GetProperty("offlineReview").GetProperty("nullable").GetBoolean());
         var ftAcceptance = schemas.GetProperty("FastTrackOfflineAcceptance").GetProperty("properties");
-        ftAcceptance.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("basis", "evidenceReviewed", "originalTimeUnverifiedAcknowledged", "afterEvidenceConfirmed", "authorizationWindowReviewed");
-        ftAcceptance.GetProperty("basis").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("FT_SIGNED_EVIDENCE_REVIEW_V1");
+        ftAcceptance.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("basis", "evidenceReviewed", "originalTimeUnverifiedAcknowledged", "afterEvidenceConfirmed", "authorizationWindowReviewed", "timingExceptionAcknowledged");
+        ftAcceptance.GetProperty("basis").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("FT_SIGNED_EVIDENCE_REVIEW_V1", "FT_RECONCILED_EVIDENCE_REVIEW_V2");
+        Assert.True(ftAcceptance.GetProperty("timingExceptionAcknowledged").GetProperty("nullable").GetBoolean());
+        Assert.True(fastTrack.GetProperty("reconciledReview").GetProperty("nullable").GetBoolean());
+        Assert.True(fastTrack.GetProperty("timeReconciliation").GetProperty("nullable").GetBoolean());
+        var reconciliation = schemas.GetProperty("FastTrackTimeReconciliation").GetProperty("properties");
+        Assert.False(reconciliation.GetProperty("originalTimeVerified").GetProperty("enum")[0].GetBoolean());
+        reconciliation.GetProperty("physicalExecutionTime").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("NOT_VERIFIED");
         var ftDecision = schemas.GetProperty("FastTrackOfflineReviewDecisionFact").GetProperty("properties");
         Assert.False(ftDecision.GetProperty("originalTimeVerified").GetProperty("enum")[0].GetBoolean());
         ftDecision.GetProperty("executionTimeCompliance").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("NOT_VERIFIED");

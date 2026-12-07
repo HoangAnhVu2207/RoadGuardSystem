@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.ApiTests.Infrastructure;
 using RoadGuardSystem.BusinessObjects.Offline;
@@ -36,7 +37,14 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
     [InlineData(true)]
     public Task HybridAcceptsButFullSignedExecutionRetainsUnverifiedTime(bool fullSigned) => Run(false, fullSigned);
 
-    private async Task Run(bool recreateHost, bool? fullSigned = null)
+    [Theory]
+    [InlineData("ONLINE_SIGNED")]
+    [InlineData("SIGNED_ONLINE")]
+    [InlineData("SIGNED_SIGNED_LATE_FINISH")]
+    [InlineData("ONLINE_SIGNED_LATE_FINISH")]
+    public Task ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(string scenario) => Run(false, true, scenario);
+
+    private async Task Run(bool recreateHost, bool? fullSigned = null, string? scenario = null)
     {
         var pm = await fixture.CreateUserAsync("nd01-pm-" + Guid.NewGuid(), "Current1!", UserRoleCode.ProjectManager);
         var crew = await fixture.CreateUserAsync("nd01-crew-" + Guid.NewGuid(), "Current1!", UserRoleCode.RepairCrew);
@@ -44,8 +52,23 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
         var reporter = await fixture.CreateUserAsync("nd01-reporter-" + Guid.NewGuid(), "Current1!", UserRoleCode.Reporter);
         var source = await new H5OfflinePositiveHttpTests(fixture).SeedAsync(pm.Id, crew.Id, supervisor.Id, reporter.Id);
         await using var minio = await OwnedWebMinio.StartAsync(createBucket: true);
+        var workClock = new ExecutionTestClock();
         var factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString,
-            allowExternalStorage: true, configureTestServices: minio.Configure);
+            allowExternalStorage: true, configureTestServices: services =>
+            {
+                minio.Configure(services);
+                if (scenario?.EndsWith("LATE_FINISH", StringComparison.Ordinal) != true) return;
+                services.RemoveAll<RoadGuardSystem.Repositories.Implementations.Repairs.RepairWorkflowRepository>();
+                services.AddScoped(p => ActivatorUtilities.CreateInstance<RoadGuardSystem.Repositories.Implementations.Repairs.RepairWorkflowRepository>(p, workClock));
+                services.RemoveAll<RoadGuardSystem.Repositories.Implementations.Offline.OfflineAdmissionValidator>();
+                services.AddScoped(p => ActivatorUtilities.CreateInstance<RoadGuardSystem.Repositories.Implementations.Offline.OfflineAdmissionValidator>(p, workClock));
+                services.RemoveAll<RoadGuardSystem.Repositories.Inspections.IFieldInspectionWorkflowRepository>();
+                services.AddScoped<RoadGuardSystem.Repositories.Inspections.IFieldInspectionWorkflowRepository>(p =>
+                    ActivatorUtilities.CreateInstance<RoadGuardSystem.Repositories.Implementations.Inspections.FieldInspectionWorkflowRepository>(p, workClock));
+                services.RemoveAll<RoadGuardSystem.Repositories.Offline.IOfflineWorkflowRepository>();
+                services.AddScoped<RoadGuardSystem.Repositories.Offline.IOfflineWorkflowRepository>(p =>
+                    ActivatorUtilities.CreateInstance<RoadGuardSystem.Repositories.Implementations.Offline.OfflineWorkflowRepository>(p, workClock));
+            });
         using var producer = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
         await using var db = fixture.CreateDbContext();
         var road = await db.RoadSectionVersions.Where(row => row.Id == source.Route).Select(row => row.RoadSectionId).SingleAsync();
@@ -69,7 +92,7 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
         {
             if (fullSigned is { } signed)
             {
-                await Journey(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, signed, UploadVerified);
+                await Journey(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, signed, UploadVerified, scenario, workClock);
                 return;
             }
             for (var attempt = 0; attempt < 2; attempt++)
@@ -178,5 +201,11 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
             Assert.True((int)response.StatusCode == expected, $"Expected {expected}, got {(int)response.StatusCode}: {raw}");
             return JsonDocument.Parse(raw).RootElement.Clone();
         }
+    }
+
+    private sealed class ExecutionTestClock : TimeProvider
+    {
+        internal DateTimeOffset? Current { get; set; }
+        public override DateTimeOffset GetUtcNow() => Current ?? DateTimeOffset.UtcNow;
     }
 }

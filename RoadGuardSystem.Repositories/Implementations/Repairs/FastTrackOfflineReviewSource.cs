@@ -13,10 +13,10 @@ internal static class FastTrackOfflineReviewSource
         RepairExecutionAuthorization? Authorization = null, RepairEligibilityAssessment? Eligibility = null,
         Guid? CoverageMappingId = null);
 
-    internal static async Task<Sources> ReadAsync(RoadGuardDbContext db, TimeProvider clock, RepairItem item, CancellationToken token)
+    internal static async Task<Sources> ReadAsync(RoadGuardDbContext db, TimeProvider clock, RepairItem item, CancellationToken token, bool reconciled = false)
     {
         if (item.Mode != RepairMode.FastTrack) return new("fast_track_offline_review_not_applicable");
-        var source = await NormalOfflineReviewSource.ReadFastTrackAsync(db, clock, item, token);
+        var source = await NormalOfflineReviewSource.ReadFastTrackAsync(db, clock, item, token, reconciled);
         if (source.Code is not null) return new(source.Code);
         var binding = source.Binding!; var start = source.Start!; var finish = source.Finish!;
         foreach (var value in new[] {
@@ -32,7 +32,8 @@ internal static class FastTrackOfflineReviewSource
             source.Attempt!.AuthorizationId != authorization.Id)
             return new("fast_track_offline_authority_source_invalid");
         // Preserves the original admission window; no backdating, extension or inference of physical time.
-        if (!FastTrackOfflineAdmissionWindow.Contains(from, to, start.ServerReceivedAt, finish.ServerReceivedAt, start.ClaimedAt, finish.ClaimedAt))
+        if (reconciled ? FastTrackTimeReconciler.Evaluate(from, to, start, finish).Status is not ("ADMISSIONS_IN_WINDOW" or "FINISH_RECEIVED_AFTER_WINDOW") :
+            !FastTrackOfflineAdmissionWindow.Contains(from, to, start.ServerReceivedAt, finish.ServerReceivedAt, start.ClaimedAt, finish.ClaimedAt))
             return new("fast_track_offline_original_window_conflict");
         var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         if (!await new AnhHuyFactsRepository(db).IsCurrentActorAsync(binding.CrewId, UserRoleCode.RepairCrew, token) ||

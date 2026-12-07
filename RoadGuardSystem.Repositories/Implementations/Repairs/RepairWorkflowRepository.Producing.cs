@@ -158,7 +158,8 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 }
                 if (command.Input.FastTrackOfflineAcceptance is { } ftAcceptance)
                 {
-                    var checkedFt = await FastTrackOfflineReviewSource.ReadAsync(db, clock, item, ct);
+                    var reconciled = ftAcceptance.Basis == FastTrackOfflineAcceptance.ReconciledPolicy;
+                    var checkedFt = await FastTrackOfflineReviewSource.ReadAsync(db, clock, item, ct, reconciled);
                     if (checkedFt.Code is not null) Deny(409, checkedFt.Code);
                     var execution = checkedFt.Execution!;
                     var executionStart = execution.Start!; var executionFinish = execution.Finish!;
@@ -169,17 +170,19 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                         item.ReviewFastTrackOffline(command.ActorId, command.Role, now, evidence,
                             new(item.Id, link.AttemptId, binding.TaskId, binding.AssignmentId, binding.CrewId,
                                 executionStart.Id, executionFinish.Id, executionStart.ContentHash, executionFinish.ContentHash,
-                                checkedFt.Authorization!.Id, checkedFt.Eligibility!.Id, ftAcceptance), command.Input.Reason);
+                                checkedFt.Authorization!.Id, checkedFt.Eligibility!.Id, ftAcceptance,
+                                executionStart.VerifiedOriginalAt, executionFinish.VerifiedOriginalAt), command.Input.Reason);
                     }
                     catch (InvalidOperationException) { Deny(409, "repair_review_source_insufficient"); }
-                    fastTrackDecision = new(reviewIdentity, FastTrackOfflineAcceptance.Policy, command.ActorId, command.ProjectId,
+                    fastTrackDecision = new(reviewIdentity, ftAcceptance.Basis, command.ActorId, command.ProjectId,
                         now, command.Input.Reason, ftAcceptance, item.Id, binding.Id, binding.TaskId, binding.AssignmentId,
                         link.AttemptId, link.Id, submission.Id, submission.ContentHash, binding.CrewId,
                         executionStart.Id, executionFinish.Id, executionStart.ContentHash, executionFinish.ContentHash,
-                        execution.StartAdmission!.AdmissionId, execution.FinishAdmission!.AdmissionId,
+                        execution.StartAdmission?.AdmissionId, execution.FinishAdmission?.AdmissionId,
                         checkedFt.Authorization!.Id, checkedFt.Eligibility!.Id, checkedFt.CoverageMappingId!.Value, binding.PolicyRevisionId!.Value,
                         checkedFt.Authorization.VerifiedStartedAt!.Value, checkedFt.Authorization.ExpiresAt!.Value,
-                        executionStart.ServerReceivedAt, executionFinish.ServerReceivedAt, false, "NOT_VERIFIED", execution.EvidenceFacts!);
+                        executionStart.ServerReceivedAt, executionFinish.ServerReceivedAt, false, "NOT_VERIFIED", execution.EvidenceFacts!,
+                        reconciled ? FastTrackTimeReconciler.Evaluate(checkedFt.Authorization.VerifiedStartedAt, checkedFt.Authorization.ExpiresAt, executionStart, executionFinish) : null);
                 }
                 if (command.Input.Decision == "ACCEPT" && offlineAcceptance is null && fastTrackDecision is null)
                 {

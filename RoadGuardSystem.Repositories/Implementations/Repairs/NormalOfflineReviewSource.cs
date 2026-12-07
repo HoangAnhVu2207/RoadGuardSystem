@@ -22,10 +22,10 @@ internal static class NormalOfflineReviewSource
     internal static Task<Sources> ReadAsync(RoadGuardDbContext db, TimeProvider clock, RepairItem item, CancellationToken token)
         => ReadCoreAsync(db, clock, item, false, token);
 
-    internal static Task<Sources> ReadFastTrackAsync(RoadGuardDbContext db, TimeProvider clock, RepairItem item, CancellationToken token)
-        => ReadCoreAsync(db, clock, item, true, token);
+    internal static Task<Sources> ReadFastTrackAsync(RoadGuardDbContext db, TimeProvider clock, RepairItem item, CancellationToken token, bool reconciled = false)
+        => ReadCoreAsync(db, clock, item, true, token, reconciled);
 
-    private static async Task<Sources> ReadCoreAsync(RoadGuardDbContext db, TimeProvider clock, RepairItem item, bool fastTrack, CancellationToken token)
+    private static async Task<Sources> ReadCoreAsync(RoadGuardDbContext db, TimeProvider clock, RepairItem item, bool fastTrack, CancellationToken token, bool reconciled = false)
     {
         var mode = fastTrack ? RepairMode.FastTrack : RepairMode.Normal;
         if (item.Mode != mode) return new(fastTrack ? "fast_track_offline_review_not_applicable" : "normal_offline_review_not_applicable");
@@ -58,15 +58,27 @@ internal static class NormalOfflineReviewSource
             x.ItemId == item.Id && x.BindingId == binding.Id && x.OriginalActorId == binding.CrewId && x.FirstStartId == submission.StartOriginId, token);
         var finish = await db.Set<RepairExecutionFinish>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == link.ExecutionFinishId && x.Id == item.CurrentExecutionFinishId &&
             x.ProjectId == item.ProjectId && x.ItemId == item.Id && x.BindingId == binding.Id && x.OriginalActorId == binding.CrewId, token);
-        if (attempt is null || !attempt.Performed || attempt.TimeProvenance != RepairTimeProvenance.Uncertain || attempt.StartedAt is not null || attempt.FinishedAt is not null ||
-            start is null || finish is null || finish.ExecutionStartId != start.Id || start.TimeProvenance != RepairTimeProvenance.Uncertain ||
-            finish.TimeProvenance != RepairTimeProvenance.Uncertain || start.VerifiedOriginalAt is not null || finish.VerifiedOriginalAt is not null)
+        if (attempt is null || !attempt.Performed || start is null || finish is null || finish.ExecutionStartId != start.Id ||
+            (reconciled
+                ? attempt.StartedAt != start.VerifiedOriginalAt || attempt.FinishedAt != finish.VerifiedOriginalAt || attempt.TimeProvenance != finish.TimeProvenance ||
+                    start.TimeProvenance != RepairTimeProvenance.Uncertain && finish.TimeProvenance != RepairTimeProvenance.Uncertain
+                : attempt.TimeProvenance != RepairTimeProvenance.Uncertain || attempt.StartedAt is not null || attempt.FinishedAt is not null ||
+                    start.TimeProvenance != RepairTimeProvenance.Uncertain || finish.TimeProvenance != RepairTimeProvenance.Uncertain ||
+                    start.VerifiedOriginalAt is not null || finish.VerifiedOriginalAt is not null))
             return new(fastTrack ? "fast_track_offline_execution_source_required" : "normal_offline_execution_source_required");
         var startProof = await NormalOfflineSignedSource.ReadAsync(db, binding, start.Id, start.OriginId, start.OperationOriginId, start.ContentHash, "REPAIR_EXECUTION_START", token);
         var finishProof = await NormalOfflineSignedSource.ReadAsync(db, binding, finish.Id, finish.OriginId, finish.OperationOriginId, finish.ContentHash, "REPAIR_EXECUTION_FINISH", token);
-        if (startProof is null || finishProof is null) return new(fastTrack ? "fast_track_offline_signed_source_required" : "normal_offline_signed_source_required");
+        var onlineStart = reconciled && await FastTrackOnlineExecutionSource.ExistsAsync(db, binding, start.Id, start.OriginId,
+            start.OperationOriginId, start.ContentHash, "REPAIR_EXECUTION_START", start.TimeProvenance, start.VerifiedOriginalAt, start.ServerReceivedAt, token);
+        var onlineFinish = reconciled && await FastTrackOnlineExecutionSource.ExistsAsync(db, binding, finish.Id, finish.OriginId,
+            finish.OperationOriginId, finish.ContentHash, "REPAIR_EXECUTION_FINISH", finish.TimeProvenance, finish.VerifiedOriginalAt, finish.ServerReceivedAt, token);
+        if ((startProof is null || start.TimeProvenance != RepairTimeProvenance.Uncertain || start.VerifiedOriginalAt is not null) && !onlineStart ||
+            (finishProof is null || finish.TimeProvenance != RepairTimeProvenance.Uncertain || finish.VerifiedOriginalAt is not null) && !onlineFinish)
+            return new(fastTrack ? "fast_track_offline_signed_source_required" : "normal_offline_signed_source_required");
         var now = clock.GetUtcNow();
-        if (finish.ClaimedAt < start.ClaimedAt || start.ClaimedAt > start.ServerReceivedAt || finish.ClaimedAt > finish.ServerReceivedAt ||
+        var effectiveStart = reconciled ? start.VerifiedOriginalAt ?? start.ClaimedAt : start.ClaimedAt;
+        var effectiveFinish = reconciled ? finish.VerifiedOriginalAt ?? finish.ClaimedAt : finish.ClaimedAt;
+        if (effectiveFinish < effectiveStart || effectiveStart > start.ServerReceivedAt || effectiveFinish > finish.ServerReceivedAt ||
             start.ServerReceivedAt > finish.ServerReceivedAt || finish.ServerReceivedAt > submission.ServerReceivedAt)
             return new(fastTrack ? "fast_track_offline_time_declaration_conflict" : "normal_offline_time_declaration_conflict");
         var reasons = JsonSerializer.Deserialize<string[]>(submission.MissingReasonsJson, Json);
@@ -96,7 +108,7 @@ internal static class NormalOfflineReviewSource
                 var capturedVersion = capture.RootElement.TryGetProperty("fileVersion", out var v) ? v.GetString() : null;
                 if (file.FileId != source.FileId || file.Checksum != source.DeclaredChecksum || file.MediaType != source.MediaType || file.FileVersion != capturedVersion ||
                     declared.Purpose == "AFTER" && (declared.AttemptChecklist != "POST_REPAIR_CAPTURE" || declared.CapturedAt is null ||
-                        declared.CapturedAt < finish.ClaimedAt || declared.CapturedAt > now)) return new("repair_review_evidence_source_conflict");
+                        declared.CapturedAt < effectiveFinish || declared.CapturedAt > now)) return new("repair_review_evidence_source_conflict");
                 facts.Add(new(source.Id, source.CaptureOriginId, file.FileId, file.FileVersion, file.Checksum, declared.Purpose, declared.CapturedAt));
                 if (declared.Purpose is "BEFORE" or "AFTER")
                 {

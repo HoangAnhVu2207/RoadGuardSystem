@@ -1,4 +1,5 @@
 using RoadGuardSystem.BusinessObjects.Offline;
+using RoadGuardSystem.BusinessObjects.Repairs;
 
 namespace RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs;
 
@@ -15,7 +16,9 @@ public sealed record RepairExecutionSyncFact(string State, bool DurableAcknowled
 public sealed record FastTrackExecutionTimeFact(string SupportedWorkflow, string TimeReadiness,
     Guid? AuthorizationId, DateTimeOffset? OriginalVerifiedStart, DateTimeOffset? ExecutionExpiresAt,
     string WindowState, DateTimeOffset ServerNow,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackOfflineReviewAvailabilityFact? OfflineReview = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackOfflineReviewAvailabilityFact? OfflineReview = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackTimeReconciliation? TimeReconciliation = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackOfflineReviewAvailabilityFact? ReconciledReview = null);
 
 public sealed record RepairAttemptTimeSnapshotFact(Guid AttemptId, Guid EffectiveSubmissionId,
     DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string TimeProvenance);

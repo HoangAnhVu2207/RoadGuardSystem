@@ -20,6 +20,10 @@ internal static class RepairExecutionTimeReadback
         var finish = await db.Set<RepairExecutionFinish>().AsNoTracking().SingleOrDefaultAsync(x =>
             x.Id == item.CurrentExecutionFinishId && x.ItemId == item.Id && x.ProjectId == item.ProjectId &&
             x.BindingId == binding.Id && x.OriginalActorId == binding.CrewId, token);
+        var startAssessment = start is null ? null : await OfflineTimeAssessmentReadback.ReadAsync(db, item.ProjectId,
+            start.Id, start.OriginId, binding.CrewId, binding.TaskId, binding.AssignmentId, start.ContentHash, token);
+        var finishAssessment = finish is null ? null : await OfflineTimeAssessmentReadback.ReadAsync(db, item.ProjectId,
+            finish.Id, finish.OriginId, binding.CrewId, binding.TaskId, binding.AssignmentId, finish.ContentHash, token);
         var reasons = new List<string>();
         if (start is null) reasons.Add("START_NOT_RECORDED");
         else if (start.VerifiedOriginalAt is null || start.TimeProvenance == RepairTimeProvenance.Uncertain) reasons.Add("START_ORIGINAL_TIME_UNVERIFIED");
@@ -78,6 +82,7 @@ internal static class RepairExecutionTimeReadback
             var window = authorization?.VerifiedStartedAt is not { } began || authorization.ExpiresAt is not { } expiry
                 ? "UNPROVEN" : now < began ? "NOT_YET_OPEN" : now >= expiry ? "EXPIRED" : "OPEN";
             var retrospective = await FastTrackOfflineReviewSource.ReadAsync(db, clock, item, token);
+            var reconciled = await FastTrackOfflineReviewSource.ReadAsync(db, clock, item, token, reconciled: true);
             var ftDecision = currentReview is not null && item.State is RepairItemState.Reviewed or RepairItemState.Confirmed
                 ? FastTrackOfflineReviewDecisionFact.Read(currentReview.AssessmentFactsJson) : null;
             if (ftDecision is not null && (ftDecision.ReviewId != currentReview!.Id || ftDecision.ItemId != item.Id ||
@@ -86,11 +91,14 @@ internal static class RepairExecutionTimeReadback
                 ftDecision.BindingId != binding.Id)) ftDecision = null;
             fastTrack = new("HYBRID", reasons.Count == 0 ? "TIME_SOURCES_ESTABLISHED" : "INCOMPLETE",
                 authorization?.Id, authorization?.VerifiedStartedAt, authorization?.ExpiresAt, window, now,
-                new(retrospective.Code is null, retrospective.Code is null ? [] : [retrospective.Code], ftDecision));
+                new(retrospective.Code is null, retrospective.Code is null ? [] : [retrospective.Code], ftDecision),
+                FastTrackTimeReconciler.Evaluate(authorization?.VerifiedStartedAt, authorization?.ExpiresAt, start, finish,
+                    startAssessment?.Status is "CONTRADICTORY" or "SOURCE_INVALID" || finishAssessment?.Status is "CONTRADICTORY" or "SOURCE_INVALID"),
+                new(reconciled.Code is null, reconciled.Code is null ? [] : [reconciled.Code], ftDecision));
         }
         return new(binding.Id, binding.TaskId, binding.AssignmentId,
-            start is null ? null : new(start.Id, start.OriginId, start.OriginalActorId, start.ContentHash, start.ClaimedAt, start.ServerReceivedAt, start.VerifiedOriginalAt, Provenance(start.TimeProvenance), await OfflineTimeAssessmentReadback.ReadAsync(db, item.ProjectId, start.Id, start.OriginId, start.OriginalActorId, binding.TaskId, binding.AssignmentId, start.ContentHash, token), await OfflineTimeAssessmentReadback.ReadSyncAsync(db, item.ProjectId, start.Id, start.OriginId, start.OriginalActorId, binding.TaskId, binding.AssignmentId, start.ContentHash, token)),
-            finish is null ? null : new(finish.Id, finish.OriginId, finish.OriginalActorId, finish.ContentHash, finish.ClaimedAt, finish.ServerReceivedAt, finish.VerifiedOriginalAt, Provenance(finish.TimeProvenance), await OfflineTimeAssessmentReadback.ReadAsync(db, item.ProjectId, finish.Id, finish.OriginId, finish.OriginalActorId, binding.TaskId, binding.AssignmentId, finish.ContentHash, token), await OfflineTimeAssessmentReadback.ReadSyncAsync(db, item.ProjectId, finish.Id, finish.OriginId, finish.OriginalActorId, binding.TaskId, binding.AssignmentId, finish.ContentHash, token)),
+            start is null ? null : new(start.Id, start.OriginId, start.OriginalActorId, start.ContentHash, start.ClaimedAt, start.ServerReceivedAt, start.VerifiedOriginalAt, Provenance(start.TimeProvenance), startAssessment, await OfflineTimeAssessmentReadback.ReadSyncAsync(db, item.ProjectId, start.Id, start.OriginId, start.OriginalActorId, binding.TaskId, binding.AssignmentId, start.ContentHash, token)),
+            finish is null ? null : new(finish.Id, finish.OriginId, finish.OriginalActorId, finish.ContentHash, finish.ClaimedAt, finish.ServerReceivedAt, finish.VerifiedOriginalAt, Provenance(finish.TimeProvenance), finishAssessment, await OfflineTimeAssessmentReadback.ReadSyncAsync(db, item.ProjectId, finish.Id, finish.OriginId, finish.OriginalActorId, binding.TaskId, binding.AssignmentId, finish.ContentHash, token)),
             attempt, reasons.ToArray(), reasons.Count == 0 ? "NOT_REQUIRED" : reasons.Any(x => x.EndsWith("UNVERIFIED", StringComparison.Ordinal)) ? "NO_SUPPORTED_PROOF_SOURCE" : "SOURCE_NOT_READY",
             sync?.Id, sync?.OriginalDueAt, normal, fastTrack);
     }

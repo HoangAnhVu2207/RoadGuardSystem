@@ -1,5 +1,7 @@
 # FastTrack Full Signed — nghiệm thu kết quả, giữ giờ gốc chưa xác minh
 
+> Cập nhật tiếp: [Time reconciliation và policy V2](FAST-TRACK-TIME-RECONCILIATION.md) bổ sung mixed sources và delayed signed FINISH. Các giới hạn bên dưới về cả hai event signed/in-window là contract **V1** giữ nguyên. V2 vẫn không chứng thực giờ vật lý hoặc cấp quyền cho new late START.
+
 Ngày 2026-12-07; base `34e8d90382a1a318ebd6655c5f21c76ddbc89676`. Owner yêu cầu xử lý tiếp khoảng thiếu và giao BE tự chọn hướng hợp lý. Đây là **policy nghiệp vụ mới được BE chọn trong phạm vi ủy quyền đó**, thay giới hạn trước chỉ hỗ trợ Hybrid. Không phải owner đã chỉ định từng field, không phải nguồn đồng hồ tin cậy mới đã xuất hiện.
 
 ## Phân biệt ba kết quả

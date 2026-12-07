@@ -1,4 +1,6 @@
-[FastTrack Full Signed: PM nghiệm thu kết quả theo chứng cứ](FAST-TRACK-OFFLINE-EVIDENCE-ACCEPTANCE.md) — policy tường minh; giữ giờ gốc và tuân thủ thời gian NOT_VERIFIED; hỗ trợ đọc lại hồ sơ đã sync.
+[FastTrack: đối soát thời gian, mixed và FINISH sync muộn](FAST-TRACK-TIME-RECONCILIATION.md) — V2 review theo chứng cứ; giữ nguồn online, không giả verified cho offline. [File đầy đủ gửi Tùng](TUNG-FULL-SIGNED-FASTTRACK.md).
+
+[FastTrack Full Signed: PM nghiệm thu kết quả theo chứng cứ](FAST-TRACK-OFFLINE-EVIDENCE-ACCEPTANCE.md) — V1 giữ nguyên contract; giữ giờ gốc và tuân thủ thời gian NOT_VERIFIED; hỗ trợ đọc lại hồ sơ đã sync.
 
 [Signed FastTrack: Hybrid và diagnostics thời gian](SIGNED-FASTTRACK-HYBRID.md) — signed assessment + online START/FINISH; full signed ACK không đồng nghĩa nghiệm thu.
 

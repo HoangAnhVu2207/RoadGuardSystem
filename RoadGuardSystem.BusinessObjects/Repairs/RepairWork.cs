@@ -386,7 +386,11 @@ public sealed class RepairItem
             context.AuthorizationId == Guid.Empty || context.EligibilityId == Guid.Empty ||
             context.StartEffectId != CurrentExecutionStartId || context.FinishEffectId != CurrentExecutionFinishId ||
             context.StartHash.Length != 64 || context.FinishHash.Length != 64 || !context.Acceptance.IsValid("ACCEPT", reason) ||
-            !latest.Performed || latest.TimeProvenance != RepairTimeProvenance.Uncertain || latest.StartedAt is not null || latest.FinishedAt is not null ||
+            !latest.Performed || (context.Acceptance.Basis == FastTrackOfflineAcceptance.Policy
+                ? latest.TimeProvenance != RepairTimeProvenance.Uncertain || latest.StartedAt is not null || latest.FinishedAt is not null
+                : latest.StartedAt != context.VerifiedStart || latest.FinishedAt != context.VerifiedFinish ||
+                    latest.StartedAt is not null && latest.FinishedAt is not null ||
+                    latest.TimeProvenance != (context.VerifiedFinish is null ? RepairTimeProvenance.Uncertain : RepairTimeProvenance.VerifiedOnline)) ||
             !effectiveEvidence.Any(file => file.Purpose == RepairEvidencePurpose.After) ||
             effectiveEvidence.Any(file => !file.Verified || !file.Related || file.Purpose == RepairEvidencePurpose.After && file.CapturedAt is null))
             throw new InvalidOperationException("FastTrack signed evidence review requires retained authority and explicit unverified-time result acceptance.");

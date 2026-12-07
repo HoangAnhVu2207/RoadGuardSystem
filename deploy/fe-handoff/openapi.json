@@ -89826,6 +89826,105 @@
               }
             ],
             "nullable": true
+          },
+          "timeReconciliation": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FastTrackTimeReconciliation"
+              }
+            ],
+            "nullable": true
+          },
+          "reconciledReview": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FastTrackOfflineReviewAvailabilityFact"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "FastTrackTimeReconciliation": {
+        "type": "object",
+        "properties": {
+          "eventPattern": {
+            "enum": [
+              "INCOMPLETE",
+              "ONLINE",
+              "FULL_SIGNED",
+              "MIXED"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "enum": [
+              "START_SOURCE_REQUIRED",
+              "FINISH_SOURCE_REQUIRED",
+              "SOURCE_CONTRADICTORY",
+              "AUTHORITY_WINDOW_UNPROVEN",
+              "START_ADMISSION_OUTSIDE_WINDOW",
+              "DECLARATION_OUTSIDE_WINDOW_OR_ORDER",
+              "SERVER_EVENTS_IN_WINDOW",
+              "FINISH_RECEIVED_AFTER_WINDOW",
+              "ADMISSIONS_IN_WINDOW"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "suggestedAction": {
+            "enum": [
+              "RECOVER_ORIGINAL_START_SOURCE",
+              "SYNC_OR_RECORD_ORIGINAL_FINISH",
+              "RESOLVE_SOURCE_CONFLICT",
+              "RECOVER_AUTHORITY_SOURCE",
+              "RESOLVE_ORIGINAL_START_AUTHORITY",
+              "RESOLVE_TIME_DECLARATION",
+              "USE_STANDARD_REVIEW",
+              "EXPLICIT_RECONCILED_RESULT_REVIEW"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "startSource": {
+            "enum": [
+              "MISSING",
+              "SERVER_ONLINE",
+              "SIGNED_CLAIM",
+              "INVALID"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "finishSource": {
+            "enum": [
+              "MISSING",
+              "SERVER_ONLINE",
+              "SIGNED_CLAIM",
+              "INVALID"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "originalTimeVerified": {
+            "enum": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "physicalExecutionTime": {
+            "enum": [
+              "NOT_VERIFIED"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "timingExceptionRequired": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -89860,10 +89959,11 @@
         "properties": {
           "basis": {
             "enum": [
-              "FT_SIGNED_EVIDENCE_REVIEW_V1"
+              "FT_SIGNED_EVIDENCE_REVIEW_V1",
+              "FT_RECONCILED_EVIDENCE_REVIEW_V2"
             ],
             "type": "string",
-            "description": "Explicit FT result review only. Original execution times stay unverified; does not extend execution authority.",
+            "description": "V1 requires both signed events admitted in-window. V2 reconciles mixed sources or delayed signed finish, requires timingExceptionAcknowledged=true, and never attests physical time.",
             "nullable": true
           },
           "evidenceReviewed": {
@@ -89889,6 +89989,14 @@
               true
             ],
             "type": "boolean"
+          },
+          "timingExceptionAcknowledged": {
+            "enum": [
+              true
+            ],
+            "type": "boolean",
+            "description": "Required true only for V2. Omit for V1; null is omitted from legacy fingerprints.",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -90002,11 +90110,13 @@
           },
           "startAdmissionId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true
           },
           "finishAdmissionId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true
           },
           "authorizationId": {
             "type": "string",
@@ -90060,6 +90170,15 @@
             "items": {
               "$ref": "#/components/schemas/NormalOfflineReviewedEvidenceFact"
             },
+            "nullable": true
+          },
+          "timeReconciliation": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FastTrackTimeReconciliation"
+              }
+            ],
             "nullable": true
           }
         },

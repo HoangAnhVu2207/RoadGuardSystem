@@ -16,12 +16,14 @@ public sealed partial class ND01OriginalWindowHttpTests
 {
     private static async Task AcceptSignedResult(AuthenticationWebApplicationFactory factory, RoadGuardDbContext db,
         ND01OriginalWindowFixture.State state, string pmName, HttpClient crew, HttpClient supervisor, HttpClient pm,
-        string itemPath, string taskPath, string execution, RepairAttemptReviewInput original)
+        string itemPath, string taskPath, string execution, RepairAttemptReviewInput original, bool reconciled = false, bool signedStart = true, bool signedFinish = true)
     {
-        var request = original with { FastTrackOfflineAcceptance = new(FastTrackOfflineAcceptance.Policy, true, true, true, true) };
+        var basis = reconciled ? FastTrackOfflineAcceptance.ReconciledPolicy : FastTrackOfflineAcceptance.Policy;
+        var availabilityName = reconciled ? "reconciledReview" : "offlineReview";
+        var request = original with { FastTrackOfflineAcceptance = new(basis, true, true, true, true, reconciled ? true : null) };
         var version = (await Read(pm, itemPath)).GetProperty("version").GetString()!;
         var before = await Counts();
-        var availability = (await Read(crew, taskPath)).GetProperty("repairContext").GetProperty("executionTime").GetProperty("fastTrack").GetProperty("offlineReview");
+        var availability = (await Read(crew, taskPath)).GetProperty("repairContext").GetProperty("executionTime").GetProperty("fastTrack").GetProperty(availabilityName);
         Assert.True(availability.GetProperty("eligible").GetBoolean(), availability.GetRawText());
         Assert.Empty(availability.GetProperty("missingReasons").EnumerateArray());
         Assert.Equal(before, await Counts());
@@ -31,7 +33,10 @@ public sealed partial class ND01OriginalWindowHttpTests
             state.Source.Project, state.Package, state.Item, false, default);
         var retrospectiveFacts = Assert.IsType<RoadGuardSystem.Repositories.Repairs.RepairItemFact>(retrospective.Value);
         Assert.Equal("EXPIRED", retrospectiveFacts.ExecutionTime!.FastTrack!.WindowState);
-        Assert.True(retrospectiveFacts.ExecutionTime.FastTrack.OfflineReview!.Eligible);
+        Assert.True((reconciled ? retrospectiveFacts.ExecutionTime.FastTrack.ReconciledReview : retrospectiveFacts.ExecutionTime.FastTrack.OfflineReview)!.Eligible);
+        if (reconciled)
+            foreach (var missing in new bool?[] { null, false })
+                Assert.Equal("validation_error", (await Call(pm, request with { FastTrackOfflineAcceptance = request.FastTrackOfflineAcceptance! with { TimingExceptionAcknowledged = missing } }, 400)).GetProperty("code").GetString());
         foreach (var invalid in new[] { request with { Reason = "ok" }, request with { Decision = "SUPPLEMENT" },
             request with { NormalOfflineAcceptance = new(NormalOfflineAcceptance.Policy, true, true, true) },
             request with { FastTrackOfflineAcceptance = request.FastTrackOfflineAcceptance! with { OriginalTimeUnverifiedAcknowledged = false } },
@@ -86,15 +91,17 @@ public sealed partial class ND01OriginalWindowHttpTests
         Assert.Equal("Reviewed", (await Read(pm, itemPath)).GetProperty("state").GetString());
         var time = (await Read(crew, taskPath)).GetProperty("repairContext").GetProperty("executionTime");
         var decision = time.GetProperty("fastTrack").GetProperty("offlineReview").GetProperty("currentDecision");
-        Assert.Equal(FastTrackOfflineAcceptance.Policy, decision.GetProperty("basis").GetString());
+        Assert.Equal(basis, decision.GetProperty("basis").GetString());
+        if (reconciled) Assert.True(decision.GetProperty("timeReconciliation").GetProperty("timingExceptionRequired").GetBoolean());
         Assert.False(decision.GetProperty("originalTimeVerified").GetBoolean());
         Assert.Equal("NOT_VERIFIED", decision.GetProperty("executionTimeCompliance").GetString());
         Assert.Equal(accepted.GetProperty("reviewId").GetGuid(), decision.GetProperty("reviewId").GetGuid());
         Assert.Equal("INCOMPLETE", time.GetProperty("fastTrack").GetProperty("timeReadiness").GetString());
         foreach (var name in new[] { "start", "finish" })
         {
-            Assert.Equal("UNCERTAIN", time.GetProperty(name).GetProperty("timeProvenance").GetString());
-            Assert.Equal(JsonValueKind.Null, time.GetProperty(name).GetProperty("verifiedOriginalAt").ValueKind);
+            var signedEvent = name == "start" ? signedStart : signedFinish;
+            Assert.Equal(signedEvent ? "UNCERTAIN" : "VERIFIED_ONLINE", time.GetProperty(name).GetProperty("timeProvenance").GetString());
+            Assert.Equal(signedEvent, time.GetProperty(name).GetProperty("verifiedOriginalAt").ValueKind == JsonValueKind.Null);
         }
         var history = await Read(pm, itemPath + "/history");
         var review = history.GetProperty("attemptReviews").EnumerateArray().Single();
@@ -105,8 +112,8 @@ public sealed partial class ND01OriginalWindowHttpTests
         using var final = await H5OfflinePositiveHttpTests.PostAsync(pm, itemPath + "/final-confirmation", new RepairDecisionInput("Final result confirmation with original offline time still unverified"), (await Read(pm, itemPath)).GetProperty("version").GetString());
         await Wire(final, 201);
         Assert.Equal("Confirmed", (await Read(pm, itemPath)).GetProperty("state").GetString());
-        Assert.Null((await db.Set<RepairExecutionStart>().AsNoTracking().SingleAsync(x => x.ItemId == state.Item)).VerifiedOriginalAt);
-        Assert.Null((await db.Set<RepairExecutionFinish>().AsNoTracking().SingleAsync(x => x.ItemId == state.Item)).VerifiedOriginalAt);
+        Assert.Equal(signedStart, (await db.Set<RepairExecutionStart>().AsNoTracking().SingleAsync(x => x.ItemId == state.Item)).VerifiedOriginalAt is null);
+        Assert.Equal(signedFinish, (await db.Set<RepairExecutionFinish>().AsNoTracking().SingleAsync(x => x.ItemId == state.Item)).VerifiedOriginalAt is null);
         var confirmed = await Read(pm, itemPath);
         using var correction = await H5OfflinePositiveHttpTests.PostAsync(pm, itemPath + "/corrections", new
         {

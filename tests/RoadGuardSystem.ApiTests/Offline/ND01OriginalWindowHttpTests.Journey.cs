@@ -21,7 +21,7 @@ public sealed partial class ND01OriginalWindowHttpTests
 
     private async Task Journey(AuthenticationWebApplicationFactory factory, RoadGuardDbContext db,
         ND01OriginalWindowFixture.State state, string crewName, string pmName, string supervisorName, bool fullSigned,
-        Func<Guid, Guid, Guid, string, string, Task<StoredFile>> upload)
+        Func<Guid, Guid, Guid, string, string, Task<StoredFile>> upload, string? scenario = null, ExecutionTestClock? workClock = null)
     {
         using var crew = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
         using var pm = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
@@ -53,6 +53,8 @@ public sealed partial class ND01OriginalWindowHttpTests
         await Sync(operation);
         Guid startId;
         Guid finishId;
+        var signedStart = fullSigned && scenario?.StartsWith("ONLINE_", StringComparison.Ordinal) != true;
+        var signedFinish = fullSigned && scenario != "SIGNED_ONLINE";
         if (fullSigned)
         {
             using var anchorResponse = await H5OfflinePositiveHttpTests.PostAsync(crew, root + "/offline/time-anchors",
@@ -61,7 +63,7 @@ public sealed partial class ND01OriginalWindowHttpTests
             var received = (long)Math.Ceiling((anchor.ServerIssuedAt - anchor.ServerObservedAt).TotalMilliseconds);
             var startOrigin = Guid.NewGuid();
             var start = new RepairExecutionStartInput(startOrigin, state.First.Id, DateTimeOffset.UtcNow, origin, state.Device.DeviceId);
-            await Sync(state.Operation with
+            if (signedStart) await Sync(state.Operation with
             {
                 OriginId = startOrigin,
                 EffectId = startOrigin,
@@ -70,12 +72,13 @@ public sealed partial class ND01OriginalWindowHttpTests
                 SchemaVersion = 2,
                 TimeObservation = new(anchor.Id, anchor.Version, "MILLISECONDS", received, received, "ANDROID_BOOT_COUNT", "7", true)
             });
-            startId = startOrigin;
+            startId = signedStart ? startOrigin : (await Post(crew, execution + "/execution-start", start)).GetProperty("id").GetGuid();
             var onlyStart = (await Read(crew, taskPath)).GetProperty("repairContext").GetProperty("executionTime");
-            Assert.Equal(new[] { "START_ORIGINAL_TIME_UNVERIFIED", "FINISH_NOT_RECORDED" }, Strings(onlyStart.GetProperty("missingReasons")));
+            Assert.Equal(signedStart ? new[] { "START_ORIGINAL_TIME_UNVERIFIED", "FINISH_NOT_RECORDED" } : new[] { "FINISH_NOT_RECORDED" }, Strings(onlyStart.GetProperty("missingReasons")));
+            if (scenario?.EndsWith("LATE_FINISH", StringComparison.Ordinal) == true) workClock!.Current = state.Expiry.AddSeconds(1);
             var finishOrigin = Guid.NewGuid();
             var finish = new RepairExecutionFinishInput(finishOrigin, startId, DateTimeOffset.UtcNow, state.Device.DeviceId);
-            await Sync(state.Operation with
+            if (signedFinish) await Sync(state.Operation with
             {
                 OriginId = finishOrigin,
                 EffectId = finishOrigin,
@@ -85,7 +88,7 @@ public sealed partial class ND01OriginalWindowHttpTests
                 SchemaVersion = 2,
                 TimeObservation = new(anchor.Id, anchor.Version, "MILLISECONDS", received, received, "ANDROID_BOOT_COUNT", "7", true)
             });
-            finishId = finishOrigin;
+            finishId = signedFinish ? finishOrigin : (await Post(crew, execution + "/execution-finish", finish)).GetProperty("id").GetGuid();
         }
         else
         {
@@ -120,13 +123,14 @@ public sealed partial class ND01OriginalWindowHttpTests
         Assert.Equal(startId, time.GetProperty("start").GetProperty("effectId").GetGuid());
         foreach (var name in new[] { "start", "finish" })
         {
+            var signedEvent = name == "start" ? signedStart : signedFinish;
             var e = time.GetProperty(name);
-            Assert.Equal(fullSigned ? "UNCERTAIN" : "VERIFIED_ONLINE", e.GetProperty("timeProvenance").GetString());
-            Assert.Equal(fullSigned, e.GetProperty("verifiedOriginalAt").ValueKind == JsonValueKind.Null);
-            if (fullSigned)
+            Assert.Equal(signedEvent ? "UNCERTAIN" : "VERIFIED_ONLINE", e.GetProperty("timeProvenance").GetString());
+            Assert.Equal(signedEvent, e.GetProperty("verifiedOriginalAt").ValueKind == JsonValueKind.Null);
+            if (signedEvent)
             {
                 Assert.True(e.GetProperty("sync").GetProperty("durableAcknowledgment").GetBoolean());
-                Assert.Equal("CONSISTENT_UNDER_ASSUMPTIONS", e.GetProperty("timeAssessment").GetProperty("status").GetString());
+                Assert.Equal(name == "finish" && !signedStart ? "INSUFFICIENT" : "CONSISTENT_UNDER_ASSUMPTIONS", e.GetProperty("timeAssessment").GetProperty("status").GetString());
                 Assert.False(e.GetProperty("timeAssessment").GetProperty("originalTimeVerified").GetBoolean());
             }
             else Assert.False(e.TryGetProperty("sync", out _));
@@ -149,7 +153,8 @@ public sealed partial class ND01OriginalWindowHttpTests
         var accept = new RepairAttemptReviewInput(submission.GetProperty("id").GetGuid(), "ACCEPT", "Review current effective AFTER evidence");
         if (fullSigned)
         {
-            Assert.Equal(new[] { "START_ORIGINAL_TIME_UNVERIFIED", "FINISH_ORIGINAL_TIME_UNVERIFIED", "ATTEMPT_TIME_UNVERIFIED" }, Strings(time.GetProperty("missingReasons")));
+            Assert.Equal((signedStart ? new[] { "START_ORIGINAL_TIME_UNVERIFIED" } : Array.Empty<string>())
+                .Concat(signedFinish ? new[] { "FINISH_ORIGINAL_TIME_UNVERIFIED" } : Array.Empty<string>()).Append("ATTEMPT_TIME_UNVERIFIED").ToArray(), Strings(time.GetProperty("missingReasons")));
             foreach (var request in new[] { accept, accept with { NormalOfflineAcceptance = new(NormalOfflineAcceptance.Policy, true, true, true) } })
             {
                 using var response = await H5OfflinePositiveHttpTests.PostAsync(pm, execution + "/attempts/reviews", request, beforeReviewVersion);
@@ -159,7 +164,14 @@ public sealed partial class ND01OriginalWindowHttpTests
             Assert.Equal(beforeCounts, await Counts());
             Assert.Equal(beforeReviewVersion, (await Read(pm, itemPath)).GetProperty("version").GetString());
             Assert.Equal("Submitted", (await Read(pm, itemPath)).GetProperty("state").GetString());
-            await AcceptSignedResult(factory, db, state, pmName, crew, supervisor, pm, itemPath, taskPath, execution, accept);
+            if (scenario is not null)
+            {
+                var reconciliation = time.GetProperty("fastTrack").GetProperty("timeReconciliation");
+                Assert.Equal(scenario.StartsWith("SIGNED_SIGNED", StringComparison.Ordinal) ? "FULL_SIGNED" : "MIXED", reconciliation.GetProperty("eventPattern").GetString());
+                Assert.Equal(scenario.EndsWith("LATE_FINISH", StringComparison.Ordinal) ? "FINISH_RECEIVED_AFTER_WINDOW" : "ADMISSIONS_IN_WINDOW", reconciliation.GetProperty("status").GetString());
+                Assert.False(time.GetProperty("fastTrack").GetProperty("offlineReview").GetProperty("eligible").GetBoolean());
+            }
+            await AcceptSignedResult(factory, db, state, pmName, crew, supervisor, pm, itemPath, taskPath, execution, accept, scenario is not null, signedStart, signedFinish);
         }
         else
         {

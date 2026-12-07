@@ -7,11 +7,12 @@ public sealed record FastTrackOfflineReviewDecisionFact(Guid ReviewId, string Ba
     Guid ResponsibilityProjectId, DateTimeOffset ReviewedAt, string Reason, FastTrackOfflineAcceptance Confirmations,
     Guid ItemId, Guid BindingId, Guid TaskId, Guid AssignmentId, Guid AttemptId, Guid IntakeLinkId,
     Guid SubmissionId, string SubmissionHash, Guid OriginalCrewId, Guid StartEffectId, Guid FinishEffectId,
-    string StartHash, string FinishHash, Guid StartAdmissionId, Guid FinishAdmissionId,
+    string StartHash, string FinishHash, Guid? StartAdmissionId, Guid? FinishAdmissionId,
     Guid AuthorizationId, Guid EligibilityId, Guid CoverageMappingId, Guid PolicyRevisionId,
     DateTimeOffset OriginalWindowStart, DateTimeOffset OriginalWindowEnd,
     DateTimeOffset StartServerReceivedAt, DateTimeOffset FinishServerReceivedAt,
-    bool OriginalTimeVerified, string ExecutionTimeCompliance, NormalOfflineReviewedEvidenceFact[] Evidence)
+    bool OriginalTimeVerified, string ExecutionTimeCompliance, NormalOfflineReviewedEvidenceFact[] Evidence,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackTimeReconciliation? TimeReconciliation = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public static FastTrackOfflineReviewDecisionFact? Read(string json)

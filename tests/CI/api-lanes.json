@@ -2178,7 +2178,11 @@
         "RoadGuardSystem.ApiTests.Inspections.FieldDueAtHttpTests.ProducersPreserveTheirExistingDueAtRulesAndUtcInstants(mode: \"FAST_TRACK\")",
         "RoadGuardSystem.ApiTests.Offline.OfflineTimeAnchorHttpTests.ServerAnchorsAreOwnedIdempotentReadOnlyOnGetAndRevokedWithDevice",
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.HybridAcceptsButFullSignedExecutionRetainsUnverifiedTime(fullSigned: False)",
-        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.HybridAcceptsButFullSignedExecutionRetainsUnverifiedTime(fullSigned: True)"
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.HybridAcceptsButFullSignedExecutionRetainsUnverifiedTime(fullSigned: True)",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(scenario: \"SIGNED_ONLINE\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(scenario: \"ONLINE_SIGNED\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(scenario: \"SIGNED_SIGNED_LATE_FINISH\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(scenario: \"ONLINE_SIGNED_LATE_FINISH\")"
       ]
     }
   ]

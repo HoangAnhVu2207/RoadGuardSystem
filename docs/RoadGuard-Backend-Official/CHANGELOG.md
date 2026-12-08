@@ -4,7 +4,7 @@
 
 - Thống nhất reason 1–1.000 ký tự sau trim; upload sai role trả 403; Field Discovery kiểm type/dimension/unit, cận số đo, precision và thời gian ảnh; Notifications đọc actor/role an toàn.
 - Time-anchor mới chặn số âm với `400 validation_error`; 0/null, replay hợp lệ và đọc anchor cũ giữ contract. Không thêm trường hoặc migration.
-- Local trên base `a4cc7422`: 1.469 unit, 40 API và 2 integration Fast Track đạt. Đã push develop; CI đầu phát hiện source evidence cũ, đã đồng bộ và kiểm local 42/42 Swagger contract test. Chưa deploy hoặc kiểm APK. [Spec, lệnh kiểm và giới hạn](../../planning/development/BE-VALIDATION-VALI-20261209.md) · [Bàn giao API cho FE/Mobile](../../deploy/fe-handoff/BE-VALIDATION-VALI-20261209.md).
+- Local trên base `a4cc7422`: 1.469 unit, 40 API và 2 integration Fast Track đạt. CI đầu phát hiện source evidence cũ; đã đồng bộ và kiểm local 42/42 Swagger contract test. Release `b8bb9d3117084d92e231eafab9ddf8ec35128c97` đạt CI develop/deploy 23/23 và đã chạy trên Ubuntu; 15 runtime smoke checks đạt, dữ liệu/fingerprint AI trước/sau khớp. Backup HDD `/srv/roadguard/backups/20261208T200959Z` qua SQL VERIFYONLY/SHA-256; không migration/seed. Chưa kiểm APK/UI FE hoặc PUT S3 trong lượt này. [Spec, lệnh kiểm và giới hạn](../../planning/development/BE-VALIDATION-VALI-20261209.md) · [Bàn giao API cho FE/Mobile](../../deploy/fe-handoff/BE-VALIDATION-VALI-20261209.md).
 
 ## 08/12/2026 · GPS trước AI và validation nghiệp vụ
 

@@ -2,7 +2,7 @@
 
 Ngày: 09/12/2026. Base source: `a4cc742265e2dee10f49fee3ddf154b123e512e3` (trùng `origin/develop` khi bắt đầu).
 
-Trạng thái: đã sửa, kiểm local và push develop; **đang kiểm CI bản đồng bộ source evidence, chưa phát hành lên Ubuntu**. Team FE tự cập nhật client nếu cần; gói này không sửa code FE/Mobile. [Spec và bằng chứng](../../planning/development/BE-VALIDATION-VALI-20261209.md) · [Plan](../../planning/development/BE-VALIDATION-VALI-20261209-plan.md).
+Trạng thái: **đã phát hành lên Ubuntu**, release `b8bb9d3117084d92e231eafab9ddf8ec35128c97` từ deploy, kiểm runtime lúc khoảng 03:22 ngày 09/12/2026 giờ Việt Nam. [API public](https://roadguardsystem.tail79aea8.ts.net/health) trả 200 Healthy. CI [develop](https://github.com/HoangAnhVu2207/RoadGuardSystem/actions/runs/48147986911) và [deploy](https://github.com/HoangAnhVu2207/RoadGuardSystem/actions/runs/48150227805) đều đạt 23/23 trên đúng SHA. Team FE tự cập nhật client nếu cần; gói này không sửa code FE/Mobile. [Spec và bằng chứng](../../planning/development/BE-VALIDATION-VALI-20261209.md) · [Plan](../../planning/development/BE-VALIDATION-VALI-20261209-plan.md).
 
 ## API và phần FE cần đối chiếu
 
@@ -48,10 +48,12 @@ Validation đơn vị có đối chiếu sau trim/chữ thường, nhưng chính
 
 ## Time-anchor
 
-Owner đã chốt: `POST /api/v1/projects/{projectId}/offline/time-anchors` chặn `requestSentMonotonicMilliseconds < 0`, trả `400 validation_error`; 0/dương/null giữ nguyên ý nghĩa. Client phải lấy monotonic clock thực, không dùng thời gian tường, không tự gán 0 để thay giá trị lỗi. Bước đánh giá thời gian cũ vẫn giữ kiểm tra contradictory; GET anchor cũ không bị chặn chỉ vì số âm. Đây là nội dung gói local, chưa phát hành lên server.
+Owner đã chốt: `POST /api/v1/projects/{projectId}/offline/time-anchors` chặn `requestSentMonotonicMilliseconds < 0`, trả `400 validation_error`; 0/dương/null giữ nguyên ý nghĩa. Client phải lấy monotonic clock thực, không dùng thời gian tường, không tự gán 0 để thay giá trị lỗi. Bước đánh giá thời gian cũ vẫn giữ kiểm tra contradictory; GET anchor cũ không bị chặn chỉ vì số âm. Quy tắc đã được áp dụng và kiểm trên runtime release nêu trên.
 
 ## Bằng chứng và giới hạn
 
 Kiểm local đạt 1.469/1.469 unit, 40/40 API và 2/2 SQL integration Fast Track. API host thật và SQL cách ly xác nhận status, quyền, replay và dữ liệu không đổi khi request sai. Đọc anchor âm cũ vẫn thành công nếu actor có quyền. Những con số này là các suite được chạy trong phạm vi gói, không phải toàn bộ API/integration suite.
 
-Storage spy/fixture chỉ chứng minh guard/contract, không chứng minh PUT S3 hay runtime Ubuntu. Chưa kiểm APK hoặc giao diện FE trực tiếp. Các lỗi môi trường ban đầu về phông PDF và endpoint SQL đã được xử lý trong process test và chạy lại đạt; cảnh báo analyzer/EF sẵn có vẫn được ghi trong spec. Không yêu cầu seed lại dữ liệu.
+Kiểm bổ sung 42/42 Swagger contract test sau đồng bộ source evidence. Runtime public đạt 15 kiểm tra: đăng nhập đủ năm role và đọc thông báo; Reporter upload trả 403; time-anchor âm trả 400; anonymous notifications trả 401; WebSession đọc PDF cũ đúng checksum và video preview Range 206. Dữ liệu, fingerprint kết quả AI và schema trước/sau khớp. Backup HDD đã qua SQL VERIFYONLY/SHA-256 tại `/srv/roadguard/backups/20261208T200959Z`; không cần seed lại.
+
+Reason boundary, Field Discovery và invalid principal đã kiểm local/CI; không tạo hồ sơ ghi nghiệp vụ trên server chỉ để kiểm lại. Chưa kiểm PUT S3, APK hoặc giao diện FE trực tiếp trong lượt này. Các lỗi môi trường ban đầu về phông PDF và endpoint SQL đã được xử lý trong process test và chạy lại đạt; cảnh báo analyzer/EF sẵn có vẫn được ghi trong spec. Gián đoạn health quan sát khoảng 11 phút 27 giây trong cửa sổ backup/cập nhật.

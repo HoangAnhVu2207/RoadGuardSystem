@@ -75,6 +75,8 @@ Kết quả tại mốc bàn giao local: 1.469 unit, 40 API mục tiêu và 2 SQ
 - [x] Đăng ký ba class mới và 22 test identity vào các lane CI hiện có; discovery và các gate fixtures đạt. Tự review delta 25 dòng, giữ nguyên assignment cũ.
 - [x] Đọc SERVER-RULES, preflight đúng host/release, khóa bảo trì, RAM, HDD và checksum updater; không đổi hạ tầng/schema/seed.
 - [x] CI đầu phát hiện source evidence cũ; tái hiện RED, chỉ đồng bộ 16 dòng evidence/line trong Swagger source expectations. Self-review không đổi route/owner/gate; kiểm lại 42/42 Swagger contract test đạt.
-- [ ] Commit bản vá, push nhánh làm việc và develop; CI phải xanh trên đúng SHA. Fast-forward deploy, kiểm CI đúng SHA trước cập nhật.
-- [ ] Dùng update-reviewed với expected active SHA và target SHA cố định. Build trước downtime, backup HDD có SQL VERIFYONLY/SHA-256; activation và rollback theo script hiện có. Chỉ một job bảo trì nặng.
-- [ ] Kiểm public health, release/container/image/receipt thực tế, auth và các đường API liên quan; ghi riêng phần không thể chứng minh bằng smoke. Theo dõi downtime, cập nhật Knowledge Space và bàn giao.
+- [x] Commit bản vá, push nhánh làm việc và develop; CI xanh 23/23 trên `b8bb9d31`. Fast-forward deploy đúng SHA; CI deploy cũng đạt 23/23.
+- [x] Dùng update-reviewed với expected `3c919858` và target SHA cố định `b8bb9d31`. Build trước downtime, backup HDD `/srv/roadguard/backups/20261208T200959Z` có SQL VERIFYONLY/SHA-256; activation exit 0, không cần rollback. Chỉ một job bảo trì nặng.
+- [x] Kiểm public health, release/container/image/receipt, 15 runtime smoke checks và fingerprint dữ liệu trước/sau. Ghi giới hạn trong spec/handoff; downtime quan sát khoảng 687 giây. Cập nhật Knowledge Space và bàn giao.
+
+Kết quả runtime và các link CI nằm ở [spec](BE-VALIDATION-VALI-20261209.md#phát-hành-và-xác-minh-ubuntu). Commit bàn giao sau phát hành chỉ cập nhật tài liệu; SHA ứng dụng đang chạy là `b8bb9d3117084d92e231eafab9ddf8ec35128c97`.

@@ -67,13 +67,14 @@ Files: `RoadGuardSystem.Repositories/Implementations/Offline/OfflineWorkflowRepo
 - [x] Link spec/handoff từ `docs/RoadGuard-Backend-Official/README.md`; một entry CHANGELOG trỏ bằng chứng. Audit FE link kết quả mới, tránh chép log.
 - [x] `git diff --check`, inspect `git status`, verify không có FE/schema/server edits. Bàn giao local result cho owner.
 
-Kết quả: 1.469 unit, 40 API mục tiêu và 2 SQL integration đạt; ba review theo task và review tổng hợp đã duyệt. Giới hạn môi trường và bằng chứng chi tiết nằm trong spec. Diff được giữ local, chưa commit/push/deploy.
+Kết quả tại mốc bàn giao local: 1.469 unit, 40 API mục tiêu và 2 SQL integration đạt; ba review theo task và review tổng hợp đã duyệt. Giới hạn môi trường và bằng chứng chi tiết nằm trong spec. Phát hành được theo dõi ở task 5.
 
 ### Task 5: Tái kiểm local, phát hành và xác minh Ubuntu
 
 - [x] Fetch origin/develop/deploy, xác nhận base không trôi; kiểm lại 1.469 unit, 40 API và 2 integration SQL trên diff phát hành.
 - [x] Đăng ký ba class mới và 22 test identity vào các lane CI hiện có; discovery và các gate fixtures đạt. Tự review delta 25 dòng, giữ nguyên assignment cũ.
 - [x] Đọc SERVER-RULES, preflight đúng host/release, khóa bảo trì, RAM, HDD và checksum updater; không đổi hạ tầng/schema/seed.
+- [x] CI đầu phát hiện source evidence cũ; tái hiện RED, chỉ đồng bộ 16 dòng evidence/line trong Swagger source expectations. Self-review không đổi route/owner/gate; kiểm lại 42/42 Swagger contract test đạt.
 - [ ] Commit bản vá, push nhánh làm việc và develop; CI phải xanh trên đúng SHA. Fast-forward deploy, kiểm CI đúng SHA trước cập nhật.
 - [ ] Dùng update-reviewed với expected active SHA và target SHA cố định. Build trước downtime, backup HDD có SQL VERIFYONLY/SHA-256; activation và rollback theo script hiện có. Chỉ một job bảo trì nặng.
 - [ ] Kiểm public health, release/container/image/receipt thực tế, auth và các đường API liên quan; ghi riêng phần không thể chứng minh bằng smoke. Theo dõi downtime, cập nhật Knowledge Space và bàn giao.

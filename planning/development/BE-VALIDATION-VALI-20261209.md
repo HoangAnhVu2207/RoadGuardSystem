@@ -40,7 +40,7 @@ Cả GET list, GET detail và POST read phải đọc actor/role qua parser an t
 
 ## Quyền ghi và phạm vi file
 
-Anh/Codex là writer duy nhất trong gói. Không sửa migration, DbContext/snapshot, DI, workflow CI, canonical contract hoặc seed. Gói local đã hoàn tất trước yêu cầu phát hành. Trong bước tích hợp chỉ bổ sung đăng ký test vào `tests/CI/api-lanes.json`; triển khai theo quy trình hiện có, giữ dữ liệu và cấu hình.
+Anh/Codex là writer duy nhất trong gói. Không sửa migration, DbContext/snapshot, DI, workflow CI, canonical wire contract hoặc seed. Gói local đã hoàn tất trước yêu cầu phát hành. Bước tích hợp bổ sung đăng ký test vào `tests/CI/api-lanes.json` và đồng bộ bằng chứng source trong `swagger-source-expectations.json`; triển khai theo quy trình hiện có, giữ dữ liệu và cấu hình.
 
 - Production: `FieldInspectionWorkflowRepository.Business.cs` (Reason), `UploadService.cs` (CreateCoreAsync), `FieldDiscoveryRepository.Submissions.cs` (ValidateSubmission và caller), `NotificationsController.cs` (parser actor/role), `OfflineWorkflowRepository.TimeAnchors.cs` (guard tạo anchor).
 - Tests: test upload admission unit; test validation API mới trong Inspections/Notifications/Files và Offline nếu có. Tái sử dụng fixture SQL cách ly hiện hành, thêm test partial khi dùng helper có sẵn. Không sửa fixture dùng chung.
@@ -108,4 +108,6 @@ Lượt mới ngày 09/12/2026 build và test lại đạt 1.469 unit, 40 API m�
 
 Preflight SSH xác nhận hostname `roadguardsystem`, release đang chạy `3c919858395fbb21dc3efb99500420d37b9c314e`, API/AI/SQL/MinIO healthy. `/srv/roadguard` gắn `/dev/sdb1` ext4 HDD, còn khoảng 272 GiB; root filesystem còn 61 GiB, MemAvailable khoảng 12,3 GiB, khóa bảo trì rảnh. Script update-reviewed hiện hành có SHA-256 `6f07122f9f32283cf70501505f73dc5f2ce7d462934ee15ea5c50d2fd3e1cb79`, trùng source đã kiểm. Không có migration mới trong gói.
 
-**Giới hạn trước triển khai:** BE HTTP/SQL local đã kiểm. Upload storage dùng spy hoặc fixture ảnh VERIFIED; không chứng minh PUT S3 live. Chưa chạy toàn bộ API/integration suite, chưa test APK/FE thực tế. CI và cập nhật Ubuntu đang thực hiện ở task 5; không cần seed lại dữ liệu. [Bàn giao API cho FE/Mobile](../../deploy/fe-handoff/BE-VALIDATION-VALI-20261209.md).
+CI develop đầu trên `1785b9222e95dbb6564081c9e2200fe4a62e462c` đạt 21/23 job; API lane 3 và gate tổng hợp fail vì tám trích đoạn source cũ, lặp trong 16 dòng evidence của ba file đã sửa. Tái hiện đúng lỗi trên local (1 fail), chỉ cập nhật evidence/line; không đổi route identity, owner hay điều kiện gate. Kiểm lại toàn bộ `ManualSwaggerContractTests` đạt 42/42, không fail/skip. [CI đầu](https://github.com/HoangAnhVu2207/RoadGuardSystem/actions/runs/48144692371).
+
+**Giới hạn trước triển khai:** BE HTTP/SQL local đã kiểm. Upload storage dùng spy hoặc fixture ảnh VERIFIED; không chứng minh PUT S3 live. Chưa test APK/FE thực tế. CI bản đồng bộ evidence và cập nhật Ubuntu đang thực hiện ở task 5; không cần seed lại dữ liệu. [Bàn giao API cho FE/Mobile](../../deploy/fe-handoff/BE-VALIDATION-VALI-20261209.md).

@@ -2,7 +2,7 @@
 
 Ngày: 09/12/2026. Base source: `a4cc742265e2dee10f49fee3ddf154b123e512e3` (trùng `origin/develop` khi bắt đầu).
 
-Trạng thái: đã sửa và kiểm local; **chưa commit/push, chưa phát hành lên Ubuntu**. Team FE tự cập nhật client nếu cần; gói này không sửa code FE/Mobile. [Spec và bằng chứng](../../planning/development/BE-VALIDATION-VALI-20261209.md) · [Plan](../../planning/development/BE-VALIDATION-VALI-20261209-plan.md).
+Trạng thái: đã sửa, kiểm local và push develop; **đang kiểm CI bản đồng bộ source evidence, chưa phát hành lên Ubuntu**. Team FE tự cập nhật client nếu cần; gói này không sửa code FE/Mobile. [Spec và bằng chứng](../../planning/development/BE-VALIDATION-VALI-20261209.md) · [Plan](../../planning/development/BE-VALIDATION-VALI-20261209-plan.md).
 
 ## API và phần FE cần đối chiếu
 

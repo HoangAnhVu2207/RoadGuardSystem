@@ -68,7 +68,12 @@ public sealed class UploadService : IUploadService
         UploadCreateRequestDto request, string idempotencyKey, Guid? correlationId,
         OfflineUploadCreateRequestDto? offline, CancellationToken cancellationToken)
     {
-        if (!IsSupportedRole(role) || !IsValidCreate(actorUserId, request, idempotencyKey) || !ValidOptions())
+        if (!IsSupportedRole(role))
+        {
+            return new(UploadServiceStatus.Forbidden);
+        }
+
+        if (!IsValidCreate(actorUserId, request, idempotencyKey) || !ValidOptions())
         {
             return new(UploadServiceStatus.InvalidInput);
         }

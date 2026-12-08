@@ -15,6 +15,8 @@ public sealed partial class OfflineWorkflowRepository
         if (command.Input is not OfflineTimeAnchorInput input || input.DeviceRegistrationId == Guid.Empty ||
             input.Unit != "MILLISECONDS" || !OfflineTimeEvaluator.ContinuityShape(input.ContinuityKind, input.ContinuityValue))
             throw new ArgumentException("A registered device and supported monotonic contract are required.");
+        if (command.Action == "time-anchor-create" && input.RequestSentMonotonicMilliseconds is < 0)
+            throw new OfflineAdmissionRejectedException(400, "validation_error");
         var device = await db.Set<OfflineDeviceRegistration>().AsNoTracking().SingleOrDefaultAsync(x =>
             x.Id == input.DeviceRegistrationId && x.ProjectId == command.ProjectId, token);
         if (device is null) throw new OfflineAdmissionRejectedException(404, "not_found");

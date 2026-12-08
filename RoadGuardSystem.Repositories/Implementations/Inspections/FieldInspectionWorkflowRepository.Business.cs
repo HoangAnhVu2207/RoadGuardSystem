@@ -111,7 +111,13 @@ public sealed partial class FieldInspectionWorkflowRepository
         }
         return new(201, Value: task);
     }
-    private static string Reason(object? input) => input is FieldTaskActionInputFact a && !string.IsNullOrWhiteSpace(a.Reason) && a.Reason.Trim().Length <= 2000 ? a.Reason.Trim() : throw new ArgumentException("Bounded reason required.");
+    private static string Reason(object? input)
+    {
+        var reason = (input as FieldTaskActionInputFact)?.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason) || reason.Length > 1000)
+            throw new ArgumentException("Bounded reason required.");
+        return reason;
+    }
     private async Task GuardCrewAsync(Guid project, Guid crew, CancellationToken token)
     {
         await Anh02ReceiptAuthority.LockAsync(db, crew, project, token);

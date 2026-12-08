@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using RoadGuardSystem.API.Authorization;
 using RoadGuardSystem.API.Constants;
 using RoadGuardSystem.API.Middlewares;
 using RoadGuardSystem.DTOs.Messaging;
@@ -30,7 +31,7 @@ public sealed class NotificationsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     public async Task<IActionResult> Get(Guid notificationId, CancellationToken cancellationToken)
     {
-        if (!TryGetActor(out var actorUserId))
+        if (!TryGetActor(out var actorUserId, out _))
         {
             return ProblemResponse(StatusCodes.Status401Unauthorized, ApiErrorCodes.Unauthorized, "Unauthorized");
         }
@@ -59,7 +60,7 @@ public sealed class NotificationsController : ControllerBase
         [FromQuery] int? limit,
         CancellationToken cancellationToken)
     {
-        if (!TryGetActor(out var actorUserId))
+        if (!TryGetActor(out var actorUserId, out _))
         {
             return ProblemResponse(StatusCodes.Status401Unauthorized, ApiErrorCodes.Unauthorized, "Unauthorized");
         }
@@ -87,7 +88,7 @@ public sealed class NotificationsController : ControllerBase
         [FromHeader(Name = "If-Match")] string? ifMatch,
         CancellationToken cancellationToken)
     {
-        if (!TryGetActor(out var actorUserId))
+        if (!TryGetActor(out var actorUserId, out var role))
         {
             return ProblemResponse(StatusCodes.Status401Unauthorized, ApiErrorCodes.Unauthorized, "Unauthorized");
         }
@@ -99,10 +100,6 @@ public sealed class NotificationsController : ControllerBase
                 ApiErrorCodes.ValidationError,
                 "Required precondition headers are missing");
         }
-
-        var role = UserRoleCodeExtensions.FromDbCode(User.FindFirstValue("role") ?? string.Empty);
-        if (role == UserRoleCode.Unknown)
-            return ProblemResponse(StatusCodes.Status401Unauthorized, ApiErrorCodes.Unauthorized, "Unauthorized");
 
         var result = await _service.MarkReadAsync(
             actorUserId,
@@ -139,8 +136,12 @@ public sealed class NotificationsController : ControllerBase
         };
     }
 
-    private bool TryGetActor(out Guid actorUserId)
-        => Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out actorUserId);
+    private bool TryGetActor(out Guid actorUserId, out UserRoleCode role)
+    {
+        role = UserRoleCode.Unknown;
+        return Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out actorUserId)
+            && ProjectRoleClaimParser.TryParse(User.FindFirstValue("role"), out role);
+    }
 
     private ObjectResult ProblemResponse(int status, string code, string title)
     {

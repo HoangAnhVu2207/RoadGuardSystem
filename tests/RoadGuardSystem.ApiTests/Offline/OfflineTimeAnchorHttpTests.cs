@@ -2,10 +2,13 @@ using Microsoft.OpenApi;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using RoadGuardSystem.ApiTests.Infrastructure;
+using RoadGuardSystem.BusinessObjects.Idempotency;
 using RoadGuardSystem.BusinessObjects.Offline;
 using Xunit;
 
@@ -41,6 +44,13 @@ public sealed class OfflineTimeAnchorHttpTests(AuthenticationSqlServerFixture sq
         var device = (await registered.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var body = new OfflineTimeAnchorInput(device, 10000, "MILLISECONDS", "ANDROID_BOOT_COUNT", "7");
         var key = Guid.NewGuid().ToString();
+        var rejectedBody = body with { RequestSentMonotonicMilliseconds = -1 };
+        var auditCount = await db.AuditLogs.CountAsync(x => x.EventType == "offline_time_anchor_issued" && x.EntityId == device);
+        using var rejected = await Post(crew, root + "/time-anchors", rejectedBody, key);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Equal("validation_error", (await rejected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.False(await db.IdempotencyRecords.AnyAsync(x => x.ProjectId == source.Project && x.IdempotencyKey == key));
+        Assert.Equal(auditCount, await db.AuditLogs.CountAsync(x => x.EventType == "offline_time_anchor_issued" && x.EntityId == device));
         using var issued = await Post(crew, root + "/time-anchors", body, key);
         Assert.True(issued.StatusCode == HttpStatusCode.Created, await issued.Content.ReadAsStringAsync());
         var anchor = (await issued.Content.ReadFromJsonAsync<OfflineTimeAnchor>())!;
@@ -49,6 +59,42 @@ public sealed class OfflineTimeAnchorHttpTests(AuthenticationSqlServerFixture sq
         Assert.Equal(time.GetUtcNow(), anchor.ServerIssuedAt); Assert.Equal(source.Crew, anchor.ActorId); Assert.Null(anchor.ExpiresAt);
         using var replay = await Post(crew, root + "/time-anchors", body, key);
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode); Assert.Equal(anchor, await replay.Content.ReadFromJsonAsync<OfflineTimeAnchor>());
+        foreach (long? milliseconds in new long?[] { 0, null })
+        {
+            var boundaryBody = body with { RequestSentMonotonicMilliseconds = milliseconds };
+            var boundaryKey = Guid.NewGuid().ToString();
+            using var boundaryIssued = await Post(crew, root + "/time-anchors", boundaryBody, boundaryKey);
+            Assert.Equal(HttpStatusCode.Created, boundaryIssued.StatusCode);
+            var boundaryAnchor = await boundaryIssued.Content.ReadFromJsonAsync<OfflineTimeAnchor>();
+            Assert.NotNull(boundaryAnchor);
+            Assert.Equal(milliseconds, boundaryAnchor.RequestSentMonotonicMilliseconds);
+            using var boundaryReplay = await Post(crew, root + "/time-anchors", boundaryBody, boundaryKey);
+            Assert.Equal(HttpStatusCode.OK, boundaryReplay.StatusCode);
+            Assert.Equal(boundaryAnchor, await boundaryReplay.Content.ReadFromJsonAsync<OfflineTimeAnchor>());
+        }
+
+        const string operation = "h5.offline.time-anchor-create.v1";
+        var legacyKey = Guid.NewGuid().ToString();
+        var legacyAnchor = anchor with { Id = Guid.NewGuid(), RequestSentMonotonicMilliseconds = -1, Version = "" };
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        legacyAnchor = legacyAnchor with { Version = Digest(JsonSerializer.Serialize(legacyAnchor, json)) };
+        var legacyFingerprint = Digest(JsonSerializer.Serialize(new
+        {
+            ProjectId = source.Project,
+            Action = "time-anchor-create",
+            Input = rejectedBody
+        }, json));
+        var legacyReceipt = IdempotencyRecord.Create(source.Crew, source.Project, operation, legacyKey,
+            legacyFingerprint, legacyAnchor.Id, JsonSerializer.Serialize(legacyAnchor, json), time.GetUtcNow());
+        db.IdempotencyRecords.Add(legacyReceipt);
+        await db.SaveChangesAsync();
+        using var legacyReplay = await Post(crew, root + "/time-anchors", rejectedBody, legacyKey);
+        Assert.Equal(HttpStatusCode.BadRequest, legacyReplay.StatusCode);
+        Assert.Equal("validation_error", (await legacyReplay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(legacyAnchor, await crew.GetFromJsonAsync<OfflineTimeAnchor>(root + $"/time-anchors/{legacyAnchor.Id}"));
+        Assert.Equal(legacyReceipt.OutcomeJson,
+            await db.IdempotencyRecords.Where(x => x.Id == legacyReceipt.Id).Select(x => x.OutcomeJson).SingleAsync());
+
         using var keyConflict = await Post(crew, root + "/time-anchors", body with { RequestSentMonotonicMilliseconds = 10001 }, key);
         Assert.Equal(HttpStatusCode.Conflict, keyConflict.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(pm, root + "/time-anchors", body)).StatusCode);
@@ -84,6 +130,9 @@ public sealed class OfflineTimeAnchorHttpTests(AuthenticationSqlServerFixture sq
         Assert.Equal(HttpStatusCode.Forbidden, (await fresh.GetAsync(root + $"/time-anchors/{anchor.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(crew, root + "/time-anchors", body, key)).StatusCode);
     }
+    private static string Digest(string value) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
+
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {
         private long ticks;

@@ -2,6 +2,8 @@
 
 Các bản thay đổi và bằng chứng kiểm thử theo gói nằm trong [nhật ký Knowledge Space](CHANGELOG.md).
 
+Validation request: reason tối đa 1.000 ký tự sau trim; upload sai role trả 403; Field Discovery kiểm số đo/thời gian ảnh; Notifications parse role an toàn; time-anchor mới từ chối số âm. [API và việc FE cần đối chiếu](../../deploy/fe-handoff/BE-VALIDATION-VALI-20261209.md) · [Spec, phạm vi và kết quả kiểm local](../../planning/development/BE-VALIDATION-VALI-20261209.md). Trạng thái phát hành nằm trong bàn giao, không suy ra từ kiểm local.
+
 Đã kiểm các contract BE trên local. [Đọc nguồn Defect, quyết định PM, ảnh WebP và độ phủ Fast Track](../../deploy/fe-handoff/VIDEO-FIELD-REVIEW.md) · [Phạm vi kiểm local](../../planning/development/VIDEO-FIELD-CONVERGENCE.md)
 
 BE trích SRT DJI trước khi tạo preview. PM đọc timeline GPS của drone và ghép theo timestamp gốc của ảnh AI. [Spec và kết quả kiểm GPS local](../../planning/development/VIDEO-GPS-BE-AI-PLAN-20261204.md) · [Contract BE–AI v2](../../contracts/ai/worker-v2.md)

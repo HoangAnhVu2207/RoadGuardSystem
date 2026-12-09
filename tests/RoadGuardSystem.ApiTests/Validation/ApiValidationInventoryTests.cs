@@ -208,16 +208,16 @@ public sealed class ApiValidationInventoryTests(ITestOutputHelper output)
                 ValidationAttributes(info.GetCustomAttributesData()), ValidatorTypes(metadata));
         }).ToArray() ?? [];
         foreach (var method in Methods(endpoint))
-        foreach (var apiVersion in versions)
-            yield return new Operation(profile, method, NormalizeRoute(endpoint.RoutePattern.RawText), apiVersion,
-                action is null ? "minimal" : "mvc", action?.ControllerTypeInfo.FullName,
-                action is null ? null : action.ControllerTypeInfo.FullName + "." + action.MethodInfo.Name +
-                    "(" + string.Join(",", action.MethodInfo.GetParameters().Select(parameter => TypeName(parameter.ParameterType))) + ")",
-                action?.ControllerTypeInfo.Assembly.GetName().Name ?? endpoint.Metadata.GetMetadata<MethodInfo>()?.Module.Assembly.GetName().Name
-                    ?? "not declared in endpoint metadata",
-                anonymous, !anonymous && (authorization.Length > 0 || fallbackAuthorization), authorization,
-                endpoint.Metadata.GetMetadata<ISuppressMatchingMetadata>()?.SuppressMatching ?? false,
-                endpoint.Metadata.GetMetadata<ISuppressLinkGenerationMetadata>()?.SuppressLinkGeneration ?? false, parameters);
+            foreach (var apiVersion in versions)
+                yield return new Operation(profile, method, NormalizeRoute(endpoint.RoutePattern.RawText), apiVersion,
+                    action is null ? "minimal" : "mvc", action?.ControllerTypeInfo.FullName,
+                    action is null ? null : action.ControllerTypeInfo.FullName + "." + action.MethodInfo.Name +
+                        "(" + string.Join(",", action.MethodInfo.GetParameters().Select(parameter => TypeName(parameter.ParameterType))) + ")",
+                    action?.ControllerTypeInfo.Assembly.GetName().Name ?? endpoint.Metadata.GetMetadata<MethodInfo>()?.Module.Assembly.GetName().Name
+                        ?? "not declared in endpoint metadata",
+                    anonymous, !anonymous && (authorization.Length > 0 || fallbackAuthorization), authorization,
+                    endpoint.Metadata.GetMetadata<ISuppressMatchingMetadata>()?.SuppressMatching ?? false,
+                    endpoint.Metadata.GetMetadata<ISuppressLinkGenerationMetadata>()?.SuppressLinkGeneration ?? false, parameters);
     }
 
     private static void CollectSchema(Type type, ModelMetadataProvider provider, JsonSerializerOptions jsonOptions, Dictionary<string, DtoSchema> schemas)

@@ -43,7 +43,10 @@ public static class AuthRateLimiting
 
     internal static FixedWindowRateLimiterOptions Window(int permits, TimeSpan window) => new()
     {
-        PermitLimit = permits, Window = window, QueueLimit = 0, AutoReplenishment = true
+        PermitLimit = permits,
+        Window = window,
+        QueueLimit = 0,
+        AutoReplenishment = true
     };
 
     internal static string Peer(HttpContext context)

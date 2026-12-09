@@ -13,9 +13,9 @@ REPOSITORY = 'HoangAnhVu2207/RoadGuardSystem'
 WORKFLOW = '.github/workflows/ci.yml'
 PLATFORM = 'linux/amd64'
 IMAGES = {
-    'api': 'ghcr.io/hoanganhvu2207/roadguard-release-api',
-    'ai': 'ghcr.io/hoanganhvu2207/roadguard-release-ai',
-    'minio': 'ghcr.io/hoanganhvu2207/roadguard-release-storage',
+    'api': 'ghcr.io/hoanganhvu2207/roadguard-private-release-api',
+    'ai': 'ghcr.io/hoanganhvu2207/roadguard-private-release-ai',
+    'minio': 'ghcr.io/hoanganhvu2207/roadguard-private-release-storage',
 }
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')

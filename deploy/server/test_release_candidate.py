@@ -5,8 +5,11 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
 
-from release_candidate import compose_override, IMAGES, read_candidate, REPOSITORY, validate, WORKFLOW
+from release_candidate import (compose_override, IMAGES, read_candidate, REPOSITORY,
+                               require_anonymous_pull_denied, validate, WORKFLOW)
 from verify_release_candidate import BASIC_JOBS, verify_run
 
 SHA = 'a' * 40
@@ -35,6 +38,17 @@ def jobs():
 
 
 class CandidateTests(unittest.TestCase):
+    def test_anonymous_access_must_be_explicitly_denied(self):
+        with patch('release_candidate.urlopen') as open_token:
+            with self.assertRaisesRegex(ValueError, 'Anonymous GHCR access'):
+                require_anonymous_pull_denied(IMAGES['api'])
+            for status in (401, 403):
+                open_token.side_effect = HTTPError('https://ghcr.io/token', status, '', None, None)
+                require_anonymous_pull_denied(IMAGES['api'])
+            open_token.side_effect = HTTPError('https://ghcr.io/token', 503, '', None, None)
+            with self.assertRaises(HTTPError):
+                require_anonymous_pull_denied(IMAGES['api'])
+
     def test_digest_override_uses_same_image_for_api_and_maintenance(self):
         services = compose_override(validate(manifest(), SHA, AI_SHA))['services']
         self.assertEqual(services['api'], services['maintenance'])

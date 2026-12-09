@@ -5,17 +5,34 @@ import json
 from pathlib import Path
 import re
 import sys
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import urlopen
 
 REPOSITORY = 'HoangAnhVu2207/RoadGuardSystem'
 WORKFLOW = '.github/workflows/ci.yml'
 PLATFORM = 'linux/amd64'
 IMAGES = {
-    'api': 'ghcr.io/hoanganhvu2207/roadguard-server-api',
-    'ai': 'ghcr.io/hoanganhvu2207/roadguard-server-ai',
-    'minio': 'ghcr.io/hoanganhvu2207/roadguard-server-storage',
+    'api': 'ghcr.io/hoanganhvu2207/roadguard-release-api',
+    'ai': 'ghcr.io/hoanganhvu2207/roadguard-release-ai',
+    'minio': 'ghcr.io/hoanganhvu2207/roadguard-release-storage',
 }
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
+
+
+def require_anonymous_pull_denied(repository):
+    if repository not in IMAGES.values():
+        raise ValueError('Unknown release image repository')
+    name = repository.removeprefix('ghcr.io/')
+    query = urlencode({'service': 'ghcr.io', 'scope': f'repository:{name}:pull'})
+    try:
+        with urlopen(f'https://ghcr.io/token?{query}', timeout=20):
+            raise ValueError(f'Anonymous GHCR access must be denied for {repository}')
+    except HTTPError as error:
+        error.close()
+        if error.code not in (401, 403):
+            raise
 
 
 def unique_fields(pairs):
@@ -75,6 +92,8 @@ def main():
     if args.command == 'compose':
         print(json.dumps(compose_override(candidate)))
     else:
+        for repository in IMAGES.values():
+            require_anonymous_pull_denied(repository)
         print('\n'.join(candidate['images'][name] for name in IMAGES))
 
 

@@ -140,7 +140,14 @@ jobs:
       - name: Prepare API test assembly and SQL image
         shell: bash
         run: |
-          docker pull "$SQL_IMAGE" &
+          # A short registry interruption must not discard the completed API build.
+          (
+            for delay in 0 5 15; do
+              sleep "$delay"
+              docker pull "$SQL_IMAGE" && exit 0
+            done
+            exit 1
+          ) &
           sql_pull=$!
           dotnet restore tests/RoadGuardSystem.ApiTests/RoadGuardSystem.ApiTests.csproj
           dotnet build tests/RoadGuardSystem.ApiTests/RoadGuardSystem.ApiTests.csproj --no-restore --no-incremental

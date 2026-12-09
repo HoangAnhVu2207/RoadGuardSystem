@@ -1,0 +1,56 @@
+name: Rehearse RoadGuard release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful develop push run ID
+        required: true
+        type: string
+      run_attempt:
+        description: Exact CI attempt
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  attestations: read
+  contents: read
+  packages: read
+
+jobs:
+  rehearse:
+    if: ${{ github.ref == 'refs/heads/develop' && github.repository == 'HoangAnhVu2207/RoadGuardSystem' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          submodules: true
+          persist-credentials: false
+      - name: Verify the originating CI attempt and rehearse rollback
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_RUN: ${{ inputs.run_id }}
+          SOURCE_ATTEMPT: ${{ inputs.run_attempt }}
+        run: |
+          export DOCKER_CONFIG
+          DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/roadguard-registry.XXXXXX")"
+          trap 'docker logout ghcr.io; rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          ai_sha="$(git rev-parse "HEAD:AI/roadguard-ai-engine")"
+          manifest="$RUNNER_TEMP/verified-candidate.json"
+          python3 deploy/server/verify_release_candidate.py "$SOURCE_SHA" "$ai_sha" "$SOURCE_RUN" "$SOURCE_ATTEMPT" "$manifest"
+          git fetch --depth=1 origin refs/heads/deploy
+          baseline="$(git rev-parse FETCH_HEAD)"
+          sudo -n env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" DOCKER_CONFIG="$DOCKER_CONFIG" \
+            bash tests/CI/Rehearse-ReleaseCandidate.sh "$baseline" "$SOURCE_SHA" "$manifest"
+      - name: Publish verified candidate for the Ubuntu pilot
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rehearsed-candidate
+          path: ${{ runner.temp }}/verified-candidate.json
+          if-no-files-found: error
+          retention-days: 7

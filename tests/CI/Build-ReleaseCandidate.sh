@@ -22,26 +22,17 @@ require_private() {
     python3 -c 'import sys; from release_candidate import require_anonymous_pull_denied; require_anonymous_pull_denied(sys.argv[1])' "$1"
 }
 
-# A nonexistent package also denies anonymous tokens. Establish authenticated
-# access using an empty image before sending sources or release image layers.
-probe_context="$(mktemp -d "$RUNNER_TEMP/roadguard-registry-probe.XXXXXX")"
-trap 'rm -rf -- "$probe_context"' EXIT
-printf 'RoadGuard registry visibility probe\n' > "$probe_context/marker.txt"
-printf 'FROM scratch\nCOPY marker.txt /marker.txt\n' > "$probe_context/Dockerfile"
+# A missing package also denies anonymous tokens. Require the marker from the
+# private registry bootstrap to verify that this workflow can read each package.
 for service in api ai minio; do
     repository="${repositories[$service]}"
-    probe="$repository:registry-visibility-probe"
     require_private "$repository"
-    if ! docker buildx imagetools inspect "$probe" >/dev/null 2>&1; then
-        docker buildx build --platform linux/amd64 --provenance=false --sbom=false --push --tag "$probe" "$probe_context"
-    fi
-    docker buildx imagetools inspect "$probe" >/dev/null
-    require_private "$repository"
+    docker buildx imagetools inspect "$repository:registry-visibility-probe" >/dev/null
 done
 
 # Match the Ubuntu release archive so unrelated handoff assets never enter the API build.
 api_context="$(mktemp -d "$RUNNER_TEMP/roadguard-api-context.XXXXXX")"
-trap 'rm -rf -- "$probe_context" "$api_context"' EXIT
+trap 'rm -rf -- "$api_context"' EXIT
 git archive "$GITHUB_SHA" \
     .dockerignore Directory.Build.props global.json \
     RoadGuardSystem.API RoadGuardSystem.BusinessObjects RoadGuardSystem.DTOs \

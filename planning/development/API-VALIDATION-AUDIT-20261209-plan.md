@@ -90,8 +90,8 @@
 - [x] Fetch origin, xác nhận base và dirty preservation; linked worktree hiện có được giữ nguyên.
 - [x] Task 1 inventory. Local framework discovery ghi nhận 347 MVC actions và 349 routes gồm health và readiness có điều kiện.
 - [ ] Task 2 audit/fixes.
-- [ ] Task 3 auth limiter.
-- [ ] Task 4 local gates.
+- [x] Task 3 auth limiter.
+- [x] Task 4 local gates.
 - [ ] Task 5 docs/Git/CI.
 - [ ] Task 6 Ubuntu/runtime.
 
@@ -99,7 +99,8 @@
 
 - Build API test thành công trên base `a978b9c0b8b565c77e653339c2902d3f8a470ea0`. `Verify-ApiLanes.ps1` đối chiếu đủ 1.903 test identities trong 261 lớp, với 1.902 bài đạt và một bài MinIO opt-in chạy riêng. Bài chạy riêng đạt 1/1 với MinIO local, bucket private và kiểm truy cập ẩn danh trả 403.
 - Lane 8 lần đầu có 10 lỗi thiết lập SQL/Testcontainers. Chạy lại tuần tự trên cùng binary đạt 102/102; lane 9 đạt 120/120. TRX nằm tại `scratch/api-validation-20261209/verified-api-lanes/` và `scratch/api-validation-20261209/minio-provider/`.
+- Trên bản vá proxy, 9 lane API đã đối chiếu đủ 1.904 danh tính test với 1.903 đạt, 0 lỗi và 1 smoke MinIO tùy chọn. Lane 3 đạt 186/186 sau khi bổ sung cấu hình ảnh container MinIO và font Unicode cho test export trên Windows. Nhóm auth, CORS và contract đạt 56/56. Kiểm dịch vụ bằng Compose và định dạng hai file C# đều đạt. TRX của bản vá nằm trong `scratch/api-validation-20261209/proxy/`.
 - Đây là kết quả của suite hiện có. Các khoảng trống validation theo từng trường và nghiệp vụ vẫn theo [biên bản rà soát](API-VALIDATION-AUDIT-20261209-business-review.md).
-- Ubuntu vẫn ở `b8bb9d3117084d92e231eafab9ddf8ec35128c97`, health public 200. Đã xác nhận tuyến Funnel đến listener loopback và Docker bridge. Còn phải xác minh IP client mà BE nhận, cấu hình trust theo peer đã xác minh và chạy lại kiểm thử bị ảnh hưởng. Phiên SSH `dev` cần xác thực sudo cho bước kiểm runtime có quyền quản trị. Chưa commit, push hoặc kích hoạt gói này.
+- Preflight xác nhận Ubuntu ở `b8bb9d3117084d92e231eafab9ddf8ec35128c97`, health public 200. API Funnel đi qua listener loopback và Docker edge, API nhận peer `172.19.0.1`. Tailscale đang cài đặt ghi đè `X-Forwarded-For` bằng IP kết nối. Limiter mới nhận đúng một IP từ peer cấu hình, dùng chung logic cho hạn mức IP và IP + email, và dùng socket peer khi không có địa chỉ chuyển tiếp hợp lệ. Phát hành theo đúng SHA sau kiểm thử và CI.
 
 Plan self-review: đủ 12 phần spec → Tasks 1–6; shared Program/CORS/CI chỉ Anh ghi; readers chỉ có file audit riêng hoặc báo finding trước giao fix; chưa có bằng chứng runtime/UI mới.

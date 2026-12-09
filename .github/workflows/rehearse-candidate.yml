@@ -38,7 +38,8 @@ jobs:
         run: |
           export DOCKER_CONFIG
           DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/roadguard-registry.XXXXXX")"
-          trap 'docker logout ghcr.io; rm -rf -- "$DOCKER_CONFIG"' EXIT
+          # The disposable runner's sudo Compose builds also write Buildx state here.
+          trap 'sudo -n rm -rf -- "$DOCKER_CONFIG"' EXIT
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           ai_sha="$(git rev-parse "HEAD:AI/roadguard-ai-engine")"
           manifest="$RUNNER_TEMP/verified-candidate.json"

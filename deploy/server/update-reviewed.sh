@@ -2,8 +2,10 @@
 # Deploy only a reviewed SHA. May be staged separately from the old release.
 set -euo pipefail
 expected="${1:-}" target="${2:-}"
-[[ "$expected" =~ ^[0-9a-f]{40}$ && "$target" =~ ^[0-9a-f]{40}$ && $# == 2 ]] || {
-    echo 'Usage: update-reviewed.sh EXPECTED_ACTIVE_SHA TARGET_SHA' >&2; exit 2;
+manifest="${3:-}" manifest_sha256="${4:-}"
+[[ "$expected" =~ ^[0-9a-f]{40}$ && "$target" =~ ^[0-9a-f]{40}$ ]] &&
+    { [[ $# == 2 ]] || [[ $# == 4 && "$manifest" = /* && "$manifest_sha256" =~ ^[0-9a-f]{64}$ ]]; } || {
+    echo 'Usage: update-reviewed.sh EXPECTED_ACTIVE_SHA TARGET_SHA [VERIFIED_MANIFEST SHA256]' >&2; exit 2;
 }
 source_branch="${RG_SOURCE_BRANCH:-deploy}"
 [[ "$source_branch" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo 'Invalid source branch.' >&2; exit 2; }
@@ -43,7 +45,20 @@ git --git-dir="$RG_REPOSITORY" merge-base --is-ancestor "$target" FETCH_HEAD
 # Conservative baseline; this is not a claim that every build fits this budget.
 available_kb="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
 test "$available_kb" -ge 4194304 || { echo 'Less than 4 GiB available RAM; defer deployment.' >&2; exit 1; }
-data_bytes="$(du -sx --block-size=1 "$RG_DATA" | cut -f1)"
+if [[ -n "$manifest" ]]; then
+    test "$source_branch" = deploy
+    test "$(git --git-dir="$RG_REPOSITORY" rev-parse FETCH_HEAD)" = "$target"
+    mountpoint -q "$RG_DATA" || { echo 'RoadGuard HDD is not mounted.' >&2; exit 1; }
+    # Budget what backup actually copies, excluding historical backup archives.
+    data_bytes="$(du -scx --block-size=1 "$RG_DATA"/{sql,objects,files,keys,ai} "$RG_CONFIG" | tail -1 | cut -f1)"
+    docker_root="$(docker info --format '{{.DockerRootDir}}')"
+    test -d "$docker_root"
+    test "$(df -B1 --output=avail "$docker_root" | tail -1 | tr -d ' ')" -ge 8589934592 || {
+        echo 'Insufficient space for the candidate image pull.' >&2; exit 1;
+    }
+else
+    data_bytes="$(du -sx --block-size=1 "$RG_DATA" | cut -f1)"
+fi
 free_bytes="$(df -B1 --output=avail "$RG_DATA" | tail -1 | tr -d ' ')"
 test "$free_bytes" -ge "$((data_bytes * 12 / 10 + 8589934592))" || {
     echo 'Insufficient conservative space budget for build and backup; no services stopped.' >&2; exit 1;
@@ -57,7 +72,7 @@ candidate="$RG_RELEASES/$target"
 if [ "${RG_BOOTSTRAP_REENTRY:-0}" != 1 ] && [ "$RG_CODE" != "$candidate" ]; then
     test -f "$candidate/deploy/server/update-reviewed.sh"
     exec env RG_BOOTSTRAP_REENTRY=1 \
-        bash "$candidate/deploy/server/update-reviewed.sh" "$expected" "$target"
+        bash "$candidate/deploy/server/update-reviewed.sh" "$@"
 fi
 
 RG_CODE="$candidate"
@@ -77,9 +92,19 @@ while IFS= read -r migration; do
         exit 1
     fi
 done <<< "$active_schema"
-prepare_ai_assets
-RG_CODE="$candidate" RG_RELEASE="$target" compose config --quiet
-RG_CODE="$candidate" RG_RELEASE="$target" compose build api minio ai
+if [[ -n "$manifest" ]]; then
+    ai_configured || { echo 'The existing AI model and token must be verified for this rollout.' >&2; exit 1; }
+    source "$candidate/deploy/server/release-images.sh"
+    RG_RELEASE="$target" stage_release_images "$manifest" "$manifest_sha256"
+    RG_RELEASE="$target" compose config --quiet
+else
+    [[ ! -e "$RG_CONFIG/release-images/$target.json" && ! -L "$RG_CONFIG/release-images/$target.json" ]] || {
+        echo 'A pinned image candidate exists for this SHA. Supply the verified manifest.' >&2; exit 1;
+    }
+    prepare_ai_assets
+    RG_CODE="$candidate" RG_RELEASE="$target" compose config --quiet
+    RG_CODE="$candidate" RG_RELEASE="$target" compose build api minio ai
+fi
 
 # Snapshot the active release without starting candidate containers. Only
 # activation may start them, after the backup and maintenance succeed.

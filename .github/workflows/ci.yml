@@ -94,6 +94,7 @@ jobs:
 
   api_lane:
     name: API lane ${{ matrix.lane }} (${{ matrix.flow }})
+    if: ${{ github.event_name != 'push' || contains(fromJSON('["refs/heads/develop","refs/heads/main","refs/heads/deploy"]'), github.ref) }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -168,7 +169,7 @@ jobs:
     name: API tests
     runs-on: ubuntu-latest
     needs: [api_lane]
-    if: always()
+    if: ${{ always() && (github.event_name != 'push' || contains(fromJSON('["refs/heads/develop","refs/heads/main","refs/heads/deploy"]'), github.ref)) }}
     steps:
       - uses: actions/checkout@v4
       - if: needs.api_lane.result == 'success'
@@ -181,6 +182,7 @@ jobs:
         run: ./tests/CI/Verify-ApiLanes.ps1 -ResultsPath TestResults/ApiLanes -MatrixResult '${{ needs.api_lane.result }}'
 
   integration_lane:
+    if: ${{ github.event_name != 'push' || contains(fromJSON('["refs/heads/develop","refs/heads/main","refs/heads/deploy"]'), github.ref) }}
     name: SQL integration lane ${{ matrix.lane }}
     runs-on: ubuntu-latest
     strategy:
@@ -371,7 +373,7 @@ jobs:
     name: SQL integration tests
     runs-on: ubuntu-latest
     needs: [integration_lane]
-    if: always()
+    if: ${{ always() && (github.event_name != 'push' || contains(fromJSON('["refs/heads/develop","refs/heads/main","refs/heads/deploy"]'), github.ref)) }}
     steps:
       - name: Require all SQL lanes
         shell: pwsh

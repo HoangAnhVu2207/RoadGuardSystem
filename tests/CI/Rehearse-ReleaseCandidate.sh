@@ -18,8 +18,8 @@ scratch="$(mktemp -d)"
 trap 'if mountpoint -q /srv/roadguard/ai/worker; then umount /srv/roadguard/ai/worker; fi; if mountpoint -q /srv/roadguard; then umount /srv/roadguard; fi; rm -rf -- "$scratch"' EXIT
 install -d -m 755 "$RG_RELEASES"
 git init --quiet --bare "$RG_REPOSITORY"
-git --git-dir="$RG_REPOSITORY" config receive.shallowUpdate true
-git -c safe.directory="$workspace" push --quiet "$RG_REPOSITORY" "$baseline:refs/heads/baseline" "$target:refs/heads/candidate"
+git -c safe.directory="$workspace" --git-dir="$RG_REPOSITORY" fetch --quiet --no-tags --update-shallow \
+    "$workspace" "$baseline:refs/heads/baseline" "$target:refs/heads/candidate"
 
 # Use the actual rollback code from the previous release. Git contains only
 # the two fixed SHAs needed by this test; the AI gitlinks are pinned separately.

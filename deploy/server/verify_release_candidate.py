@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from release_candidate import read_candidate, REPOSITORY, SHA, WORKFLOW
+from release_candidate import IMAGES, read_candidate, REPOSITORY, require_anonymous_pull_denied, SHA, WORKFLOW
 
 API = f'repos/{REPOSITORY}/actions'
 BASIC_JOBS = {'Verify source contracts', 'Unit tests', 'API tests', 'SQL integration tests',
@@ -76,8 +76,9 @@ def verify_and_write(sha, ai_sha, run_id, attempt, output):
         if data['runId'] != run_id or data['runAttempt'] != attempt:
             raise ValueError('Manifest run identity does not match')
         verify_attestation(str(manifest), sha)
-        for reference in data['images'].values():
-            verify_attestation('oci://' + reference, sha)
+        for service, repository in IMAGES.items():
+            require_anonymous_pull_denied(repository)
+            verify_attestation('oci://' + data['images'][service], sha)
     with Path(output).open('xb') as stream:
         stream.write(raw)
     print(f'{hashlib.sha256(raw).hexdigest()}  {output}')

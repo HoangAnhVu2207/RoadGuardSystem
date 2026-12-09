@@ -109,6 +109,8 @@ services:
     ports: ['${RG_BIND_IP:?Set RG_BIND_IP}:8443:8443']
     environment:
       ASPNETCORE_ENVIRONMENT: Production
+      # Exact immediate peer, only for the auth limiter. Leave unset for direct access.
+      AuthRateLimit__TrustedProxy: ${RG_AUTH_TRUSTED_PROXY:-}
       AiRealWorker__Enabled: ${RG_AI_ENABLED:-false}
       # The worker remains opt-in through appsettings/maintenance policy. These
       # paths and the private service endpoint are stable container interfaces.

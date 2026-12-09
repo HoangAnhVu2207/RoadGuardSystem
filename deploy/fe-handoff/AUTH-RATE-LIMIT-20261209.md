@@ -1,6 +1,6 @@
 # Bàn giao FE · Giới hạn đăng nhập và OTP
 
-Ngày 09/12/2026. Gói đã qua 1.903 bài kiểm thử API trên local, gồm multipart với MinIO. Tại thời điểm bàn giao, Ubuntu đang chạy `b8bb9d31`. Dùng mock `429` để tích hợp giao diện trong lúc chờ bản phát hành. [Health API](https://roadguardsystem.tail79aea8.ts.net/health)
+Ngày 09/12/2026. Tài liệu mô tả contract của gói giới hạn đăng nhập và OTP. Đối chiếu SHA đang chạy trước khi kiểm `429` trên Ubuntu. Trong lúc chờ phát hành, có thể bật mock `429` để tích hợp giao diện. [Health API](https://roadguardsystem.tail79aea8.ts.net/health)
 
 ## API và màn hình cần cập nhật
 

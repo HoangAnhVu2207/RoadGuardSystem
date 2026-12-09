@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Configuration;
 using RoadGuardSystem.ApiTests.Infrastructure;
 using RoadGuardSystem.API.Authentication;
 using RoadGuardSystem.Services.Authentication;
@@ -190,9 +191,46 @@ public sealed class AuthRateLimitHttpTests
         finally { foreach (var response in replies) response.Dispose(); }
     }
 
+    [Fact]
+    public async Task TrustedProxySeparatesClientsAndGroupsInvalidForwardingWithThePeer()
+    {
+        using var host = Host(trustedProxy: "192.0.2.10");
+        using var client = host.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        async Task<HttpResponseMessage> Login(string? forwarding)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
+            { Content = JsonContent.Create(new { email = "person@example.test", password = "Wrong1!" }) };
+            if (forwarding is not null) request.Headers.Add("X-Forwarded-For", forwarding);
+            return await client.SendAsync(request);
+        }
+
+        for (var i = 0; i < 5; i++)
+        {
+            using var admitted = await Login("203.0.113.10");
+            Assert.Equal(HttpStatusCode.Unauthorized, admitted.StatusCode);
+        }
+        using var denied = await Login("::ffff:203.0.113.10");
+        await AssertLimit(denied);
+        using var distinct = await Login("2001:db8::20");
+        Assert.Equal(HttpStatusCode.Unauthorized, distinct.StatusCode);
+
+        for (var i = 0; i < 5; i++)
+        {
+            using var fallback = await Login(null);
+            Assert.Equal(HttpStatusCode.Unauthorized, fallback.StatusCode);
+        }
+        using var malformed = await Login("203.0.113.10, 203.0.113.11");
+        await AssertLimit(malformed);
+        using var endpoint = await Login("[2001:db8::20]:443");
+        await AssertLimit(endpoint);
+    }
+
     private static Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> Host(
-        string environment = "Production", TimeSpan? window = null) =>
-        new CustomWebApplicationFactory(environment).WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        string environment = "Production", TimeSpan? window = null, string? trustedProxy = null) =>
+        new CustomWebApplicationFactory(environment).WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["AuthRateLimit:TrustedProxy"] = trustedProxy }))
+            .ConfigureServices(services =>
         {
             services.RemoveAll<IAuthService>();
             services.AddSingleton<CountingAuth>();

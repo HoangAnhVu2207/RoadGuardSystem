@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
@@ -19,7 +21,15 @@ public static class AuthRateLimiting
 
     public static IServiceCollection AddAuthRateLimiting(this IServiceCollection services)
     {
-        services.AddOptions<AuthRateLimitOptions>();
+        services.AddOptions<AuthRateLimitOptions>()
+            .Configure<IConfiguration>((options, config) =>
+            {
+                var proxy = config["AuthRateLimit:TrustedProxy"];
+                if (string.IsNullOrEmpty(proxy)) return;
+                options.TrustedProxy = ParseAddress(proxy)
+                    ?? throw new InvalidOperationException("AuthRateLimit:TrustedProxy must be an IP address.");
+            })
+            .ValidateOnStart();
         services.AddSingleton<LoginAccountBudget>();
         services.AddScoped<LoginAccountRateLimitFilter>();
         services.AddRateLimiter(options =>
@@ -37,7 +47,7 @@ public static class AuthRateLimiting
         {
             var settings = context.RequestServices.GetRequiredService<IOptions<AuthRateLimitOptions>>().Value;
             return settings.Enabled
-                ? RateLimitPartition.GetFixedWindowLimiter(name + ":" + Peer(context), _ => Window(permits, settings.Window))
+                ? RateLimitPartition.GetFixedWindowLimiter(name + ":" + Client(context, settings), _ => Window(permits, settings.Window))
                 : RateLimitPartition.GetNoLimiter(name);
         });
 
@@ -49,11 +59,31 @@ public static class AuthRateLimiting
         AutoReplenishment = true
     };
 
-    internal static string Peer(HttpContext context)
+    internal static string Client(HttpContext context, AuthRateLimitOptions options)
     {
-        var address = context.Connection.RemoteIpAddress;
-        return address is null ? "unknown-peer" : (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
+        var peer = context.Connection.RemoteIpAddress;
+        if (peer is null) return "unknown-peer";
+        peer = Normalize(peer);
+        // The configured proxy replaces X-Forwarded-For with a single client address.
+        var forwarded = context.Request.Headers["X-Forwarded-For"];
+        if (peer.Equals(options.TrustedProxy) && forwarded.Count == 1 &&
+            ParseAddress(forwarded[0]?.Trim()) is { } client)
+        {
+            return client.ToString();
+        }
+
+        return peer.ToString();
     }
+
+    private static IPAddress? ParseAddress(string? value)
+    {
+        if (value is null || value.Contains('%') || value.Contains('[') || value.Contains(']') ||
+            !IPAddress.TryParse(value, out var address)) return null;
+        if (address.AddressFamily == AddressFamily.InterNetwork && address.ToString() != value) return null;
+        return Normalize(address);
+    }
+
+    private static IPAddress Normalize(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
 
     internal static async Task RejectAsync(HttpContext context, RateLimitLease lease, CancellationToken token)
     {
@@ -76,20 +106,23 @@ public static class AuthRateLimiting
     }
 }
 
-/// <summary>DI overrides isolate test hosts; production defaults are not configuration-switchable.</summary>
+/// <summary>Only the trusted proxy is bound to production configuration.</summary>
 public sealed class AuthRateLimitOptions
 {
     public bool Enabled { get; set; } = true;
     public TimeSpan Window { get; set; } = TimeSpan.FromMinutes(1);
+    public IPAddress? TrustedProxy { get; set; }
 }
 
 public sealed class LoginAccountBudget : IDisposable
 {
+    private readonly IOptions<AuthRateLimitOptions> _options;
     private readonly byte[] _salt = RandomNumberGenerator.GetBytes(32);
     private readonly PartitionedRateLimiter<string> _limiter;
 
     public LoginAccountBudget(IOptions<AuthRateLimitOptions> options)
     {
+        _options = options;
         _limiter = PartitionedRateLimiter.Create<string, string>(key =>
             RateLimitPartition.GetFixedWindowLimiter(key, _ => AuthRateLimiting.Window(5, options.Value.Window)));
     }
@@ -97,7 +130,7 @@ public sealed class LoginAccountBudget : IDisposable
     public ValueTask<RateLimitLease> AcquireAsync(HttpContext context, string email)
     {
         // Same normalization as AuthService; no account-level lock across different peers.
-        var value = Encoding.UTF8.GetBytes(AuthRateLimiting.Peer(context) + "\n" + email.Trim().ToUpperInvariant());
+        var value = Encoding.UTF8.GetBytes(AuthRateLimiting.Client(context, _options.Value) + "\n" + email.Trim().ToUpperInvariant());
         var key = Convert.ToHexString(HMACSHA256.HashData(_salt, value));
         return _limiter.AcquireAsync(key, cancellationToken: context.RequestAborted);
     }

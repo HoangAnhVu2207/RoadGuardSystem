@@ -44,5 +44,5 @@ write_release_manifest() {
     fi
     python3 "$RG_CODE/deploy/server/release_manifest.py" "$output" "$sha" "${RG_SOURCE_BRANCH:-deploy}" \
         "$RG_CODE/REVISION" "$RG_CONFIG/application.json" "$api" "$ai" "$minio" "$sql" \
-        "$enabled" "$model_hash" "$model" "$before" "$after"
+        "$enabled" "$model_hash" "$model" "$before" "$after" "$RG_CONFIG/release-images/$sha.json"
 }

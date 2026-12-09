@@ -140,7 +140,14 @@ jobs:
       - name: Prepare API test assembly and SQL image
         shell: bash
         run: |
-          docker pull "$SQL_IMAGE" &
+          # A short registry interruption must not discard the completed API build.
+          (
+            for delay in 0 5 15; do
+              sleep "$delay"
+              docker pull "$SQL_IMAGE" && exit 0
+            done
+            exit 1
+          ) &
           sql_pull=$!
           dotnet restore tests/RoadGuardSystem.ApiTests/RoadGuardSystem.ApiTests.csproj
           dotnet build tests/RoadGuardSystem.ApiTests/RoadGuardSystem.ApiTests.csproj --no-restore --no-incremental
@@ -389,3 +396,45 @@ jobs:
       - name: Reconcile SQL identities
         shell: pwsh
         run: ./tests/CI/Verify-SqlLanes.ps1 -ResultsPath TestResults/SqlLanes
+
+  publish_candidate:
+    name: Publish verified release candidate
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && github.repository == 'HoangAnhVu2207/RoadGuardSystem' }}
+    needs: [verify, unit, api, integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          submodules: true
+          persist-credentials: false
+      - name: Authenticate to GHCR
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build, pull and smoke test the exact image digests
+        run: bash tests/CI/Build-ReleaseCandidate.sh
+      - name: Attest the image digests
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-checksums: ${{ runner.temp }}/roadguard-candidate/subjects.sha256
+      - name: Attest the release candidate manifest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: ${{ runner.temp }}/roadguard-candidate/release-candidate.json
+      - name: Publish the candidate for this CI attempt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/roadguard-candidate/release-candidate.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Clear temporary GHCR authentication
+        if: always()
+        run: docker logout ghcr.io

@@ -69,7 +69,8 @@ prepare_ai_assets() {
 }
 
 compose() (
-    local profile=()
+    local profile=() files=(-f "$RG_CODE/deploy/server/compose.yaml")
+    local candidate="$RG_CONFIG/release-images/$RG_RELEASE.json" rendered override
     if ai_configured; then
         profile=(--profile ai)
         # Compose reads the explicit dispatch setting from the shell or server.env.
@@ -77,6 +78,21 @@ compose() (
     else
         export RG_AI_ENABLED=false
     fi
+    if [[ -e "$candidate" || -L "$candidate" ]]; then
+        [[ -f "$candidate" && ! -L "$candidate" ]] || return 1
+        rendered="$(python3 "$RG_CODE/deploy/server/release_candidate.py" compose "$candidate" "$RG_RELEASE")" || return 1
+        override="$(mktemp)" || return 1
+        trap 'rm -f -- "$override"' EXIT
+        printf '%s\n' "$rendered" > "$override"
+        files+=(-f "$override")
+        if [[ "$1" = up ]]; then
+            shift
+            set -- up --no-build "$@"
+        elif [[ "$1" = build ]]; then
+            echo 'Build is disabled for a release with pinned image digests.' >&2
+            return 1
+        fi
+    fi
     docker compose "${profile[@]}" --project-directory "$RG_CODE/deploy/server" --env-file "$RG_CONFIG/server.env" \
-        -f "$RG_CODE/deploy/server/compose.yaml" "$@"
+        "${files[@]}" "$@"
 )

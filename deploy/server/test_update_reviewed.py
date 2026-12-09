@@ -10,7 +10,7 @@ import unittest
 @unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'Requires POSIX bash')
 class ReviewedUpdateTests(unittest.TestCase):
     def exercise(self, fail_backup=False, active_mismatch=False, target='b' * 40,
-                 fail_activation=False, incompatible=False):
+                 fail_activation=False, incompatible=False, digest_mode=False, fail_pull=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             old, new = 'a' * 40, 'b' * 40
@@ -41,10 +41,13 @@ RG_DATA={root}
 require_root() {{ :; }}
 extract_release() {{ echo "extract $1" >> "$TRACE"; }}
 prepare_ai_assets() {{ echo "prepare_ai_assets" >> "$TRACE"; }}
-ai_configured() {{ return 1; }}
+ai_configured() {{ [[ "${{DIGEST_MODE:-0}}" = 1 ]]; }}
 compose() {{ echo "compose $*" >> "$TRACE"; }}
+mountpoint() {{ return 0; }}
+docker() {{ echo {root}; }}
 git() {{
     echo "git $*" >> "$TRACE"
+    if [[ "$*" == *'rev-parse FETCH_HEAD' ]]; then echo {new}; fi
     if [[ "$*" == *merge-base* ]] && [ "${{INCOMPATIBLE:-0}}" = 1 ]; then return 1; fi
 }}
 hostname() {{ echo roadguardsystem; }}
@@ -68,9 +71,15 @@ df() {{ printf 'Avail\\n21474836480\\n'; }}
             shutil.copy(source.with_name('release_manifest.py'), scripts)
             (scripts / 'release-manifest.sh').write_text(
                 'applied_migrations() { echo 20261008171739_BaselineCurrentSchema; }\n')
+            (scripts / 'release-images.sh').write_text(
+                'stage_release_images() { echo "pull $RG_RELEASE $*" >> "$TRACE"; [[ "$FAIL_PULL" = 0 ]]; }\n')
             trace = root / 'trace'
-            result = subprocess.run(['bash', str(runner), old, target], capture_output=True, text=True,
-                                    env={**os.environ, 'TRACE': str(trace), 'FAIL_BACKUP': str(int(fail_backup)),
+            args = ['bash', str(runner), old, target]
+            if digest_mode:
+                args.extend([str(root / 'candidate.json'), 'f' * 64])
+            result = subprocess.run(args, capture_output=True, text=True,
+                                    env={**os.environ, 'TRACE': str(trace), 'DIGEST_MODE': str(int(digest_mode)),
+                                         'FAIL_PULL': str(int(fail_pull)), 'FAIL_BACKUP': str(int(fail_backup)),
                                          'FAIL_ACTIVATION': str(int(fail_activation)),
                                          'INCOMPATIBLE': str(int(incompatible))}, timeout=15)
             return result, trace.read_text() if trace.exists() else ''
@@ -89,6 +98,20 @@ df() {{ printf 'Avail\\n21474836480\\n'; }}
         self.assertNotEqual(0, result.returncode)
         self.assertIn('manage b backup-for-update', trace)
         self.assertNotIn(' activate', trace)
+
+    def test_digest_mode_pulls_before_backup_and_never_builds(self):
+        result, trace = self.exercise(digest_mode=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('pull ' + 'b' * 40, trace)
+        self.assertLess(trace.index('pull'), trace.index('backup-for-update'))
+        self.assertNotIn('compose build', trace)
+
+    def test_failed_digest_pull_never_stops_the_active_release(self):
+        result, trace = self.exercise(digest_mode=True, fail_pull=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('pull ' + 'b' * 40, trace)
+        self.assertNotIn('backup-for-update', trace)
+        self.assertNotIn('compose build', trace)
 
     def test_active_release_mismatch_stops_before_fetch_or_build(self):
         result, trace = self.exercise(active_mismatch=True)

@@ -27,6 +27,7 @@ if (builder.Environment.IsDevelopment())
 // Add services to the container.
 builder.Services.AddDevelopmentBrowserCors(builder.Configuration, builder.Environment);
 builder.Services.AddControllers(options => options.Filters.AddService<WebCookieActivityFilter>());
+builder.Services.AddAuthRateLimiting();
 builder.Services.AddApiPlatformServices(builder.Configuration, builder.Environment.IsProduction());
 builder.Services.AddRoadGuardServerDeployment(builder.Configuration, builder.Environment.EnvironmentName);
 builder.Services.AddAiRealWorker(builder.Configuration);
@@ -119,8 +120,10 @@ if (app.Environment.IsDevelopment())
 
 // The isolated handoff intentionally exposes HTTP for internal health and bearer clients.
 if (Environment.GetEnvironmentVariable("ROADGUARD_HANDOFF") != "1") app.UseHttpsRedirection();
+app.UseRouting();
 if (app.Environment.IsDevelopment()) app.UseCors(DevelopmentCors.Policy);
 if (app.Configuration.GetValue("ServerDeployment:Enabled", false)) app.UseCors(ServerDeployment.CorsPolicy);
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<WebCookieRequestMiddleware>();

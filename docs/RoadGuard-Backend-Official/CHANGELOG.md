@@ -1,5 +1,9 @@
 # Nhật ký thay đổi Backend
 
+## 09/12/2026 · Giới hạn yêu cầu xác thực
+
+- Gói bổ sung `429 rate_limited`, `Retry-After` và `retryAfterSeconds` cho đăng nhập và các thao tác OTP/email xác thực. Local đạt 1.903 bài API, gồm một bài MinIO chạy riêng. Đang chờ xác minh IP khách qua Funnel để phát hành. [Hướng dẫn FE](../../deploy/fe-handoff/AUTH-RATE-LIMIT-20261209.md) · [Bằng chứng kiểm thử](../../planning/development/API-VALIDATION-AUDIT-20261209-plan.md)
+
 ## 09/12/2026 · Validation theo audit Mobile
 
 - Thống nhất reason 1–1.000 ký tự sau trim; upload sai role trả 403; Field Discovery kiểm type/dimension/unit, cận số đo, precision và thời gian ảnh; Notifications đọc actor/role an toàn.

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using RoadGuardSystem.API.Authentication;
 using RoadGuardSystem.ApiTests.Infrastructure;
 using RoadGuardSystem.Services.Authentication;
 using RoadGuardSystem.aBusinessObjects.Commons;
@@ -19,7 +20,7 @@ public sealed partial class V2IdentityOnboardingFlowTests
     {
         var clock = new RegistrationClock();
         var sender = new CapturingIdentityMessageSender();
-        await using var factory = ExpiryFactory(sender, clock);
+        await using var factory = ExpiryFactory(sender, clock, compressLifecycle: true);
         using var client = factory.CreateClient();
         var swagger = factory.Services.GetRequiredService<Swashbuckle.AspNetCore.Swagger.ISwaggerProvider>().GetSwagger("v1");
         Assert.Equal("date-time", swagger.Components.Schemas["RegistrationIntentResponseDto"].Properties["expiresAt"].Format);
@@ -186,11 +187,15 @@ public sealed partial class V2IdentityOnboardingFlowTests
         Assert.Equal(1, await db.Sessions.CountAsync(x => x.UserId == recoveryUser));
     }
 
-    private AuthenticationWebApplicationFactory ExpiryFactory(CapturingIdentityMessageSender sender, RegistrationClock clock) =>
+    private AuthenticationWebApplicationFactory ExpiryFactory(
+        CapturingIdentityMessageSender sender, RegistrationClock clock, bool compressLifecycle = false) =>
         new(_sql.ConnectionString, configureTestServices: services =>
         {
             services.RemoveAll<IIdentityMessageSender>(); services.AddSingleton<IIdentityMessageSender>(sender);
             services.RemoveAll<TimeProvider>(); services.AddSingleton<TimeProvider>(clock);
+            // This scenario advances many OTP lifecycles without advancing the HTTP admission clock.
+            if (compressLifecycle)
+                services.PostConfigure<AuthRateLimitOptions>(options => options.Enabled = false);
         });
 
     private static object RegistrationPayload(string email, string displayName = "Original Reporter", string reporterType = "CITIZEN", string password = "Reporter1!") =>

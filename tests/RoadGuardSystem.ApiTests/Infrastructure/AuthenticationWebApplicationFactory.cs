@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using RoadGuardSystem.API.Authentication;
 
 namespace RoadGuardSystem.ApiTests.Infrastructure;
 
@@ -108,6 +109,9 @@ public sealed class AuthenticationWebApplicationFactory : WebApplicationFactory<
 
             services.AddControllers().AddApplicationPart(typeof(AuthenticationWebApplicationFactory).Assembly);
             services.Configure<PasswordHasherOptions>(options => options.IterationCount = 10_000);
+            // A journey may provision many sessions from the same TestServer peer.
+            // AuthRateLimitHttpTests exercises the production budgets separately.
+            services.PostConfigure<AuthRateLimitOptions>(options => options.Enabled = false);
             _configureTestServices?.Invoke(services);
         });
     }

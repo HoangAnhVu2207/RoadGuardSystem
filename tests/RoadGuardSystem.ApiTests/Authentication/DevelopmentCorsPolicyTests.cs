@@ -45,9 +45,10 @@ public sealed class DevelopmentCorsPolicyTests
             using var preflight = await client.SendAsync(request); Assert.Equal(HttpStatusCode.NoContent, preflight.StatusCode);
             Assert.Equal(origin, Assert.Single(preflight.Headers.GetValues("Access-Control-Allow-Origin"))); Assert.Equal("true", Assert.Single(preflight.Headers.GetValues("Access-Control-Allow-Credentials"))); Assert.Contains("Origin", string.Join(",", preflight.Headers.Vary));
             client.DefaultRequestHeaders.Remove("Origin"); client.DefaultRequestHeaders.Add("Origin", origin);
-            using var denied = await client.PostAsJsonAsync("/api/v1/auth/web/login", new { email = "unregistered@example.invalid", password = "NotARealPassword1!" });
+            var credentials = new { email = $"unregistered@{new Uri(origin).Host}.example.invalid", password = "NotARealPassword1!" };
+            using var denied = await client.PostAsJsonAsync("/api/v1/auth/web/login", credentials);
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode); Assert.Contains("csrf_failed", await denied.Content.ReadAsStringAsync()); Assert.Equal(origin, Assert.Single(denied.Headers.GetValues("Access-Control-Allow-Origin")));
-            using var bad = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/web/login") { Content = JsonContent.Create(new { email = "unregistered@example.invalid", password = "NotARealPassword1!" }) }; bad.Headers.Add("X-CSRF-TOKEN", "invalid");
+            using var bad = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/web/login") { Content = JsonContent.Create(credentials) }; bad.Headers.Add("X-CSRF-TOKEN", "invalid");
             using var invalid = await client.SendAsync(bad); Assert.Equal(HttpStatusCode.Forbidden, invalid.StatusCode);
             using var anonymous = await client.GetAsync("/api/v1/drones"); Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
             using var csrf = await client.GetAsync("/api/v1/auth/web/csrf"); Assert.Equal(HttpStatusCode.OK, csrf.StatusCode);

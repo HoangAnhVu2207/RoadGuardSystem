@@ -5,6 +5,8 @@
       "lane": 1,
       "name": "Startup, identity and notifications (1/3)",
       "classes": [
+        "RoadGuardSystem.ApiTests.Authentication.AuthRateLimitHttpTests",
+        "RoadGuardSystem.ApiTests.Validation.ApiValidationInventoryTests",
         "RoadGuardSystem.ApiTests.Authentication.AuthenticationOpenApiTests",
         "RoadGuardSystem.ApiTests.Authentication.H1PersistentIdentityTests",
         "RoadGuardSystem.ApiTests.Authentication.HandoffBootstrapTests",
@@ -33,6 +35,16 @@
         "RoadGuardSystem.ApiTests.Startup.UploadWorkerCompositionTests"
       ],
       "expectedNames": [
+        "RoadGuardSystem.ApiTests.Authentication.AuthRateLimitHttpTests.ConcurrentLoginAdmissionNeverCallsCredentialServiceMoreThanFiveTimes",
+        "RoadGuardSystem.ApiTests.Authentication.AuthRateLimitHttpTests.ExhaustedAccountBecomesEligibleAfterItsWindow",
+        "RoadGuardSystem.ApiTests.Authentication.AuthRateLimitHttpTests.InvalidBodiesCannotBypassIpBudgetAndAuthExhaustionDoesNotLimitBusiness(group: \"email\", permits: 10)",
+        "RoadGuardSystem.ApiTests.Authentication.AuthRateLimitHttpTests.InvalidBodiesCannotBypassIpBudgetAndAuthExhaustionDoesNotLimitBusiness(group: \"login\", permits: 30)",
+        "RoadGuardSystem.ApiTests.Authentication.AuthRateLimitHttpTests.InvalidBodiesCannotBypassIpBudgetAndAuthExhaustionDoesNotLimitBusiness(group: \"verify\", permits: 20)",
+        "RoadGuardSystem.ApiTests.Authentication.AuthRateLimitHttpTests.LoginAliasesShareNormalizedAccountBudgetBeforeCredentialVerification",
+        "RoadGuardSystem.ApiTests.Authentication.AuthRateLimitHttpTests.OnlyExpectedAuthActionsOptIn",
+        "RoadGuardSystem.ApiTests.Authentication.AuthRateLimitHttpTests.RejectedLoginExposesWaitToBrowserAndPreflightRemainsAvailable",
+        "RoadGuardSystem.ApiTests.Authentication.AuthRateLimitHttpTests.SpoofedForwardedForCannotResetUntrustedPeerQuota",
+        "RoadGuardSystem.ApiTests.Validation.ApiValidationInventoryTests.RuntimeInventoryReconcilesProductionActionsAndRecordsConditionalReadiness",
         "GET /health responds 200 OK without requiring database or Docker",
         "OpenAPI v1 specification endpoint responds 200 OK in Development",
         "Request without correlation header is assigned a new valid UUID and routes successfully to v1",

@@ -8,6 +8,8 @@ JSON naming, enum handling and ProblemDetails behavior follow API platform regis
 
 Authentication defaults to bearer or method/class eligible cookie selector. Explicit web endpoints choose web-cookie scheme; AI callback uses its named authentication policy. Anonymous registration/login/csrf still validate input/OTP/antiforgery as applicable. Authorization header precedence and current account/session checks are retained. Never infer all endpoints permit cookie from a GET example.
 
+The auth rate-limit contract for the validation package is documented in the [FE countdown handoff](../../../deploy/fe-handoff/AUTH-RATE-LIMIT-20261209.md).
+
 GET requests have no body unless an actual schema/action says otherwise. Commands bind path, body and headers exactly: some use strong If-Match ETags/Idempotency-Key; project updates use ExpectedRowVersion/OperationId in DTO. ETag quote/base64 semantics differ by aggregate; never substitute project version for membership/task/item version. Catalog contains request schema/response/header observations for every operation.
 
 Validation/auth failures can occur in middleware before the action; action result maps add business codes. A documented Swagger status is not an exhaustive execution proof. Content-Type application/problem+json is used where controller/platform creates ProblemDetails; legacy mapping differences remain visible rather than normalized by docs.

@@ -55,13 +55,16 @@ public sealed partial class ND01OriginalWindowHttpTests
             var storedInput = JsonSerializer.Deserialize<RepairMeasurementAssessmentInput>(stored.PayloadJson, JourneyJson)!;
             var assessment = storedInput with
             {
-                OriginId = assessmentId, DeviceId = state.Device.DeviceId,
+                OriginId = assessmentId,
+                DeviceId = state.Device.DeviceId,
                 StopConditions = decision == "PENDING_BEFORE_INELIGIBLE" ? new() { ["DANGER"] = true } : storedInput.StopConditions,
                 Evidence = [new(capture, null, "BEFORE", checksum, "image/png", workClock.Current, "position and depth", photo.Length)]
             };
             pendingAssessment = start with
             {
-                OriginId = assessmentId, EffectId = assessmentId, Kind = "REPAIR_ASSESSMENT",
+                OriginId = assessmentId,
+                EffectId = assessmentId,
+                Kind = "REPAIR_ASSESSMENT",
                 CorePayloadHash = RepairCoreHash.Assessment(start.TaskId, state.Item, state.Source.Crew, assessment),
                 Repair = new(state.Item, "assessment", Assessment: assessment)
             };
@@ -100,11 +103,17 @@ public sealed partial class ND01OriginalWindowHttpTests
             var admissionId = staged[0].GetProperty("admission").GetProperty("id").GetGuid();
             var uploadSession = await Send(crew, "/api/v1/offline/uploads", new
             {
-                admissionId, captureOriginId = capture,
+                admissionId,
+                captureOriginId = capture,
                 upload = new
                 {
-                    purpose = "BEFORE", projectId = state.Source.Project, targetId = start.TaskId,
-                    fileName = "offline-before.png", mediaType = "image/png", sizeBytes = photo.Length, checksumSha256 = checksum
+                    purpose = "BEFORE",
+                    projectId = state.Source.Project,
+                    targetId = start.TaskId,
+                    fileName = "offline-before.png",
+                    mediaType = "image/png",
+                    sizeBytes = photo.Length,
+                    checksumSha256 = checksum
                 }
             }, 201);
             var uploadPath = "/api/v1/uploads/" + uploadSession.GetProperty("id").GetGuid();

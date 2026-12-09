@@ -615,7 +615,7 @@ if (-not (Test-Path $ciFile)) {
 $ciContent = Get-Content $ciFile -Raw -Encoding UTF8
 
 # 3. Triggers verification
-$requiredTriggers = @("pull_request", "push", "workflow_dispatch")
+$requiredTriggers = @("pull_request", "push", "schedule", "workflow_dispatch")
 foreach ($trigger in $requiredTriggers) {
     if ($ciContent -notmatch "(?m)^\s*$([regex]::Escape($trigger)):") {
         $errors += "CI workflow missing required trigger: '$trigger'"
@@ -627,7 +627,7 @@ if ($ciContent -match 'pull_request_target') {
     $errors += "CI workflow must not use 'pull_request_target' due to security elevation risk."
 }
 
-$requiredBranches = @("develop", "main", "anh", "anh-review", "huy", "huy-review")
+$requiredBranches = @("develop", "main", "anh", "anh-review", "huy", "huy-review", "deploy")
 $pushBranches = @()
 if ($ciContent -match '(?m)^  push:\s*\r?\n    branches:\s*\[([^\]]+)\]') {
     $pushBranches = @($Matches[1] -split ',' | ForEach-Object { $_.Trim().Trim('"', "'") })
@@ -725,12 +725,22 @@ if (-not $integrationMatch.Success) {
     }
 }
 
+# Keep the two matrices and their aggregate checks on the same events.
+# Match the full condition so accidental exclusions fail verification.
+$fullCiCondition = 'github.event_name != ''push'' || contains(fromJSON(''["refs/heads/develop","refs/heads/main","refs/heads/deploy"]''), github.ref)'
+$matrixCondition = '    if: ${{ ' + $fullCiCondition + ' }}'
+$aggregateCondition = '    if: ${{ always() && (' + $fullCiCondition + ') }}'
+
 foreach ($spec in @(
     @{ Job = 'api'; Matrix = 'api_lane'; Check = 'API tests'; Count = 9; Verifier = 'Verify-ApiLanes.ps1'; Prefix = 'api' },
     @{ Job = 'integration'; Matrix = 'integration_lane'; Check = 'SQL integration tests'; Count = 10; Verifier = 'Verify-SqlLanes.ps1'; Prefix = 'integration' }
 )) {
     $matrix = [regex]::Match($ciContent, "(?ms)^ {2}$($spec.Matrix):\s*\r?\n(?<body>.*?)(?=^ {2}\S|\z)").Groups['body'].Value
     $job = [regex]::Match($ciContent, "(?ms)^ {2}$($spec.Job):\s*\r?\n(?<body>.*?)(?=^ {2}\S|\z)").Groups['body'].Value
+    if (($matrix -split '\r?\n') -cnotcontains $matrixCondition -or
+        ($job -split '\r?\n') -cnotcontains $aggregateCondition) {
+        $errors += "The $($spec.Check) matrix and aggregate must share the full CI event and branch scope."
+    }
     $laneIds = if ($spec.Job -eq 'api') {
         [regex]::Matches($matrix, '(?m)^\s*- lane: (?<id>\d+)\s*$') | ForEach-Object { [int]$_.Groups['id'].Value }
     } elseif ($matrix -match '(?m)^\s*lane: \[([0-9, ]+)\]') {
@@ -742,7 +752,7 @@ foreach ($spec in @(
         $errors += "The $($spec.Matrix) job needs all $($spec.Count) lanes, fail-fast disabled and required TRX uploads."
     }
     if ($job -notmatch "(?m)^ {4}name: $($spec.Check)\s*$" -or
-        $job -notmatch "needs:\s*\[$($spec.Matrix)\]" -or $job -notmatch '(?m)^ {4}if: always\(\)' -or
+        $job -notmatch "needs:\s*\[$($spec.Matrix)\]" -or
         $job -notmatch [regex]::Escape($spec.Verifier) -or
         $job -notmatch "needs\.$($spec.Matrix)\.result.*success") {
         $errors += "The $($spec.Check) check must always require successful lanes and reconcile executed identities."

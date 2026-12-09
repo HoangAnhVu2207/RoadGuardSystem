@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.ApiTests.Infrastructure;
 using RoadGuardSystem.BusinessObjects.Files;
@@ -15,6 +17,7 @@ using RoadGuardSystem.DTOs.Repairs;
 using RoadGuardSystem.Repositories;
 using RoadGuardSystem.Repositories.Repairs;
 using RoadGuardSystem.Services.Offline;
+using RoadGuardSystem.Services.Files;
 using RoadGuardSystem.TestFixtures;
 using Xunit;
 
@@ -40,6 +43,36 @@ public sealed partial class ND01OriginalWindowHttpTests
         var route = itemPath + $"/tasks/{state.First.TaskId}/late-claims";
         var before = (await Read(pm, itemPath)).GetProperty("version").GetString();
         var start = state.Operation;
+        OfflineOperationInput? pendingAssessment = null;
+        var capture = Guid.NewGuid();
+        var photo = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1ioAAAAASUVORK5CYII=");
+        var checksum = Convert.ToHexString(SHA256.HashData(photo)).ToLowerInvariant();
+        if (decision.StartsWith("PENDING_BEFORE", StringComparison.Ordinal))
+        {
+            workClock.Current = state.Expiry.AddMinutes(-2);
+            var stored = await db.Set<RepairMeasurementAssessment>().AsNoTracking().SingleAsync(x => x.ItemId == state.Item);
+            var assessmentId = Guid.NewGuid();
+            var storedInput = JsonSerializer.Deserialize<RepairMeasurementAssessmentInput>(stored.PayloadJson, JourneyJson)!;
+            var assessment = storedInput with
+            {
+                OriginId = assessmentId, DeviceId = state.Device.DeviceId,
+                StopConditions = decision == "PENDING_BEFORE_INELIGIBLE" ? new() { ["DANGER"] = true } : storedInput.StopConditions,
+                Evidence = [new(capture, null, "BEFORE", checksum, "image/png", workClock.Current, "position and depth", photo.Length)]
+            };
+            pendingAssessment = start with
+            {
+                OriginId = assessmentId, EffectId = assessmentId, Kind = "REPAIR_ASSESSMENT",
+                CorePayloadHash = RepairCoreHash.Assessment(start.TaskId, state.Item, state.Source.Crew, assessment),
+                Repair = new(state.Item, "assessment", Assessment: assessment)
+            };
+            var startInput = start.Repair!.Start! with { AssessmentId = assessmentId, ClaimedAt = workClock.Current.Value.AddSeconds(-1) };
+            start = start with
+            {
+                Dependencies = [assessmentId],
+                CorePayloadHash = RepairCoreHash.ExecutionStart(start.TaskId, state.Item, state.Source.Crew, startInput),
+                Repair = new(state.Item, "execution-start", Start: startInput)
+            };
+        }
         var endId = Guid.NewGuid();
         var end = new RepairExecutionFinishInput(endId, start.EffectId, start.Repair!.Start!.ClaimedAt.AddTicks(1), state.Device.DeviceId);
         var finish = start with
@@ -52,20 +85,89 @@ public sealed partial class ND01OriginalWindowHttpTests
             Repair = new(state.Item, "execution-finish", Finish: end)
         };
         var batchId = Guid.NewGuid();
+        OfflineOperationInput[] operations = pendingAssessment is null ? [start, finish] : [pendingAssessment, start, finish];
         var manifest = OfflineWorkflowEngine.CanonicalManifest(state.Source.Project, batchId, state.Device.Id,
-            [OfflineWorkflowEngine.Describe(start), OfflineWorkflowEngine.Describe(finish)]);
-        var batch = new OfflineSignedBatchInput(batchId, state.Device.Id, [start, finish], OfflinePackageAuthentication.SignClaim(manifest, state.Keys));
+            operations.Select(OfflineWorkflowEngine.Describe).ToArray());
+        var batch = new OfflineSignedBatchInput(batchId, state.Device.Id, operations, OfflinePackageAuthentication.SignClaim(manifest, state.Keys));
+        var syncPath = root + "/offline/sync";
+        if (pendingAssessment is not null)
+        {
+            var firstSync = await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, syncPath, batch), 200);
+            var staged = firstSync.GetProperty("items");
+            Assert.Equal("evidence_upload_required", staged[0].GetProperty("code").GetString());
+            Assert.Equal("dependency_not_committed", staged[1].GetProperty("code").GetString());
+            Assert.All(staged.EnumerateArray(), x => Assert.False(x.GetProperty("durableAcknowledgment").GetBoolean()));
+            var admissionId = staged[0].GetProperty("admission").GetProperty("id").GetGuid();
+            var uploadSession = await Send(crew, "/api/v1/offline/uploads", new
+            {
+                admissionId, captureOriginId = capture,
+                upload = new
+                {
+                    purpose = "BEFORE", projectId = state.Source.Project, targetId = start.TaskId,
+                    fileName = "offline-before.png", mediaType = "image/png", sizeBytes = photo.Length, checksumSha256 = checksum
+                }
+            }, 201);
+            var uploadPath = "/api/v1/uploads/" + uploadSession.GetProperty("id").GetGuid();
+            var urls = await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, uploadPath + "/part-urls", new { partNumbers = new[] { 1 } }), 200);
+            using var storage = new HttpClient();
+            using var bytes = new ByteArrayContent(photo);
+            using var put = await storage.PutAsync(urls.GetProperty("parts")[0].GetProperty("url").GetString(), bytes);
+            Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+            var session = await Read(crew, uploadPath);
+            await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, uploadPath + "/complete", new
+            { parts = new[] { new { partNumber = 1, eTag = put.Headers.ETag!.Tag } }, checksumSha256 = checksum },
+                session.GetProperty("version").GetString()), 202);
+            workClock.Current = state.Expiry.AddSeconds(1);
+            await using (var services = factory.Services.CreateAsyncScope())
+                await services.ServiceProvider.GetRequiredService<IUploadService>().ProcessOneVerificationAsync();
+            Assert.Equal("VERIFIED", (await Read(crew, uploadPath)).GetProperty("status").GetString());
+        }
         workClock.Current = state.Expiry.AddSeconds(1);
-        var synced = await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, root + "/offline/sync", batch), 200);
-        Assert.Equal("fast_track_offline_authority_not_activated", synced.GetProperty("items")[0].GetProperty("code").GetString());
-        Assert.Equal("dependency_not_committed", synced.GetProperty("items")[1].GetProperty("code").GetString());
-        Assert.All(synced.GetProperty("items").EnumerateArray(), x => Assert.False(x.GetProperty("durableAcknowledgment").GetBoolean()));
+        var synced = (await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, syncPath, batch), 200)).GetProperty("items");
+        var startIndex = pendingAssessment is null ? 0 : 1;
+        if (pendingAssessment is not null)
+        {
+            Assert.True(synced[0].GetProperty("durableAcknowledgment").GetBoolean(), synced[0].GetRawText());
+            var binding = await db.Set<OfflineOperationBinding>().AsNoTracking().SingleAsync(x => x.OriginId == start.OriginId);
+            var admission = await db.Set<OfflineOperationAdmission>().AsNoTracking().SingleAsync(x => x.BindingId == binding.Id);
+            Assert.Equal(state.Expiry.AddMinutes(-2), binding.FirstServerReceivedAt);
+            Assert.Equal(state.Expiry.AddMinutes(-2), admission.AdmittedAt);
+            Assert.Equal(state.Expiry.AddSeconds(1), synced[startIndex].GetProperty("serverReceivedAt").GetDateTimeOffset());
+            before = (await Read(pm, itemPath)).GetProperty("version").GetString();
+        }
+        Assert.Equal(decision == "PENDING_BEFORE_INELIGIBLE" ? "fast_track_prerequisites_not_met" : "fast_track_offline_authority_not_activated",
+            synced[startIndex].GetProperty("code").GetString());
+        Assert.Equal("dependency_not_committed", synced[startIndex + 1].GetProperty("code").GetString());
+        Assert.False(synced[startIndex].GetProperty("durableAcknowledgment").GetBoolean());
+        Assert.DoesNotContain("fastTrackExpiryOnly", synced[startIndex].GetRawText());
+        Assert.False(synced[startIndex + 1].GetProperty("durableAcknowledgment").GetBoolean());
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(route)).StatusCode);
         await Send(supervisor, route, new RepairLateClaimCreateInput(start.OriginId, "late signed start"), 403);
         await Send(pm, route, new RepairLateClaimCreateInput(start.OriginId, "late signed start"), 403);
         await Send(crew, route, new { startOriginId = start.OriginId, explanation = "Reject unknown bypass field", force = true }, 400);
         await Send(crew, route, new RepairLateClaimCreateInput(Guid.NewGuid(), "no retained source"), 409, code: "late_claim_source_invalid");
         var create = new RepairLateClaimCreateInput(start.OriginId, "Declare completed work; original UTC cannot be established");
+        if (decision is "PENDING_BEFORE_INELIGIBLE" or "PENDING_BEFORE_POLICY_REVOKED" or "PENDING_BEFORE_DEVICE_REVOKED")
+        {
+            if (decision == "PENDING_BEFORE_POLICY_REVOKED")
+            {
+                var binding = await db.Set<RepairFieldTaskBinding>().SingleAsync(x => x.ItemId == state.Item);
+                var policy = await db.Set<RepairPolicyRevision>().Include(x => x.Revocations)
+                    .SingleAsync(x => x.Id == binding.PolicyRevisionId);
+                policy.Revoke(Guid.NewGuid(), state.Source.Pm, UserRoleCode.ProjectManager, "Policy revoked after replay", workClock.Current.Value);
+                await db.SaveChangesAsync();
+            }
+            if (decision == "PENDING_BEFORE_DEVICE_REVOKED")
+            {
+                db.Add(OfflineDeviceRevocation.Record(Guid.NewGuid(), state.Source.Project, state.Device.Id,
+                    state.Source.Pm, workClock.Current.Value, "Device retired after replay"));
+                await db.SaveChangesAsync();
+            }
+            await Send(crew, route, create, 409, code: "late_claim_source_invalid");
+            Assert.False(await db.Set<RepairLateClaim>().AnyAsync(x => x.ItemId == state.Item));
+            Assert.False(await db.Set<RepairExecutionStart>().AnyAsync(x => x.ItemId == state.Item));
+            return;
+        }
         var createKey = Guid.NewGuid().ToString();
         var draft = await Send(crew, route, create, 201, createKey);
         var id = draft.GetProperty("id").GetGuid(); var claimPath = route + "/" + id;
@@ -92,7 +194,7 @@ public sealed partial class ND01OriginalWindowHttpTests
         version = supplemented.GetProperty("version").GetString()!;
         var after = await upload(state.Source.Project, state.First.TaskId, state.Source.Crew, "AFTER", "image/jpeg");
         var complete = new RepairLateClaimSubmitInput(endId, true, "Source declaration and actual verified AFTER ready",
-            [new(after.Id, after.Checksum, DateTimeOffset.UtcNow)]);
+            [new(after.Id, after.Checksum, pendingAssessment is null ? DateTimeOffset.UtcNow : workClock.Current.Value)]);
         await Send(crew, claimPath + "/submissions", complete with { FinishOriginId = Guid.NewGuid() }, 409, etag: "\"" + version + "\"", code: "late_claim_source_invalid");
         var ready = await Send(crew, claimPath + "/submissions", complete, 201, etag: "\"" + version + "\"");
         Assert.Empty(ready.GetProperty("history")[3].GetProperty("missingReasons").EnumerateArray());
@@ -135,7 +237,9 @@ public sealed partial class ND01OriginalWindowHttpTests
         Assert.Equal(0, await db.Set<RepairAttempt>().CountAsync(x => x.ItemId == state.Item));
         Assert.Equal(0, await db.Set<RepairAttemptReview>().CountAsync(x => x.ItemId == state.Item));
         Assert.Equal(5, await db.AuditLogs.CountAsync(x => x.EntityId == id && x.EventType.StartsWith("repair_late_claim_")));
-        Assert.All(await db.Set<OfflineOperationResult>().AsNoTracking().Where(x => x.ProjectId == state.Source.Project).ToArrayAsync(), x => Assert.False(x.DurableAck));
+        var acknowledged = await db.Set<OfflineOperationResult>().AsNoTracking()
+            .Where(x => x.ProjectId == state.Source.Project && x.DurableAck).Select(x => x.OriginId).ToArrayAsync();
+        Assert.Equal(pendingAssessment is null ? [] : new[] { pendingAssessment.OriginId }, acknowledged);
         Assert.False(db.Database.HasPendingModelChanges());
         var immutable = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.RepairLateClaimEntries SET Reason='rewrite' WHERE ClaimId={id}"));
         Assert.Equal(51184, immutable.Number);

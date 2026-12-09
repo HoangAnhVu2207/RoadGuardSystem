@@ -146,7 +146,7 @@ public sealed partial class OfflineWorkflowRepository
                 {
                     outcomes.Add(operation.OriginId, await RetainFailureAsync(command, input.SourceDeviceRegistrationId,
                         staged.Batch, admission, operation, rejected.Code == "stale_snapshot" ? "STALE_SNAPSHOT" : "CONFLICT",
-                        rejected.Code, currentGuard, imported, algorithms, input, cancellationToken));
+                        rejected.Code, currentGuard, imported, algorithms, input, cancellationToken, rejected.FastTrackExpiryOnly));
                 }
                 remaining.Remove(operation);
             }
@@ -335,14 +335,15 @@ public sealed partial class OfflineWorkflowRepository
     private async Task<OfflineOperationResult> RetainFailureAsync(OfflineWorkflowCommand command, Guid sourceRegistration,
         OfflineSyncBatch batch, OfflineOperationAdmission admission, OfflineOperationData operation, string state, string code,
         Func<CancellationToken, Task> currentGuard, OfflinePackageImportData? imported,
-        OfflineWorkflowAlgorithms algorithms, OfflineSignedBatchData input, CancellationToken cancellationToken)
+        OfflineWorkflowAlgorithms algorithms, OfflineSignedBatchData input, CancellationToken cancellationToken, bool fastTrackExpiryOnly = false)
         => await OwnTransactionAsync(async token =>
         {
             await currentGuard(token);
             if (imported is null) await GuardSyncSourceAsync(command, sourceRegistration, token);
             else await GuardImportTransportAsync(command, algorithms, input, imported, token);
+            var outcome = fastTrackExpiryOnly ? OfflineAdmissionRejectedException.FastTrackExpiryOnlyOutcome : "{}";
             var result = OfflineOperationResult.Record(Guid.NewGuid(), command.ProjectId, batch.Id, admission.Id, operation.OriginId,
-                null, state, code, "UNCERTAIN", "UNKNOWN", operation.ClaimedFinishedAt, null, "{}", null, clock.GetUtcNow());
+                null, state, code, "UNCERTAIN", "UNKNOWN", operation.ClaimedFinishedAt, null, outcome, null, clock.GetUtcNow());
             db.Add(result); await db.SaveChangesAsync(token); return result;
         }, cancellationToken);
 
@@ -394,5 +395,6 @@ public sealed partial class OfflineWorkflowRepository
     private static OfflineItemFact ItemView(OfflineOperationResult result, string kind, Guid canonicalId)
         => new(result.OriginId, kind, result.State, result.Code, result.EffectId, canonicalId == Guid.Empty ? null : canonicalId, result.DurableAck, result.RecordedAt,
             result.TimeProvenance, result.SyncLateness, result.ClaimedFinishedAt, result.VerifiedFinishedAt,
-            result.VerifiedFinishedAt?.AddHours(24), JsonSerializer.Deserialize<JsonElement>(result.OutcomeJson, Json));
+            result.VerifiedFinishedAt?.AddHours(24), JsonSerializer.Deserialize<JsonElement>(
+                result.DurableAck ? result.OutcomeJson : "{}", Json));
 }

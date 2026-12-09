@@ -9,6 +9,7 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.ApiTests.Infrastructure;
 using RoadGuardSystem.BusinessObjects.Offline;
 using RoadGuardSystem.BusinessObjects.Repairs;
+using RoadGuardSystem.DTOs.Repairs;
 using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.Repositories.Offline;
 using RoadGuardSystem.Repositories.Repairs;
@@ -47,6 +48,10 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
     [Theory]
     [InlineData("ACCEPT_RESULT")]
     [InlineData("REJECT")]
+    [InlineData("PENDING_BEFORE")]
+    [InlineData("PENDING_BEFORE_INELIGIBLE")]
+    [InlineData("PENDING_BEFORE_POLICY_REVOKED")]
+    [InlineData("PENDING_BEFORE_DEVICE_REVOKED")]
     public Task LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(string decision)
         => Run(false, scenario: "LATE_CLAIM_" + decision);
 
@@ -145,6 +150,11 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
                 Assert.True(result.GetProperty("durableAcknowledgment").GetBoolean(), result.GetRawText());
                 Assert.Equal(state.Operation.EffectId, result.GetProperty("effectId").GetGuid());
                 Assert.Equal("UNCERTAIN", result.GetProperty("timeProvenance").GetString());
+                var claimRoute = $"/api/v1/projects/{source.Project}/repair-packages/{state.Package}/items/{state.Item}/tasks/{state.First.TaskId}/late-claims";
+                using var claim = await H5OfflinePositiveHttpTests.PostAsync(client, claimRoute,
+                    new RepairLateClaimCreateInput(state.Operation.OriginId, "Already committed"));
+                Assert.Equal(HttpStatusCode.Conflict, claim.StatusCode);
+                Assert.Equal("late_claim_binding_not_current", (await claim.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
                 using var receiptResponse = await client.GetAsync($"/api/v1/projects/{source.Project}/offline/origins/{state.Operation.OriginId}");
                 Assert.Equal(HttpStatusCode.OK, receiptResponse.StatusCode);
                 var receipt = await receiptResponse.Content.ReadFromJsonAsync<JsonElement>();

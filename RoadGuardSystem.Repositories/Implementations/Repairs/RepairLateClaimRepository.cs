@@ -87,6 +87,11 @@ public sealed partial class RepairLateClaimRepository(RoadGuardDbContext db, Ide
             var source = await Sources(binding, input.StartOriginId, null, ct);
             if (await Claims.AnyAsync(x => x.BindingId == binding.Id && x.StartOriginId == input.StartOriginId, ct))
                 Deny(409, "late_claim_exists");
+            if ((source.Start.Binding.FirstServerReceivedAt < source.View.OriginalWindowEnd ||
+                source.Start.Admission.AdmittedAt < source.View.OriginalWindowEnd) &&
+                (await db.Set<OfflineDeviceRevocation>().AnyAsync(x => x.DeviceRegistrationId == source.Start.Device.Id, ct) ||
+                 !await db.Set<RepairPolicyRevision>().AnyAsync(x => x.Id == binding.PolicyRevisionId && !x.Revocations.Any(), ct)))
+                Deny(409, "late_claim_source_invalid");
             var row = new RepairLateClaim(Guid.NewGuid(), scope.ProjectId, scope.PackageId, scope.ItemId, binding.Id,
                 scope.TaskId, binding.AssignmentId, binding.CrewId, input.StartOriginId, source.Start.Binding.Id,
                 source.Start.Admission.BatchId, source.Start.Admission.Id, clock.GetUtcNow());

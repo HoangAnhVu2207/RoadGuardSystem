@@ -6,6 +6,7 @@ using RoadGuardSystem.BusinessObjects.Clocks;
 using RoadGuardSystem.BusinessObjects.Offline;
 using RoadGuardSystem.BusinessObjects.Repairs;
 using RoadGuardSystem.Repositories.Inspections;
+using RoadGuardSystem.Repositories.Offline;
 using RoadGuardSystem.Repositories.Repairs;
 
 namespace RoadGuardSystem.Repositories.Implementations.Repairs;
@@ -99,7 +100,8 @@ public sealed partial class RepairWorkflowRepository : IRepairExecutionRepositor
                 var policy = await db.Set<RepairPolicyRevision>().AsNoTracking().Include(row => row.Measurements).Include(row => row.Revocations)
                     .SingleOrDefaultAsync(row => row.Id == binding.PolicyRevisionId, ct);
                 var authorization = await db.Set<RepairExecutionAuthorization>().AsNoTracking().SingleOrDefaultAsync(row => row.Id == binding.AuthorizationId, ct);
-                if (offlineRepairContext is not null)
+                DateTimeOffset? expiredWindowCheckAt = null;
+                if (offlineRepairContext is { } offline)
                 {
                     // Signed claims prove origin, not UTC. Admit only while the server can establish
                     // that the immutable original entitlement is still open; late imports cannot backdate it.
@@ -109,17 +111,38 @@ public sealed partial class RepairWorkflowRepository : IRepairExecutionRepositor
                         throw new Denied(409, "fast_track_offline_time_unproven");
                     offlineFtExpiry = originalExpiry;
                     if (admissionTime >= originalExpiry)
-                        Deny(409, "fast_track_offline_authority_not_activated");
+                    {
+                        var proof = offline.Command.Admission;
+                        var receivedBeforeExpiry = proof.GrantId is null && await
+                            (from admission in db.Set<OfflineOperationAdmission>().AsNoTracking()
+                             join bindingRow in db.Set<OfflineOperationBinding>().AsNoTracking() on admission.BindingId equals bindingRow.Id
+                             where admission.Id == proof.AdmissionId &&
+                                 (admission.AdmittedAt < originalExpiry || bindingRow.FirstServerReceivedAt < originalExpiry)
+                             select admission.Id).AnyAsync(ct);
+                        if (!receivedBeforeExpiry) Deny(409, OfflineAdmissionRejectedException.FastTrackExpiryCode);
+                        // Only the authorization window is evaluated at an in-window instant. START is rejected below.
+                        expiredWindowCheckAt = originalExpiry.AddTicks(-1);
+                    }
                     if (admissionTime < originalStart || command.Input.ClaimedAt < originalStart ||
                         command.Input.ClaimedAt > admissionTime ||
+                        (expiredWindowCheckAt.HasValue && command.Input.ClaimedAt >= originalExpiry) ||
                         authorization.FirstStartOriginId != assessment.FirstStartId ||
                         obligation.OriginalCrewFirstStartId != assessment.FirstStartId)
                         Deny(409, "fast_track_offline_time_source_conflict");
                 }
                 await db.Entry(assessment).Collection(row => row.Measurements).LoadAsync(ct);
-                var missing = await RepairFtEligibility.Missing(db, clock, item, binding, assessment, policy, authorization, coverage, ct);
+                var missing = await RepairFtEligibility.Missing(db, clock, item, binding, assessment, policy, authorization, coverage,
+                    ct, expiredWindowCheckAt);
                 if (missing.Length != 0) Deny(409, coverage.State == "UNKNOWN_OWNER_MAPPING" ? "fast_track_coverage_mapping_unknown" :
                     coverage.State == "TEST_ONLY_MAPPING" ? "test_only_source_not_executable" : "fast_track_prerequisites_not_met");
+                if (expiredWindowCheckAt.HasValue)
+                {
+                    if (!await db.FieldInspectionTasks.AnyAsync(row => row.Id == binding.TaskId &&
+                        row.Status == FieldInspectionTaskStatus.InProgress, ct))
+                        Deny(409, "field_first_start_required");
+                    throw new OfflineAdmissionRejectedException(409, OfflineAdmissionRejectedException.FastTrackExpiryCode)
+                    { FastTrackExpiryOnly = true };
+                }
                 eligibilityId = Guid.NewGuid();
                 db.Add(new RepairEligibilityAssessment(eligibilityId.Value, item.ProjectId, item.Id, binding.Id, assessment.Id,
                     obligation.Scope.PhysicalRoadId, policy!.Id, binding.PolicyContentHash!, RepairFactState.Confirmed, RepairFactState.Confirmed,
@@ -131,7 +154,8 @@ public sealed partial class RepairWorkflowRepository : IRepairExecutionRepositor
             if (native.Status != FieldInspectionTaskStatus.InProgress) Deny(409, "field_first_start_required");
             var now = clock.GetUtcNow(); var id = RepairEffectId();
             if (offlineFtExpiry is DateTimeOffset expiry && now >= expiry)
-                Deny(409, "fast_track_offline_authority_not_activated");
+                throw new OfflineAdmissionRejectedException(409, OfflineAdmissionRejectedException.FastTrackExpiryCode)
+                { FastTrackExpiryOnly = offlineRepairContext is { Command.Admission.GrantId: null } };
             if (discoveryAdmission is not null && now >= discoveryAdmission.ExpiresAt)
                 Deny(409, "field_observation_grant_not_active");
             var admittedTime = RepairExecutionTime(now);

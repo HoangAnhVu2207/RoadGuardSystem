@@ -34,13 +34,11 @@ internal static class RepairLateClaimSource
             x.FirstStartId == input.FieldFirstStartId, token);
         if (authorization?.VerifiedStartedAt is not { } from || authorization.ExpiresAt is not { } to ||
             authorization.TimeProvenance == RepairTimeProvenance.Uncertain || authorization.FirstStartOriginId != input.FieldFirstStartId ||
-            assessment is null || start.Binding.FirstServerReceivedAt < to || start.Admission.AdmittedAt < to ||
+            assessment is null ||
             !await db.Set<FieldTaskStartOrigin>().AnyAsync(x => x.Id == input.FieldFirstStartId && x.ProjectId == task.ProjectId &&
                 x.TaskId == task.TaskId && x.AssignmentId == task.AssignmentId && x.OriginalActorId == task.CrewId &&
                 x.VerifiedOriginalAt == from && x.ContentHash == authorization.FirstStartPayloadHash, token) ||
-            !await db.Set<OfflineOperationResult>().AnyAsync(x => x.AdmissionId == start.Admission.Id &&
-                x.BatchId == start.Admission.BatchId && x.ProjectId == task.ProjectId && x.OriginId == origin &&
-                x.State == "CONFLICT" && x.Code == "fast_track_offline_authority_not_activated" && !x.DurableAck, token) ||
+            !await HasExpiredStartAsync(db, start, to, token) ||
             await db.Set<FieldInspectionOperationOrigin>().AnyAsync(x => x.ProjectId == task.ProjectId && x.OriginId == origin, token) ||
             await db.Set<RepairExecutionStart>().AnyAsync(x => x.Id == start.Binding.EffectId, token)) return null;
         var view = new RepairLateClaimSourceView(start.Binding.Id, start.Admission.BatchId, start.Admission.Id,
@@ -67,6 +65,22 @@ internal static class RepairLateClaimSource
             };
         }
         return new(view, start, finish);
+    }
+
+    private static async Task<bool> HasExpiredStartAsync(RoadGuardDbContext db, Signed start,
+        DateTimeOffset expiry, CancellationToken token)
+    {
+        var results = db.Set<OfflineOperationResult>().Where(x => x.ProjectId == start.Binding.ProjectId &&
+            x.OriginId == start.Binding.OriginId);
+        if (await results.AnyAsync(x => x.DurableAck, token)) return false;
+        var failed = results.Where(x => x.AdmissionId == start.Admission.Id && x.BatchId == start.Admission.BatchId &&
+            x.State == "CONFLICT" && x.Code == OfflineAdmissionRejectedException.FastTrackExpiryCode &&
+            !x.DurableAck && x.RecordedAt >= expiry);
+        if (start.Binding.FirstServerReceivedAt >= expiry && start.Admission.AdmittedAt >= expiry)
+            return await failed.AnyAsync(token);
+
+        return start.Admission.GrantId is null && await failed.AnyAsync(
+            x => x.OutcomeJson == OfflineAdmissionRejectedException.FastTrackExpiryOnlyOutcome, token);
     }
 
     private static async Task<bool> DependsOnAsync(RoadGuardDbContext db, RepairFieldTaskBinding task,

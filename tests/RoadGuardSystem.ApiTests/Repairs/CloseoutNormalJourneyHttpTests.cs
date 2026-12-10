@@ -65,6 +65,9 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
     {
         await using var db = sql.CreateDbContext();
         var source = await GenuineProtectedSource.Seed(db, sql);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE [Defects] SET [Geometry]=geometry::Point(500000,0,32648) WHERE [Id]={source.Defect}");
+        db.ChangeTracker.Clear();
         var expectedTiming = noContinuity ? "INSUFFICIENT" : "CONSISTENT_UNDER_ASSUMPTIONS";
         var timeline = anchored ? new AnchorClock(DateTimeOffset.UtcNow.AddMinutes(-2)) : null;
         await using var ownedMinio = signedOffline ? await OwnedWebMinio.StartAsync(createBucket: true) : null;
@@ -217,6 +220,9 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
             await db.SaveChangesAsync(); upload.StartVerification(Convert.ToBase64String(upload.RowVersion), now);
             await db.SaveChangesAsync(); upload.MarkVerified(); await db.SaveChangesAsync(); db.ChangeTracker.Clear();
         }
+        var capturedAt = invalidAfter == "BEFORE_CLAIMED_FINISH"
+            ? DateTimeOffset.UtcNow.AddDays(-1) : timeline?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+        var hasComparableGps = !signedOffline || anchored;
         var submission = await Send(crew, taskPath + "/submissions", new
         {
             originId = Guid.NewGuid(),
@@ -226,7 +232,8 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
             measurements = new[] { new { sampleId = "depth", type = "DepressionDepth", value = 0, state = "KNOWN", dimension = "LENGTH",
                 unit = "mm", locationReason = "on road", instrument = "depth gauge", method = "depth measurement" } },
             evidence = invalidAfter == "MISSING_AFTER" ? Array.Empty<object>() : new object[] { new { captureOriginId = Guid.NewGuid(), fileId = after.Id, purpose = "AFTER", checksumSha256 = after.Checksum,
-                mediaType = after.MimeType, capturedAt = invalidAfter == "BEFORE_CLAIMED_FINISH" ? DateTimeOffset.UtcNow.AddDays(-1) : timeline?.GetUtcNow() ?? DateTimeOffset.UtcNow, attemptChecklist = "POST_REPAIR_CAPTURE" } },
+                mediaType = after.MimeType, capturedAt, attemptChecklist = "POST_REPAIR_CAPTURE",
+                coordinates = !hasComparableGps ? null : new { longitude = 105.0012, latitude = 0, accuracyMeters = 4, source = "GPS", acquiredAt = capturedAt } } },
             locationProof = new
             {
                 kind = "POSITION_CHECKLIST",
@@ -254,6 +261,22 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
             return JsonDocument.Parse(a).RootElement.Clone();
         }
         var atIntake = await ReadSubmission(submissionId);
+        var comparison = atIntake.GetProperty("locationComparison");
+        Assert.Equal(100, comparison.GetProperty("thresholdMeters").GetDouble());
+        Assert.Equal(hasComparableGps ? "OUTSIDE_THRESHOLD" : "NOT_COMPARABLE", comparison.GetProperty("status").GetString());
+        if (hasComparableGps)
+        {
+            Assert.InRange(comparison.GetProperty("distanceMeters").GetDouble(), 132, 135);
+            Assert.Equal("AFTER_EVIDENCE_GPS", comparison.GetProperty("source").GetString());
+            Assert.Equal(signedOffline ? "SIGNED_CLAIMED_EXECUTION" : "VERIFIED_EXECUTION", comparison.GetProperty("timeBasis").GetString());
+            await using var dispatchScope = factory.Services.CreateAsyncScope();
+            var dispatch = new RoadGuardSystem.Services.Messaging.H6NotificationDispatchService(dispatchScope.ServiceProvider.GetRequiredService<RoadGuardSystem.Repositories.Messaging.IH6NotificationDispatchRepository>());
+            for (var i = 0; i < 20; i++) { if ((await dispatch.ProcessOneAsync()).Status == "IDLE") break; }
+            var alert = await db.Notifications.AsNoTracking().SingleAsync(x =>
+                x.RecipientUserId == source.Pm && x.SourceEntityId == binding.TaskId && x.Body.Contains("GPS của ảnh sau sửa"));
+            var alertScope = await pm.GetFromJsonAsync<JsonElement>($"/api/v1/notifications/{alert.Id}/scope");
+            Assert.Equal(submissionId, alertScope.GetProperty("submissionId").GetGuid());
+        }
         if (invalidAfter is null) Assert.Contains(atIntake.GetProperty("missingReasons").EnumerateArray(), x => x.GetString() == "AFTER_ATTEMPT_BINDING_UNAVAILABLE");
         Assert.False(atIntake.GetProperty("currentRepair").GetProperty("isEffectiveSubmission").GetBoolean());
         Assert.Equal(0, atIntake.GetProperty("locationProof").GetProperty("observedChainageMeters").GetDouble());
@@ -347,8 +370,11 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
             using (var offlineStale = await Send(pmWeb, executionPath + "/attempts/reviews", acceptBody, Guid.NewGuid().ToString(), "\"AAAAAAAAAAA=\""))
                 Assert.Equal(HttpStatusCode.Conflict, offlineStale.StatusCode);
             var priorSubmissionId = submissionId;
-            using var supplementReview = await Send(pmWeb, executionPath + "/attempts/reviews", new RepairAttemptReviewInput(submissionId, "SUPPLEMENT", "Bổ sung đối soát hồ sơ trước khi xác nhận kết quả Offline"), Guid.NewGuid().ToString(), await Version(pm, itemPath));
+            const string reworkReason = "Kiểm tra lại vị trí sửa trước khi nộp hồ sơ";
+            using var supplementReview = await Send(pmWeb, executionPath + "/attempts/reviews", new RepairAttemptReviewInput(submissionId, "SUPPLEMENT", reworkReason), Guid.NewGuid().ToString(), await Version(pm, itemPath));
             Assert.Equal(HttpStatusCode.Created, supplementReview.StatusCode);
+            var crewRework = (await freshCrew.GetFromJsonAsync<JsonElement>(taskPath)).GetProperty("repairContext").GetProperty("attempt").GetProperty("review");
+            Assert.Equal(reworkReason, crewRework.GetProperty("reason").GetString());
             var originalPayload = await db.Set<RoadGuardSystem.BusinessObjects.Inspections.FieldInspectionSubmission>().AsNoTracking().SingleAsync(x => x.Id == submissionId);
             var supplementPayload = System.Text.Json.Nodes.JsonNode.Parse(originalPayload.PayloadJson)!.AsObject();
             supplementPayload["originId"] = Guid.NewGuid(); supplementPayload["parentSubmissionId"] = submissionId;
@@ -474,7 +500,13 @@ public sealed class CloseoutNormalJourneyHttpTests : IAsyncLifetime
             Assert.Equal(reason, historicReview.GetProperty("reason").GetString());
             Assert.True(historicReview.GetProperty("current").GetBoolean());
         }
-        await RequestSupplement("Bổ sung ảnh xác nhận phạm vi sửa");
+        using var successor = await Send(pm, itemPath + "/normal-successors",
+            new RepairNormalContinuationInput("Thi công tại vị trí đã giao", "v1", "Đã thi công ở vị trí khác", null),
+            Guid.NewGuid().ToString(), await Version(pm, itemPath));
+        Assert.Equal(HttpStatusCode.Conflict, successor.StatusCode);
+        Assert.Equal("submitted_or_finished_history_requires_intake_review",
+            (await successor.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        await RequestSupplement("Kiểm tra lại tọa độ ảnh của lần sửa hiện tại");
         var supplementReviewRead = await ReadSubmission(submissionId);
         Assert.Equal("SUPPLEMENT", supplementReviewRead.GetProperty("currentRepair").GetProperty("reviewDecision").GetString());
 

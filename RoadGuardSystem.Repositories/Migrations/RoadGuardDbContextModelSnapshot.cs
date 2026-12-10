@@ -2507,6 +2507,12 @@ namespace RoadGuardSystem.cRepositories.Migrations
                     b.Property<byte>("Status")
                         .HasColumnType("tinyint");
 
+                    b.Property<double?>("TargetLatitude")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("TargetLongitude")
+                        .HasColumnType("float");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AssignedByUserId");
@@ -2911,6 +2917,9 @@ namespace RoadGuardSystem.cRepositories.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("LocationComparisonJson")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("MissingReasonsJson")
                         .IsRequired()

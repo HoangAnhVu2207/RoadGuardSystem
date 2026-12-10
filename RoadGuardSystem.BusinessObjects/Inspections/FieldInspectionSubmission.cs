@@ -19,10 +19,11 @@ public sealed class FieldInspectionSubmission
     public string PayloadJson { get; private set; } = "{}";
     public string Readiness { get; private set; } = "INCOMPLETE";
     public string MissingReasonsJson { get; private set; } = "[]";
+    public string? LocationComparisonJson { get; private set; }
     private FieldInspectionSubmission() { }
     public static FieldInspectionSubmission Create(Guid id, Guid project, Guid task, Guid root, Guid? parent, int revision,
         Guid assignment, Guid start, Guid session, Guid origin, string hash, Guid actor, DateTimeOffset received,
-        string payload, string readiness, string missingReasons)
+        string payload, string readiness, string missingReasons, string? locationComparison = null)
     {
         if (new[] { id, project, task, root, assignment, start, session, origin, actor }.Any(x => x == Guid.Empty) ||
             parent == Guid.Empty || revision < 1 || (revision == 1) != (parent is null) ||
@@ -51,7 +52,8 @@ public sealed class FieldInspectionSubmission
             ServerReceivedAt = received.ToUniversalTime(),
             PayloadJson = payload,
             Readiness = readiness,
-            MissingReasonsJson = missingReasons
+            MissingReasonsJson = missingReasons,
+            LocationComparisonJson = locationComparison
         };
     }
 }

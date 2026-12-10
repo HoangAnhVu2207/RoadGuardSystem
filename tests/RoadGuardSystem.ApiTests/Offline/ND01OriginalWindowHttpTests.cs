@@ -39,6 +39,12 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
     public Task HybridAcceptsButFullSignedExecutionRetainsUnverifiedTime(bool fullSigned) => Run(false, fullSigned);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task LocationWarningAllowsFastTrackReworkAndCrewResubmission(bool signedExecution)
+        => Run(false, signedExecution, locationRework: true);
+
+    [Theory]
     [InlineData("ONLINE_SIGNED")]
     [InlineData("SIGNED_ONLINE")]
     [InlineData("SIGNED_SIGNED_LATE_FINISH")]
@@ -61,7 +67,7 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
     public Task RestartedBeforeUploadCommitsTheUnchangedSignedBatchWithinTheOriginalWindow()
         => Run(false, scenario: "LATE_CLAIM_PENDING_BEFORE_RESTART_WITHIN_WINDOW");
 
-    private async Task Run(bool recreateHost, bool? fullSigned = null, string? scenario = null)
+    private async Task Run(bool recreateHost, bool? fullSigned = null, string? scenario = null, bool locationRework = false)
     {
         var pm = await fixture.CreateUserAsync("nd01-pm-" + Guid.NewGuid(), "Current1!", UserRoleCode.ProjectManager);
         var crew = await fixture.CreateUserAsync("nd01-crew-" + Guid.NewGuid(), "Current1!", UserRoleCode.RepairCrew);
@@ -93,6 +99,12 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
             });
         using var producer = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
         await using var db = fixture.CreateDbContext();
+        if (locationRework)
+        {
+            var defect = await db.Defects.SingleAsync(row => row.Id == source.Defect);
+            db.Entry(defect).Property(row => row.Geometry).CurrentValue = new NetTopologySuite.Geometries.Point(500000, 0) { SRID = 32648 };
+            await db.SaveChangesAsync();
+        }
         var road = await db.RoadSectionVersions.Where(row => row.Id == source.Route).Select(row => row.RoadSectionId).SingleAsync();
         ND01OriginalWindowFixture.State state;
         try
@@ -130,7 +142,7 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
             }
             if (fullSigned is { } signed)
             {
-                await Journey(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, signed, UploadVerified, scenario, workClock);
+                await Journey(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, signed, UploadVerified, scenario, workClock, locationRework);
                 return;
             }
             for (var attempt = 0; attempt < 2; attempt++)

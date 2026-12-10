@@ -97,7 +97,8 @@ public sealed partial class FieldInspectionWorkflowRepository
                 task.Reassign();
                 if (directMeasurement)
                     db.Entry(task).Property(x => x.Status).IsModified = true;
-                var replacement = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, next, c.Admission.CallerId, now, null, FieldInspectionAssignmentStatus.Active, null);
+                var replacement = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, next, c.Admission.CallerId, now,
+                    null, FieldInspectionAssignmentStatus.Active, null, assignment?.TargetLongitude, assignment?.TargetLatitude);
                 db.FieldInspectionAssignments.Add(replacement);
                 await RoadGuardSystem.Repositories.Messaging.BusinessRequestProducer.ReassignSupplements(db, c.ProjectId,
                     task.Id, next, c.Admission.CallerId, reason, now, token);
@@ -143,7 +144,9 @@ public sealed partial class FieldInspectionWorkflowRepository
         var task = FieldInspectionTask.CreateOperational(Guid.NewGuid(), "FIELD-" + Guid.NewGuid().ToString("N"), c.ProjectId, input.DefectId,
             input.SurveyId, input.SourceKind, input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId, input.SlabId, purpose,
             input.RequiredMeasurementType, input.MeasurementScope, input.Instructions, input.DueAt, c.Admission.CallerId, input.MapPublicationId, input.CrsProfileRevisionId, input.FieldDiscoveryId);
-        var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId, c.Admission.CallerId, now, null, FieldInspectionAssignmentStatus.Active, null);
+        var target = await DefectTargetAsync(db, task, token);
+        var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId, c.Admission.CallerId, now,
+            null, FieldInspectionAssignmentStatus.Active, null, target?.Longitude, target?.Latitude);
         db.AddRange(task, assignment); Emit(c, task, assignment, "ASSIGNED", "FIELD measurement assignment", now);
         return new(201, Value: task);
     }

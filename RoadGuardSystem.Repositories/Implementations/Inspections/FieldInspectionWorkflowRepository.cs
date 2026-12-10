@@ -228,11 +228,15 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
         {
             var view = await ViewAsync(task, token, includeTaskCode: true);
             if (c.Admission.CallerRole == UserRoleCode.RepairCrew)
+            {
+                var assignment = await CurrentAssignmentAsync(task.Id, token);
                 view = view with
                 {
                     RepairContext = await CrewRepairContextAsync(c, task, token),
-                    DefectTarget = await DefectTargetAsync(task, token)
+                    DefectTarget = assignment?.TargetLongitude is double longitude && assignment.TargetLatitude is double latitude
+                        ? new(longitude, latitude) : await DefectTargetAsync(db, task, token)
                 };
+            }
             return new(200, Value: view, Version: Convert.ToBase64String(task.RowVersion));
         }
         if (c.Action == "history")
@@ -283,7 +287,8 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
             var id = c.Input is Guid input ? input : Guid.Empty;
             var row = await db.Set<FieldInspectionSubmission>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.TaskId == task.Id, token);
             if (row is null) Deny(404, "not_found");
-            var view = await SubmissionViewAsync(row, token, includeCurrent: true);
+            var view = await SubmissionViewAsync(row, token, includeCurrent: true,
+                includeLocationComparison: c.Admission.CallerRole == UserRoleCode.ProjectManager);
             return new(200, Value: view, Version: view.CurrentRepair is null ? row.ContentHash : Hash(view));
         }
         if (c.Action == "verification-source") return await VerificationSourceAsync(c, task, token);
@@ -292,7 +297,7 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
         Deny(404, "not_found"); return null!;
     }
 
-    private async Task<DefectTargetPointFact?> DefectTargetAsync(FieldInspectionTask task, CancellationToken token)
+    internal static async Task<DefectTargetPointFact?> DefectTargetAsync(RoadGuardDbContext db, FieldInspectionTask task, CancellationToken token)
     {
         var geometry = await db.Defects.AsNoTracking()
             .Where(row => row.Id == task.DefectId && row.ProjectId == task.ProjectId && row.RoadSectionVersionId == task.RoadSectionVersionId)
@@ -317,12 +322,16 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
             Convert.ToBase64String(task.RowVersion), start, latest, task.MapPublicationId, task.CrsProfileRevisionId, task.RequiredMeasurementType, task.MeasurementScope, task.Instructions, task.DueAt,
             TaskCode: includeTaskCode ? task.TaskCode : null, FieldDiscoveryId: task.FieldDiscoveryId);
     }
-    private async Task<FieldSubmissionViewFact> SubmissionViewAsync(FieldInspectionSubmission row, CancellationToken token, bool includeCurrent = false)
+    private async Task<FieldSubmissionViewFact> SubmissionViewAsync(FieldInspectionSubmission row, CancellationToken token,
+        bool includeCurrent = false, bool includeLocationComparison = false)
     {
         var payload = Decode<FieldSubmissionInputFact>(row.PayloadJson);
         var root = await db.Set<FieldInspectionSubmission>().AsNoTracking().SingleAsync(x => x.Id == row.RootId, token);
         return new(row.Id, row.TaskId, row.RootId, row.ParentId, row.Revision, row.ServerReceivedAt, root.ServerReceivedAt.AddHours(24), row.Readiness,
             Decode<string[]>(row.MissingReasonsJson), row.ContentHash, payload.Measurements ?? [], payload.Evidence ?? [], payload.CaptureType, payload.Repaired, payload.UnrepairedReason,
-            await SubmissionProofAsync(row, payload, token), await EvidenceReferencesAsync(row, payload, token), includeCurrent ? await SubmissionCurrentRepairAsync(row, token) : null, payload.VisitObservation);
+            await SubmissionProofAsync(row, payload, token), await EvidenceReferencesAsync(row, payload, token),
+            includeCurrent ? await SubmissionCurrentRepairAsync(row, token) : null, payload.VisitObservation,
+            includeLocationComparison
+                ? FieldLocationComparison.Read(row) ?? FieldLocationComparison.Unavailable("HISTORICAL_SUBMISSION") : null);
     }
 }

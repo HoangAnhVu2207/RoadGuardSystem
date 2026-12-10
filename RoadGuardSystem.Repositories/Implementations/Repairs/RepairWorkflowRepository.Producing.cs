@@ -637,8 +637,9 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
             input.SurveyId, input.SourceKind, input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId, input.SlabId,
             FieldInspectionPurpose.PostRepair, input.RequiredMeasurementType, input.MeasurementScope, input.Instructions,
             input.DueAt, manager, input.MapPublicationId, input.CrsProfileRevisionId, input.FieldDiscoveryId);
+        var target = await FieldInspectionWorkflowRepository.DefectTargetAsync(db, task, token);
         var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId,
-            manager, now, null, FieldInspectionAssignmentStatus.Active, null);
+            manager, now, null, FieldInspectionAssignmentStatus.Active, null, target?.Longitude, target?.Latitude);
         db.AddRange(task, assignment);
         await db.SaveChangesAsync(token);
         RepairExecutionAuthorization? authorization = null;

@@ -4,6 +4,7 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Messaging;
 using RoadGuardSystem.BusinessObjects.Clocks;
+using RoadGuardSystem.Repositories.Implementations.Inspections;
 
 namespace RoadGuardSystem.Repositories.Messaging;
 
@@ -54,7 +55,8 @@ public sealed class H6FieldNotificationSourceAdapter(RoadGuardDbContext db) : IH
             if (source.Kind is "SUPPLEMENT" or "REVIEWED")
                 review = await db.FieldInspectionReviews.AsNoTracking().Where(row => row.SubmissionId == revisionId &&
                     row.TaskId == task.Id && row.ProjectId == task.ProjectId && row.ActorId == sourceEvent.ActorId && row.OccurredAt == sourceEvent.OccurredAt &&
-                    (source.Kind == "SUPPLEMENT" ? row.Decision == "SUPPLEMENT" : row.Decision == "CONFIRM" || row.Decision == "NO_DEFECT"))
+                    (source.Kind == "SUPPLEMENT" ? row.Decision == "SUPPLEMENT" || row.Decision == "REJECT"
+                        : row.Decision == "CONFIRM" || row.Decision == "NO_DEFECT"))
                     .OrderBy(row => row.Id).FirstOrDefaultAsync(cancellationToken);
         }
         var claim = new NotificationFieldSourceClaim(source.EventId, source.OriginEventId, source.ProjectId,
@@ -65,7 +67,8 @@ public sealed class H6FieldNotificationSourceAdapter(RoadGuardDbContext db) : IH
             c.TargetId == task.Id && c.Kind == DeadlineClockKind.ProjectManagerReview && c.CompletedAt == null)
             .Select(c => c.AppointedActorId).SingleOrDefaultAsync(cancellationToken) : null;
         return new("VERIFIED", TaskId: task.Id, AssignmentId: assignment?.Id, ResponsibleUserId: appointed ?? source.ResponsibleUserId,
-            ResponsibleRole: source.Kind is "SUPPLEMENT" or "ASSIGNMENT_ENDED" ? UserRoleCode.RepairCrew : appointed != null ? UserRoleCode.ProjectManager : null);
+            ResponsibleRole: source.Kind is "SUPPLEMENT" or "ASSIGNMENT_ENDED" ? UserRoleCode.RepairCrew : appointed != null ? UserRoleCode.ProjectManager : null,
+            BodyOverride: source.Kind == "SUBMITTED" ? FieldLocationComparison.WarningBody(submission, task.RepairItemId is not null) : null);
     }
     private async Task<H6SourceResolution> ResolveObservationAsync(H6DispatchPlan plan, CancellationToken token)
     {

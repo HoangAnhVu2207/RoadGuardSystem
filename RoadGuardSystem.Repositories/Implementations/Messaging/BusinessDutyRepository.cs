@@ -57,7 +57,7 @@ public sealed class BusinessDutyRepository(RoadGuardDbContext db, IdempotencyOpe
         {
             var review = await db.Set<FieldInspectionReview>().AsNoTracking().SingleOrDefaultAsync(x =>
                 x.Id == request.SourceId && x.ProjectId == request.ProjectId && x.TaskId == request.ScopeId &&
-                x.Decision == "SUPPLEMENT" && x.OccurredAt == request.RequestedAt, token);
+                (x.Decision == "SUPPLEMENT" || x.Decision == "REJECT") && x.OccurredAt == request.RequestedAt, token);
             if (review is null) return false;
             var submission = await db.Set<FieldInspectionSubmission>().AsNoTracking().SingleAsync(x => x.Id == review.SubmissionId, token);
             return !await db.Set<FieldInspectionSubmission>().AnyAsync(x => x.TaskId == review.TaskId && x.Revision > submission.Revision, token) &&

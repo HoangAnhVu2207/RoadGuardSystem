@@ -31,24 +31,6 @@ namespace RoadGuardSystem.cRepositories.Migrations
             ApplyReviewScope(migrationBuilder, allowReject: true);
         }
 
-        /// <inheritdoc />
-        protected override void Down(MigrationBuilder migrationBuilder)
-        {
-            ApplyReviewScope(migrationBuilder, allowReject: false);
-
-            migrationBuilder.DropColumn(
-                name: "LocationComparisonJson",
-                table: "FieldInspectionSubmissions");
-
-            migrationBuilder.DropColumn(
-                name: "TargetLatitude",
-                table: "FieldInspectionAssignments");
-
-            migrationBuilder.DropColumn(
-                name: "TargetLongitude",
-                table: "FieldInspectionAssignments");
-        }
-
         private static void ApplyReviewScope(MigrationBuilder migrationBuilder, bool allowReject)
         {
             var decisions = allowReject ? "'CONFIRM','NO_DEFECT','SUPPLEMENT','REJECT'" : "'CONFIRM','NO_DEFECT','SUPPLEMENT'";
@@ -65,6 +47,24 @@ namespace RoadGuardSystem.cRepositories.Migrations
                     THROW 51131, 'FIELD history scope, lineage or provenance is invalid.', 1;
                 END
                 """);
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            ApplyReviewScope(migrationBuilder, allowReject: false);
+
+            migrationBuilder.DropColumn(
+                name: "LocationComparisonJson",
+                table: "FieldInspectionSubmissions");
+
+            migrationBuilder.DropColumn(
+                name: "TargetLatitude",
+                table: "FieldInspectionAssignments");
+
+            migrationBuilder.DropColumn(
+                name: "TargetLongitude",
+                table: "FieldInspectionAssignments");
         }
     }
 }

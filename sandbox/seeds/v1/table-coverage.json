@@ -235,9 +235,10 @@
     "20261206200357_CrewFieldDiscovery",
     "20261207025648_RepairLateClaims",
     "20261210113525_SurveyPlanParallelActiveScopes",
-    "20261210140819_OfflineUploadAttemptLineage"
+    "20261210140819_OfflineUploadAttemptLineage",
+    "20261210212228_FieldRepairLocationWarnings"
   ],
-  "Signature": "99C99BA873901773DB0A986507EC40C29B554454508DDC7DDD624B79EC052943",
+  "Signature": "872D02FE5681FC7A20F80BE36B4D567B295332296C16742E686E06A420A777EB",
   "Classifications": [
     {
       "Table": "dbo.AIDetections",

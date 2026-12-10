@@ -20,7 +20,7 @@ BE cấp phiên thay thế cho ảnh BEFORE hoặc AFTER có phiên `FAILED`, `m
 2. Gọi `POST /api/v1/offline/uploads` với body tạo ảnh cũ và trường top-level `restartUploadId`. Lưu một `Idempotency-Key` mới cho thao tác restart và dùng lại đúng key/body nếu mất phản hồi.
 3. `201` trả `id` của upload mới và cùng `fileId`. Lưu mapping và xóa receipt/ETag/phần tải của riêng phiên cũ. Tiếp tục API part URLs, PUT và complete hiện có trên ID mới.
 4. Chờ `VERIFIED`, rồi gửi lại nguyên batch đã ký. Admission tiếp tục áp dụng quyền, hạn và điều kiện Fast Track đã có. Ảnh sai byte không thể dùng để commit.
-5. `404 upload_session_not_found` bao gồm các trường hợp hồ sơ/ảnh không khớp, quyền không hợp lệ, phiên đã hết hạn, mã thất bại khác hoặc flag đang tắt. `409 idempotency_key_reused` báo key đã sử dụng cho payload khác. Tải lại trạng thái khi không thể tiếp tục.
+5. `404 upload_session_not_found` bao gồm trường hợp hồ sơ hoặc ảnh không khớp, quyền không hợp lệ, phiên đã hết hạn, mã thất bại khác hoặc cờ đang tắt. Với `POST /api/v1/offline/uploads`, `409 duplicate_request` báo xung đột khi dùng lại key với payload khác. Khi xin URL part, xung đột key trả `409 idempotency_key_reused`. Tải lại trạng thái khi không thể tiếp tục.
 
 Mobile `a91042b2` đã được đối chiếu mã. Hàng đợi hiện dùng lại upload ID đã lưu và chưa xử lý `restartUploadId` hoặc `uploadFailureCode`. Cần bổ sung nhánh restart nhỏ trong queue và kiểm trên thiết bị. Thay đổi BE này sử dụng contract upload và receipt hiện có.
 

@@ -2246,6 +2246,8 @@
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE_POLICY_REVOKED\")",
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE_RESTART_REVOKED\")",
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE_RESTART_WRONG_BYTES\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LocationWarningAllowsFastTrackReworkAndCrewResubmission(signedExecution: False)",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LocationWarningAllowsFastTrackReworkAndCrewResubmission(signedExecution: True)",
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.RestartedBeforeUploadCommitsTheUnchangedSignedBatchWithinTheOriginalWindow"
       ]
     }

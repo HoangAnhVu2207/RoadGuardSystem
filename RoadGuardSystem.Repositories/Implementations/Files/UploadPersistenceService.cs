@@ -64,6 +64,12 @@ public sealed partial class UploadPersistenceService : IUploadRepository
                 request.RequestFingerprint,
                 async token =>
                 {
+                    if (offline?.RestartUploadId is Guid failedUploadId)
+                    {
+                        var replacement = await RestartOfflineMultipartAsync(offline, failedUploadId, token);
+                        return (replacement.Id, JsonSerializer.Serialize(ToView(replacement, request.ProjectId, request.TargetId)));
+                    }
+
                     var capture = offline is null ? null : await OfflineUploads.GuardNewUploadAsync(offline, token);
                     if (request.ProjectId is null)
                     {
@@ -408,6 +414,11 @@ public sealed partial class UploadPersistenceService : IUploadRepository
             {
                 var reason = current.Status == UploadSessionStatus.Failed && current.FailureCode == UploadSession.CancelledFailureCode
                     ? UploadSession.CancelledFailureCode : checkedNow >= current.ExpiresAt ? "session_expired" : status.ToLowerInvariant();
+                if (checkedNow < current.ExpiresAt && current.Purpose is "BEFORE" or "AFTER" &&
+                    current.IsRestartableMultipartFailure() &&
+                    await _context.Set<RoadGuardSystem.BusinessObjects.Offline.OfflineEvidenceCaptureReference>()
+                        .AnyAsync(capture => capture.FileId == file, token))
+                    reason = UploadSession.RestartRequiredFailureCode;
                 return new(UploadPersistenceStatus.PartUrlsSessionUnavailable, [],
                     new(upload, null, null, checkedNow, false, status, reason));
             }
@@ -564,7 +575,7 @@ public sealed partial class UploadPersistenceService : IUploadRepository
             from file in _context.Files.AsNoTracking()
             join scope in _context.FileScopes.AsNoTracking() on file.Id equals scope.FileId
             join session in _context.UploadSessions.AsNoTracking() on file.Id equals session.FileId
-            where file.Id == fileId
+            where file.Id == fileId && session.SupersededByUploadId == null
             select new { File = file, Scope = scope, Session = session })
             .SingleOrDefaultAsync(cancellationToken);
         if (row is null)
@@ -723,6 +734,8 @@ public sealed partial class UploadPersistenceService : IUploadRepository
             }
             else
             {
+                if (session.IsReplacementAttempt())
+                    await PublishReplacementAsync(session, cancellationToken);
                 session.MarkVerified();
             }
 

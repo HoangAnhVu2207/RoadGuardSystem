@@ -1568,6 +1568,9 @@ namespace RoadGuardSystem.cRepositories.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(1024)");
 
+                    b.Property<Guid?>("SupersededByUploadId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("FileId");
@@ -1580,6 +1583,10 @@ namespace RoadGuardSystem.cRepositories.Migrations
                         .HasDatabaseName("UX_UploadSessions_ObjectKey");
 
                     b.HasIndex("OwnerUserId");
+
+                    b.HasIndex("SupersededByUploadId")
+                        .IsUnique()
+                        .HasFilter("[SupersededByUploadId] IS NOT NULL");
 
                     b.HasIndex("Status", "ExpiresAt")
                         .HasDatabaseName("IX_UploadSessions_Status_ExpiresAt");
@@ -12314,6 +12321,11 @@ namespace RoadGuardSystem.cRepositories.Migrations
                         .HasForeignKey("OwnerUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Files.UploadSession", null)
+                        .WithMany()
+                        .HasForeignKey("SupersededByUploadId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("RoadGuardSystem.BusinessObjects.Identity.AccountStatusChangeLog", b =>

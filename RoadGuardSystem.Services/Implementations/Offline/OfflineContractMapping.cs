@@ -125,5 +125,5 @@ public static class OfflineContractMapping
             value.SourceDeviceRegistrationId, value.OriginId, value.TaskId, value.AssignmentId, value.SnapshotId,
             value.OriginalActorId, value.CurrentImporterId, value.GrantId, value.Status,
             value.Captures.Select(c => new OfflineCaptureReadback(c.CaptureOriginId, c.FileId, c.UploadId,
-                c.UploadStatus, c.Purpose, c.MediaType, c.ChecksumSha256, c.DeclaredSizeBytes, c.SizeBytes)).ToArray(), value.TimeAssessment);
+                c.UploadStatus, c.Purpose, c.MediaType, c.ChecksumSha256, c.DeclaredSizeBytes, c.SizeBytes, c.UploadFailureCode)).ToArray(), value.TimeAssessment);
 }

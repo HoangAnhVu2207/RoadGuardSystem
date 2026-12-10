@@ -73,7 +73,8 @@ public sealed record OfflineAdmissionReadback(Guid Id, Guid ProjectId, Guid Batc
     Guid OriginalActorId, Guid CurrentImporterId, Guid? GrantId, string Status, OfflineCaptureReadback[] Captures,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflineTimeAssessment? TimeAssessment = null);
 public sealed record OfflineCaptureReadback(Guid CaptureOriginId, Guid? FileId, Guid? UploadId,
-    string UploadStatus, string Purpose, string MediaType, string ChecksumSha256, long? DeclaredSizeBytes, long? SizeBytes);
+    string UploadStatus, string Purpose, string MediaType, string ChecksumSha256, long? DeclaredSizeBytes, long? SizeBytes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UploadFailureCode = null);
 public sealed record OfflineBatchResult(Guid BatchId, OfflineItemResult[] Items,
     string LocalQueueInstruction = "KEEP_UNACKNOWLEDGED_OR_CONFLICTED_ITEMS",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflineFastTrackIntake? FastTrackOfflineIntake = null);

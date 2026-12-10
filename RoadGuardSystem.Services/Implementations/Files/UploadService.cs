@@ -60,6 +60,8 @@ public sealed class UploadService : IUploadService
     {
         if (request is null || request.AdmissionId == Guid.Empty || request.CaptureOriginId == Guid.Empty ||
             request.Upload is null || request.Upload.TargetId is null || !IsFieldPurpose(request.Upload.Purpose) ||
+            request.RestartUploadId == Guid.Empty || (request.RestartUploadId.HasValue &&
+                request.Upload.Purpose?.Trim().ToUpperInvariant() is not ("BEFORE" or "AFTER")) ||
             role is not (UserRoleCode.ProjectManager or UserRoleCode.RepairCrew)) return Task.FromResult(new UploadServiceResult(UploadServiceStatus.InvalidInput));
         return CreateCoreAsync(actorUserId, role, request.Upload, idempotencyKey, correlationId, request, cancellationToken);
     }
@@ -120,11 +122,16 @@ public sealed class UploadService : IUploadService
             idempotencyKey.Trim(),
             Fingerprint($"{normalized.Purpose}|{normalized.ProjectId}|{normalized.TargetId}|{normalized.FileName}|{normalized.MediaType}|{normalized.SizeBytes}|{normalized.ChecksumSha256}"),
             correlationId);
-        var result = offline is null ? await _repository.CreateAsync(persistence, cancellationToken) :
-            await _repository.CreateOfflineAsync(new(normalized.ProjectId!.Value, normalized.TargetId!.Value,
-                offline.AdmissionId, offline.CaptureOriginId, actorUserId, role,
-                persistence with { RequestFingerprint = Fingerprint($"{persistence.RequestFingerprint}|{offline.AdmissionId:D}|{offline.CaptureOriginId:D}") }), cancellationToken);
-        return MapMutation(result);
+        if (offline is null)
+            return MapMutation(await _repository.CreateAsync(persistence, cancellationToken));
+
+        var offlineFingerprint = $"{persistence.RequestFingerprint}|{offline.AdmissionId:D}|{offline.CaptureOriginId:D}";
+        if (offline.RestartUploadId is Guid restartId)
+            offlineFingerprint += $"|{restartId:D}";
+        return MapMutation(await _repository.CreateOfflineAsync(new(normalized.ProjectId!.Value,
+            normalized.TargetId!.Value, offline.AdmissionId, offline.CaptureOriginId, actorUserId, role,
+            persistence with { RequestFingerprint = Fingerprint(offlineFingerprint) }, offline.RestartUploadId),
+            cancellationToken));
     }
 
     public async Task<UploadServiceResult> CreateHandoverIntentAsync(Guid actor, UserRoleCode role,

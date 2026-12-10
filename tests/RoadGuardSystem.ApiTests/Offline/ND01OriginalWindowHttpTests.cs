@@ -49,11 +49,17 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
     [InlineData("ACCEPT_RESULT")]
     [InlineData("REJECT")]
     [InlineData("PENDING_BEFORE")]
+    [InlineData("PENDING_BEFORE_RESTART_WRONG_BYTES")]
+    [InlineData("PENDING_BEFORE_RESTART_REVOKED")]
     [InlineData("PENDING_BEFORE_INELIGIBLE")]
     [InlineData("PENDING_BEFORE_POLICY_REVOKED")]
     [InlineData("PENDING_BEFORE_DEVICE_REVOKED")]
     public Task LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(string decision)
         => Run(false, scenario: "LATE_CLAIM_" + decision);
+
+    [Fact]
+    public Task RestartedBeforeUploadCommitsTheUnchangedSignedBatchWithinTheOriginalWindow()
+        => Run(false, scenario: "LATE_CLAIM_PENDING_BEFORE_RESTART_WITHIN_WINDOW");
 
     private async Task Run(bool recreateHost, bool? fullSigned = null, string? scenario = null)
     {
@@ -64,10 +70,13 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
         var source = await new H5OfflinePositiveHttpTests(fixture).SeedAsync(pm.Id, crew.Id, supervisor.Id, reporter.Id);
         await using var minio = await OwnedWebMinio.StartAsync(createBucket: true);
         var workClock = new ExecutionTestClock();
+        using var logs = new InMemoryLogProvider();
         var factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString,
-            allowExternalStorage: true, configureTestServices: services =>
+            loggerProvider: logs, allowExternalStorage: true, configureTestServices: services =>
             {
                 minio.Configure(services);
+                services.PostConfigure<RoadGuardSystem.Repositories.Options.UploadSessionOptions>(
+                    options => options.OfflineMultipartRestartEnabled = true);
                 if (scenario?.EndsWith("LATE_FINISH", StringComparison.Ordinal) != true && scenario?.StartsWith("LATE_CLAIM_", StringComparison.Ordinal) != true) return;
                 services.RemoveAll<IRepairLateClaimRepository>();
                 services.AddScoped<IRepairLateClaimRepository>(p => ActivatorUtilities.CreateInstance<RoadGuardSystem.Repositories.Implementations.Repairs.RepairLateClaimRepository>(p, workClock));
@@ -105,8 +114,18 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
         {
             if (scenario?.StartsWith("LATE_CLAIM_", StringComparison.Ordinal) == true)
             {
-                await LateClaimJourney(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, UploadVerified,
-                    workClock, scenario["LATE_CLAIM_".Length..]);
+                try
+                {
+                    await LateClaimJourney(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, UploadVerified,
+                        workClock, scenario["LATE_CLAIM_".Length..]);
+                }
+                catch
+                {
+                    foreach (var entry in logs.CombinedEntries.Split(Environment.NewLine)
+                        .Where(line => line.Contains("Exception", StringComparison.Ordinal)))
+                        output.WriteLine(entry);
+                    throw;
+                }
                 return;
             }
             if (fullSigned is { } signed)

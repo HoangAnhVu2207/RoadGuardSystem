@@ -146,9 +146,10 @@ public sealed partial class OfflineWorkflowRepository
                 foreach (var declaration in CaptureDeclarations(operation))
                 {
                     var completedInTime = await (from capture in db.Set<OfflineEvidenceCaptureReference>().AsNoTracking()
-                                                 join upload in db.UploadSessions.AsNoTracking() on capture.FileId equals (Guid?)upload.FileId
+                                                 join file in db.Files.AsNoTracking() on capture.FileId equals (Guid?)file.Id
+                                                 join upload in db.UploadSessions.AsNoTracking() on file.Id equals upload.FileId
                                                  join audit in db.AuditLogs.AsNoTracking() on upload.Id equals audit.EntityId
-                                                 where capture.ProjectId == staged.Batch.ProjectId && capture.TaskId == operation.TaskId &&
+                                                 where upload.SupersededByUploadId == null && capture.ProjectId == staged.Batch.ProjectId && capture.TaskId == operation.TaskId &&
                                                        capture.CaptureOriginId == declaration.CaptureOriginId &&
                                                        capture.OriginalActorId == operation.OriginalActorId && capture.Checksum == declaration.ChecksumSha256 &&
                                                        audit.EntityType == "UploadSession" && audit.EventType == "upload_verification_requested" &&

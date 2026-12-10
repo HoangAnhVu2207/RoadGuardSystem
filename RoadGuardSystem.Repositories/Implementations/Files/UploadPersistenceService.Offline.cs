@@ -1,6 +1,9 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.BusinessObjects.Auditing;
+using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.Repositories.Files;
 using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Repositories.Offline;
@@ -19,9 +22,11 @@ public sealed partial class UploadPersistenceService
             var capture = await _context.Set<RoadGuardSystem.BusinessObjects.Offline.OfflineEvidenceCaptureReference>()
                 .AsNoTracking().SingleOrDefaultAsync(row => row.FileId == fileId && row.ActualUploaderId == actor, ct);
             if (capture is null) return false;
-            var session = await _context.UploadSessions.AsNoTracking().SingleOrDefaultAsync(row => row.Id == capture.UploadSessionId, ct);
             var file = await _context.Files.AsNoTracking().SingleOrDefaultAsync(row => row.Id == fileId, ct);
-            if (session is null || file is null) return false;
+            if (file is null) return false;
+            var session = await _context.UploadSessions.AsNoTracking().SingleOrDefaultAsync(row =>
+                row.FileId == fileId && row.SupersededByUploadId == null, ct);
+            if (session is null) return false;
             var request = new UploadCreatePersistenceRequest(actor, capture.ProjectId, capture.TaskId, capture.Purpose,
                 file.OriginalName, capture.MediaType, file.SizeBytes, capture.Checksum, session.PartSizeBytes, session.ExpiresAt, "read", "read", null);
             try
@@ -39,14 +44,79 @@ public sealed partial class UploadPersistenceService
         IUploadObjectStorage storage, IOptions<UploadSessionOptions> options, TimeProvider clock,
         IOfflineUploadAdmissionValidator offline) : this(db, receipts, storage, options, clock) => _offlineUploads = offline;
 
+    private async Task PublishReplacementAsync(UploadSession session, CancellationToken token)
+    {
+        var fileKey = await _context.Files.AsNoTracking().Where(file => file.Id == session.FileId)
+            .Select(file => file.StorageUri).SingleAsync(token);
+        if (_storage is not IOfflineUploadPublicationStorage storage || fileKey != $"uploads/{session.FileId:N}")
+            throw new FileStorageException(FileStorageErrorCodes.StorageUnavailable, "Verified image publication is unavailable.");
+
+        // Retries copy the same verified bytes. Keep the attempt object until SQL records the
+        // outcome so a crash after the copy can resume from the attempt and verify again.
+        await storage.PublishVerifiedImageAsync(session.ObjectKey, fileKey, token);
+    }
+
     private async Task GuardOfflineUploadReceiptAsync(OfflineUploadCaptureRequest request, CancellationToken token)
     {
         var receipt = await _context.IdempotencyRecords.AsNoTracking().SingleOrDefaultAsync(row =>
             row.ActorUserId == request.CurrentActorId && row.ProjectId == request.ProjectId &&
             row.Operation == "OfflineUploadSessionCreated" && row.IdempotencyKey == request.Upload.IdempotencyKey, token);
-        if (receipt is null) { await OfflineUploads.GuardNewUploadAsync(request, token); return; }
+        if (receipt is null)
+        {
+            if (request.RestartUploadId is Guid failedId)
+                await GuardOfflineMultipartRestartAsync(request, failedId, token);
+            else
+                await OfflineUploads.GuardNewUploadAsync(request, token);
+            return;
+        }
         var view = JsonSerializer.Deserialize<UploadSessionPersistenceView>(receipt.OutcomeJson)
             ?? throw new InvalidOperationException("Stored offline upload outcome is invalid.");
         await OfflineUploads.GuardCommittedUploadAsync(request, view.FileId, view.Id, token);
+    }
+
+    private async Task<UploadSession> GuardOfflineMultipartRestartAsync(OfflineUploadCaptureRequest request,
+        Guid uploadId, CancellationToken token)
+    {
+        await MultipartReceiptAuthority.LockAsync(_context, request.CurrentActorId, request.ProjectId, token);
+        var source = await _context.UploadSessions.AsNoTracking().SingleOrDefaultAsync(row => row.Id == uploadId, token)
+            ?? throw new UploadNotFoundException();
+        await OfflineUploads.GuardCommittedUploadAsync(request, source.FileId, source.Id, token);
+        if (source.Purpose is not ("BEFORE" or "AFTER") || !source.IsRestartableMultipartFailure() ||
+            _fieldClock.GetUtcNow() >= source.ExpiresAt)
+            throw new UploadNotFoundException();
+
+        return source;
+    }
+
+    private async Task<UploadSession> RestartOfflineMultipartAsync(OfflineUploadCaptureRequest request,
+        Guid uploadId, CancellationToken token)
+    {
+        var source = await GuardOfflineMultipartRestartAsync(request, uploadId, token);
+        if (!RecoveryOptions.OfflineMultipartRestartEnabled)
+            throw new UploadNotFoundException();
+
+        if (source.SupersededByUploadId != null)
+        {
+            var current = await _context.UploadSessions.AsNoTracking().SingleAsync(row =>
+                row.FileId == source.FileId && row.SupersededByUploadId == null, token);
+            if (current.Status == UploadSessionStatus.Failed || _fieldClock.GetUtcNow() >= current.ExpiresAt)
+                throw new UploadNotFoundException();
+            return current;
+        }
+
+        var id = Guid.NewGuid();
+        var replacement = UploadSession.Create(id, source.FileId, source.OwnerUserId,
+            UploadSession.ReplacementObjectKey(source.FileId, id), source.Purpose, source.MediaType,
+            source.ExpectedSizeBytes, source.ExpectedChecksumSha256, source.PartSizeBytes, source.ExpiresAt);
+        var previous = await _context.UploadSessions.SingleAsync(row => row.Id == source.Id, token);
+        previous.SupersedeWith(replacement.Id);
+        _context.UploadSessions.Add(replacement);
+        _context.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), request.CurrentActorId, _fieldClock.GetUtcNow(),
+            "offline_upload_multipart_restarted", "UploadSession", id, null,
+            JsonSerializer.Serialize(new { previousUploadId = source.Id, fileId = source.FileId, request.AdmissionId, request.CaptureOriginId }),
+            "Offline evidence multipart restarted", "offline-multipart-restart", request.Upload.CorrelationId,
+            ["previousUploadId", "fileId", "admissionId", "captureOriginId"]));
+        await _context.SaveChangesAsync(token);
+        return replacement;
     }
 }

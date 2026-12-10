@@ -18,6 +18,8 @@ using RoadGuardSystem.Repositories;
 using RoadGuardSystem.Repositories.Repairs;
 using RoadGuardSystem.Services.Offline;
 using RoadGuardSystem.Services.Files;
+using RoadGuardSystem.Repositories.Files;
+using RoadGuardSystem.Repositories.Storage;
 using RoadGuardSystem.TestFixtures;
 using Xunit;
 
@@ -42,6 +44,7 @@ public sealed partial class ND01OriginalWindowHttpTests
         var itemPath = root + $"/repair-packages/{state.Package}/items/{state.Item}";
         var route = itemPath + $"/tasks/{state.First.TaskId}/late-claims";
         var before = (await Read(pm, itemPath)).GetProperty("version").GetString();
+        var withinWindow = decision == "PENDING_BEFORE_RESTART_WITHIN_WINDOW";
         var start = state.Operation;
         OfflineOperationInput? pendingAssessment = null;
         var capture = Guid.NewGuid();
@@ -101,7 +104,7 @@ public sealed partial class ND01OriginalWindowHttpTests
             Assert.Equal("dependency_not_committed", staged[1].GetProperty("code").GetString());
             Assert.All(staged.EnumerateArray(), x => Assert.False(x.GetProperty("durableAcknowledgment").GetBoolean()));
             var admissionId = staged[0].GetProperty("admission").GetProperty("id").GetGuid();
-            var uploadSession = await Send(crew, "/api/v1/offline/uploads", new
+            var uploadInput = new
             {
                 admissionId,
                 captureOriginId = capture,
@@ -115,24 +118,145 @@ public sealed partial class ND01OriginalWindowHttpTests
                     sizeBytes = photo.Length,
                     checksumSha256 = checksum
                 }
-            }, 201);
-            var uploadPath = "/api/v1/uploads/" + uploadSession.GetProperty("id").GetGuid();
-            var urls = await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, uploadPath + "/part-urls", new { partNumbers = new[] { 1 } }), 200);
+            };
+            var uploadSession = await Send(crew, "/api/v1/offline/uploads", uploadInput, 201);
+            var restart = decision == "PENDING_BEFORE" || decision.StartsWith("PENDING_BEFORE_RESTART_", StringComparison.Ordinal);
+            var oldUpload = uploadSession.GetProperty("id").GetGuid();
+            var originalFile = uploadSession.GetProperty("fileId").GetGuid();
+            var initialExpiry = uploadSession.GetProperty("expiresAt").GetDateTimeOffset();
+            const string offlineUploadPath = "/api/v1/offline/uploads";
+            var partRequest = new { partNumbers = new[] { 1 } };
+            string? orphanId = null;
+            var originalKey = $"uploads/{originalFile:N}";
+            if (restart)
+            {
+                var replacement = new { uploadInput.admissionId, uploadInput.captureOriginId, uploadInput.upload, restartUploadId = oldUpload };
+                await Send(crew, offlineUploadPath, replacement, 404);
+                await using (var services = factory.Services.CreateAsyncScope())
+                    orphanId = await services.ServiceProvider.GetRequiredService<IUploadObjectStorage>().InitiateAsync(originalKey, "image/png");
+                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE UploadSessions SET Status=5, FailureCode='upload_cancelled', MultipartPhase='TERMINAL', MultipartFence={Guid.NewGuid()} WHERE Id={oldUpload}");
+                await Send(crew, offlineUploadPath, replacement, 404);
+                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE UploadSessions SET FailureCode='multipart_restart_required' WHERE Id={oldUpload}");
+                var oldParts = await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, $"/api/v1/uploads/{oldUpload}/part-urls", partRequest), 409);
+                Assert.Equal("multipart_restart_required", oldParts.GetProperty("reason").GetString());
+                var originPath = root + $"/offline/origins/{pendingAssessment.OriginId}";
+                var failedCapture = (await Read(crew, originPath)).GetProperty("admission").GetProperty("captures")[0];
+                Assert.Equal(oldUpload, failedCapture.GetProperty("uploadId").GetGuid());
+                Assert.Equal("multipart_restart_required", failedCapture.GetProperty("uploadFailureCode").GetString());
+                if (decision == "PENDING_BEFORE_RESTART_REVOKED")
+                {
+                    db.Add(OfflineDeviceRevocation.Record(Guid.NewGuid(), state.Source.Project, state.Device.Id,
+                        state.Source.Pm, workClock.Current!.Value, "Device retired before upload restart"));
+                    await db.SaveChangesAsync();
+                    await Send(crew, offlineUploadPath, replacement, 404);
+                    Assert.Single(await db.UploadSessions.Where(row => row.FileId == originalFile).ToListAsync());
+                    return;
+                }
+                await Send(crew, offlineUploadPath, replacement with { admissionId = Guid.NewGuid() }, 404);
+                await Send(crew, offlineUploadPath, replacement with { captureOriginId = Guid.NewGuid() }, 404);
+                await Send(crew, offlineUploadPath, replacement with { upload = uploadInput.upload with { targetId = Guid.NewGuid() } }, 404);
+                await Send(crew, offlineUploadPath, replacement with { upload = uploadInput.upload with { checksumSha256 = new string('a', 64) } }, 404);
+                await Send(crew, offlineUploadPath, replacement with { upload = uploadInput.upload with { sizeBytes = photo.Length + 1 } }, 404);
+
+                var key = Guid.NewGuid().ToString("N");
+                var parallel = await Task.WhenAll(Send(crew, offlineUploadPath, replacement, 201, key),
+                    Send(crew, offlineUploadPath, replacement, 201, Guid.NewGuid().ToString("N")));
+                uploadSession = parallel[0];
+                Assert.NotEqual(oldUpload, uploadSession.GetProperty("id").GetGuid());
+                Assert.Equal(uploadSession.GetProperty("id").GetGuid(), parallel[1].GetProperty("id").GetGuid());
+                Assert.Equal(originalFile, uploadSession.GetProperty("fileId").GetGuid());
+                Assert.Equal(initialExpiry, uploadSession.GetProperty("expiresAt").GetDateTimeOffset());
+                Assert.Equal(uploadSession.GetProperty("id").GetGuid(),
+                    (await Send(crew, offlineUploadPath, replacement, 201, key)).GetProperty("id").GetGuid());
+                Assert.Equal(2, await db.UploadSessions.CountAsync(row => row.FileId == originalFile));
+                var currentCapture = (await Read(crew, originPath)).GetProperty("admission").GetProperty("captures")[0];
+                Assert.Equal(uploadSession.GetProperty("id").GetGuid(), currentCapture.GetProperty("uploadId").GetGuid());
+                Assert.Equal(originalFile, currentCapture.GetProperty("fileId").GetGuid());
+                Assert.False(currentCapture.TryGetProperty("uploadFailureCode", out _));
+                var oldPath = $"/api/v1/uploads/{oldUpload}";
+                var failedSession = await Read(crew, oldPath);
+                Assert.Equal("FAILED", failedSession.GetProperty("status").GetString());
+                await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, oldPath + "/complete", new
+                { parts = new[] { new { partNumber = 1, eTag = "stale-etag" } }, checksumSha256 = checksum },
+                    failedSession.GetProperty("version").GetString()), 409);
+                await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, oldPath + "/cancel", new { }), 409);
+                // Turning off new restarts must leave an issued attempt usable after rollback.
+                if (decision == "PENDING_BEFORE")
+                {
+                    factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<
+                        RoadGuardSystem.Repositories.Options.UploadSessionOptions>>().Value.OfflineMultipartRestartEnabled = false;
+                    await Send(crew, offlineUploadPath, replacement, 404);
+                    await Send(crew, offlineUploadPath, replacement, 201, key);
+                }
+            }
+            var newUpload = uploadSession.GetProperty("id").GetGuid();
+            var uploadPath = "/api/v1/uploads/" + newUpload;
+            var urls = await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, uploadPath + "/part-urls", partRequest), 200);
+            if (restart)
+            {
+                await using var services = factory.Services.CreateAsyncScope();
+                var repository = services.ServiceProvider.GetRequiredService<IUploadRepository>();
+                var storageRecovery = (IMultipartRecoveryStorage)services.ServiceProvider.GetRequiredService<IUploadObjectStorage>();
+                Assert.Contains(orphanId, await storageRecovery.ListMultipartIdsAsync(originalKey));
+                await repository.RecoverMultipartsAsync();
+                Assert.Empty(await storageRecovery.ListMultipartIdsAsync(originalKey));
+                Assert.Single(await storageRecovery.ListMultipartIdsAsync(UploadSession.ReplacementObjectKey(originalFile, newUpload)));
+            }
             using var storage = new HttpClient();
-            using var bytes = new ByteArrayContent(photo);
+            var wrongBytes = decision == "PENDING_BEFORE_RESTART_WRONG_BYTES";
+            var uploadBytes = photo.ToArray();
+            if (wrongBytes) uploadBytes[^8] ^= 1;
+            using var bytes = new ByteArrayContent(uploadBytes);
             using var put = await storage.PutAsync(urls.GetProperty("parts")[0].GetProperty("url").GetString(), bytes);
             Assert.Equal(HttpStatusCode.OK, put.StatusCode);
             var session = await Read(crew, uploadPath);
             await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, uploadPath + "/complete", new
             { parts = new[] { new { partNumber = 1, eTag = put.Headers.ETag!.Tag } }, checksumSha256 = checksum },
                 session.GetProperty("version").GetString()), 202);
-            workClock.Current = state.Expiry.AddSeconds(1);
+            workClock.Current = withinWindow ? state.Expiry.AddMinutes(-2) : state.Expiry.AddSeconds(1);
             await using (var services = factory.Services.CreateAsyncScope())
                 await services.ServiceProvider.GetRequiredService<IUploadService>().ProcessOneVerificationAsync();
+            if (wrongBytes)
+            {
+                Assert.Equal("FAILED", (await Read(crew, uploadPath)).GetProperty("status").GetString());
+                var failed = await db.UploadSessions.AsNoTracking().SingleAsync(row => row.Id == newUpload);
+                Assert.Equal("file_checksum_mismatch", failed.FailureCode);
+                var replay = await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, syncPath, batch), 200);
+                Assert.False(replay.GetProperty("items")[0].GetProperty("durableAcknowledgment").GetBoolean());
+                return;
+            }
             Assert.Equal("VERIFIED", (await Read(crew, uploadPath)).GetProperty("status").GetString());
+            if (restart)
+            {
+                await using var services = factory.Services.CreateAsyncScope();
+                var repository = services.ServiceProvider.GetRequiredService<IUploadRepository>();
+                var objectStorage = services.ServiceProvider.GetRequiredService<IUploadObjectStorage>();
+                var attemptKey = UploadSession.ReplacementObjectKey(originalFile, newUpload);
+                await using (var attempt = await objectStorage.OpenReadAsync(attemptKey))
+                    Assert.True(attempt.CanRead);
+                await db.Set<RoadGuardSystem.Repositories.Models.UploadMultipartSweep>()
+                    .Where(row => row.UploadSessionId == newUpload)
+                    .ExecuteUpdateAsync(update => update.SetProperty(row => row.NextCheckAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+                await repository.RecoverMultipartsAsync();
+                await Assert.ThrowsAsync<FileStorageException>(() => objectStorage.OpenReadAsync(attemptKey));
+                using var content = await pm.GetAsync($"/api/v1/files/{originalFile}/content");
+                Assert.Equal(HttpStatusCode.OK, content.StatusCode);
+                Assert.Equal(photo, await content.Content.ReadAsByteArrayAsync());
+            }
         }
-        workClock.Current = state.Expiry.AddSeconds(1);
+        workClock.Current = withinWindow ? state.Expiry.AddMinutes(-2) : state.Expiry.AddSeconds(1);
         var synced = (await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, syncPath, batch), 200)).GetProperty("items");
+        if (withinWindow)
+        {
+            Assert.All(synced.EnumerateArray(), operation =>
+                Assert.True(operation.GetProperty("durableAcknowledgment").GetBoolean(), operation.GetRawText()));
+            var replay = (await Wire(await H5OfflinePositiveHttpTests.PostAsync(crew, syncPath, batch), 200)).GetProperty("items");
+            Assert.All(replay.EnumerateArray(), operation =>
+                Assert.True(operation.GetProperty("durableAcknowledgment").GetBoolean(), operation.GetRawText()));
+            Assert.Single(await db.Set<RepairExecutionStart>().AsNoTracking().Where(row => row.ItemId == state.Item).ToListAsync());
+            Assert.Single(await db.Set<RepairExecutionFinish>().AsNoTracking().Where(row => row.ItemId == state.Item).ToListAsync());
+            return;
+        }
         var startIndex = pendingAssessment is null ? 0 : 1;
         if (pendingAssessment is not null)
         {

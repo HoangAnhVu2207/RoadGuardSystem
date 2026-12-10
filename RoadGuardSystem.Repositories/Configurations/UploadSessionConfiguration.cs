@@ -28,6 +28,9 @@ public sealed class UploadSessionConfiguration : IEntityTypeConfiguration<Upload
         builder.HasIndex(session => session.MultipartNextCheckAt).HasDatabaseName("IX_UploadSessions_MultipartNextCheckAt");
         builder.Property(session => session.ExpiresAt).HasColumnType("datetimeoffset(7)").IsRequired();
         builder.HasIndex(session => new { session.Status, session.ExpiresAt }).HasDatabaseName("IX_UploadSessions_Status_ExpiresAt");
+        builder.HasIndex(session => session.SupersededByUploadId).IsUnique();
+        builder.HasOne<UploadSession>().WithMany().HasForeignKey(session => session.SupersededByUploadId)
+            .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<StoredFile>().WithMany().HasForeignKey(session => session.FileId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(session => session.OwnerUserId).OnDelete(DeleteBehavior.Restrict);
     }

@@ -67,7 +67,9 @@ public sealed partial class UploadPersistenceService
             await _context.SurveyAssignments.FromSqlInterpolated($"SELECT * FROM [SurveyAssignments] WITH (UPDLOCK,HOLDLOCK) WHERE [SurveyRequestId]={task}").AsNoTracking().ToListAsync(token);
             if (!await IsCurrentSurveyOperatorAsync(actor, project, task, true, token)) throw new UploadNotFoundException();
         }
-        var upload = await _context.UploadSessions.FromSqlInterpolated($"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id}").AsNoTracking().SingleOrDefaultAsync(token);
+        var upload = await _context.UploadSessions.FromSqlInterpolated(
+            $"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id} AND [SupersededByUploadId] IS NULL")
+            .AsNoTracking().SingleOrDefaultAsync(token);
         if (upload is null || upload.OwnerUserId != actor) throw new UploadNotFoundException();
     }
 
@@ -186,8 +188,11 @@ public sealed partial class UploadPersistenceService
             var current = await (from s in _context.UploadSessions.AsNoTracking()
                                  join f in _context.Files.AsNoTracking() on s.FileId equals f.Id
                                  join scope in _context.FileScopes.AsNoTracking() on s.FileId equals scope.FileId
-                                 where s.Id == upload && f.StorageUri == s.ObjectKey
-                                     && scope.OwnerUserId == s.OwnerUserId
+                                 where s.Id == upload && s.SupersededByUploadId == null
+                                     && scope.OwnerUserId == s.OwnerUserId &&
+                                     (f.StorageUri == s.ObjectKey ||
+                                         _context.Set<RoadGuardSystem.BusinessObjects.Offline.OfflineEvidenceCaptureReference>()
+                                             .Any(capture => capture.FileId == f.Id && capture.ActualUploaderId == s.OwnerUserId))
                                      && ((s.MultipartPhase == "DURABLE" && s.StorageUploadId != null) ||
                                          (s.MultipartPhase == "TERMINAL" && s.FailureCode == UploadSession.CancelledFailureCode))
                                  select s).SingleOrDefaultAsync(ct);
@@ -209,9 +214,19 @@ public sealed partial class UploadPersistenceService
             }
             return current;
         }, token);
-        if (work is null || work.ObjectKey != $"uploads/{work.FileId:N}") return;
+        if (work is null || !work.HasOwnedMultipartKey()) return;
         foreach (var id in await storage.ListMultipartIdsAsync(work.ObjectKey, token))
             if (work.MultipartPhase == "TERMINAL" || id != work.StorageUploadId) await storage.AbortMultipartAsync(work.ObjectKey, id, token);
+
+        // A terminal SQL result makes the isolated object unnecessary. Keep the sweep until
+        // after presigned URLs and delayed initiations have expired.
+        if (work.IsReplacementAttempt() && work.Status is UploadSessionStatus.Verified or UploadSessionStatus.Failed &&
+            _storage is IStagingCleanupStorage cleanup)
+        {
+            await cleanup.DeleteStagedObjectAsync(work.ObjectKey, token);
+            if (now >= work.ExpiresAt.AddHours(1))
+                await _context.Set<UploadMultipartSweep>().Where(row => row.UploadSessionId == work.Id).ExecuteDeleteAsync(token);
+        }
     }
 
     private async Task ReconcileMultipartAsync(Guid upload, Guid? caller, DateTimeOffset now, CancellationToken token)
@@ -223,10 +238,13 @@ public sealed partial class UploadPersistenceService
             var fileId = await _context.UploadSessions.AsNoTracking().Where(s => s.Id == upload).Select(s => s.FileId).SingleAsync(ct);
             if (caller is { } actor) await GuardMultipartAsync(actor, fileId, true, ct);
             var s = await _context.UploadSessions.FromSqlInterpolated($"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={upload}").SingleAsync(ct);
-            // Proven ownership is an immutable session + file + scope exact-key join.
+            // A replaced terminal attempt still owns its own immutable multipart key.
             var owned = await (from file in _context.Files.AsNoTracking()
                                join scope in _context.FileScopes.AsNoTracking() on file.Id equals scope.FileId
-                               where file.Id == s.FileId && file.StorageUri == s.ObjectKey && scope.OwnerUserId == s.OwnerUserId
+                               where file.Id == s.FileId && scope.OwnerUserId == s.OwnerUserId &&
+                                   (file.StorageUri == s.ObjectKey ||
+                                       _context.Set<RoadGuardSystem.BusinessObjects.Offline.OfflineEvidenceCaptureReference>()
+                                           .Any(capture => capture.FileId == file.Id && capture.ActualUploaderId == s.OwnerUserId))
                                select file.Id).AnyAsync(ct);
             if (!owned) return null;
             if (s.MultipartNextCheckAt > now && s.MultipartFence != fence) return null;
@@ -246,7 +264,7 @@ public sealed partial class UploadPersistenceService
             else s.SetMultipartPhase(s.MultipartFence!.Value, s.MultipartPhase!, now.AddSeconds(RetrySeconds));
             return s;
         }, token);
-        if (work is null || work.ObjectKey != $"uploads/{work.FileId:N}") return;
+        if (work is null || !work.HasOwnedMultipartKey()) return;
         // No SQL transaction/locks survive this point. The fence is rechecked after remote reads.
         var candidates = await recovery.ListMultipartIdsAsync(work.ObjectKey, token);
         if (work.Status != UploadSessionStatus.Pending)

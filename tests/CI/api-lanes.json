@@ -1298,6 +1298,7 @@
       "name": "Projects, surveys and files (2/2)",
       "classes": [
         "RoadGuardSystem.ApiTests.Files.MultipartRecoveryHttpTests",
+        "RoadGuardSystem.ApiTests.Files.OfflineUploadAttemptMigrationTests",
         "RoadGuardSystem.ApiTests.Files.VideoByteRangeTests",
         "RoadGuardSystem.ApiTests.Projects.Anh01GeometryWorkflowTests",
         "RoadGuardSystem.ApiTests.Projects.Anh01LegacyGeometryCorrectionTests",
@@ -1359,6 +1360,7 @@
         "RoadGuardSystem.ApiTests.Files.MultipartRecoveryHttpTests.PartUrlTerminalSessionNeverOffersReceiptRenewal(status: Verified, reason: \"verified\")",
         "RoadGuardSystem.ApiTests.Files.MultipartRecoveryHttpTests.PartUrlTerminalSessionNeverOffersReceiptRenewal(status: Verifying, reason: \"verifying\")",
         "RoadGuardSystem.ApiTests.Files.MultipartRecoveryHttpTests.PendingReporterUploadCanBeCancelledOnlyByItsCurrentOwner",
+        "RoadGuardSystem.ApiTests.Files.OfflineUploadAttemptMigrationTests.UpgradePreservesLegacySessionAndAllowsLegacyReadsAndWritesBeforeActivation",
         "RoadGuardSystem.ApiTests.Files.VideoByteRangeTests.AcceptsSingleRangesWithoutOverflow(header: \"bytes=-200\", first: 0, last: 99)",
         "RoadGuardSystem.ApiTests.Files.VideoByteRangeTests.AcceptsSingleRangesWithoutOverflow(header: \"bytes=-8\", first: 92, last: 99)",
         "RoadGuardSystem.ApiTests.Files.VideoByteRangeTests.AcceptsSingleRangesWithoutOverflow(header: \"bytes=0-9\", first: 0, last: 9)",
@@ -2241,7 +2243,10 @@
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE\")",
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE_DEVICE_REVOKED\")",
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE_INELIGIBLE\")",
-        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE_POLICY_REVOKED\")"
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE_POLICY_REVOKED\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE_RESTART_REVOKED\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE_RESTART_WRONG_BYTES\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.RestartedBeforeUploadCommitsTheUnchangedSignedBatchWithinTheOriginalWindow"
       ]
     }
   ]

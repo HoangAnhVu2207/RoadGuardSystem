@@ -2235,7 +2235,11 @@
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(scenario: \"SIGNED_SIGNED_LATE_FINISH\")",
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.ReconciledEvidenceReviewHandlesMixedAndDelayedFinishWithoutInventingTime(scenario: \"ONLINE_SIGNED_LATE_FINISH\")",
         "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"ACCEPT_RESULT\")",
-        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"REJECT\")"
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"REJECT\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE_DEVICE_REVOKED\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE_INELIGIBLE\")",
+        "RoadGuardSystem.ApiTests.Offline.ND01OriginalWindowHttpTests.LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(decision: \"PENDING_BEFORE_POLICY_REVOKED\")"
       ]
     }
   ]

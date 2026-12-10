@@ -32,8 +32,8 @@ public sealed partial class OfflineWorkflowRepository
 
         // The staging order also gives time evaluation the retained START observation before FINISH.
         var runs = operations.SkipWhile(op => op.Kind is "FIELD_ACCEPT" or "FIELD_START").ToArray();
-        if (runs is not [ { Kind: "REPAIR_ASSESSMENT" } assessment, { Kind: "REPAIR_EXECUTION_START" } start,
-                { Kind: "REPAIR_EXECUTION_FINISH" } finish, { Kind: "FIELD_SUBMISSION" } report ] ||
+        if (runs is not [{ Kind: "REPAIR_ASSESSMENT" } assessment, { Kind: "REPAIR_EXECUTION_START" } start,
+            { Kind: "REPAIR_EXECUTION_FINISH" } finish, { Kind: "FIELD_SUBMISSION" } report] ||
             operations.Length is < 4 or > 6 || operations.Length == 6 &&
                 (operations[0].Kind != "FIELD_ACCEPT" || operations[1].Kind != "FIELD_START") ||
             !start.Dependencies.Contains(assessment.OriginId) || !finish.Dependencies.Contains(start.OriginId) ||
@@ -146,14 +146,14 @@ public sealed partial class OfflineWorkflowRepository
                 foreach (var declaration in CaptureDeclarations(operation))
                 {
                     var completedInTime = await (from capture in db.Set<OfflineEvidenceCaptureReference>().AsNoTracking()
-                        join upload in db.UploadSessions.AsNoTracking() on capture.FileId equals (Guid?)upload.FileId
-                        join audit in db.AuditLogs.AsNoTracking() on upload.Id equals audit.EntityId
-                        where capture.ProjectId == staged.Batch.ProjectId && capture.TaskId == operation.TaskId &&
-                              capture.CaptureOriginId == declaration.CaptureOriginId &&
-                              capture.OriginalActorId == operation.OriginalActorId && capture.Checksum == declaration.ChecksumSha256 &&
-                              audit.EntityType == "UploadSession" && audit.EventType == "upload_verification_requested" &&
-                              audit.OccurredAtUtc >= staged.Batch.ReceivedAt && audit.OccurredAtUtc < uploadDueAt
-                        select upload.Id).AnyAsync(token);
+                                                 join upload in db.UploadSessions.AsNoTracking() on capture.FileId equals (Guid?)upload.FileId
+                                                 join audit in db.AuditLogs.AsNoTracking() on upload.Id equals audit.EntityId
+                                                 where capture.ProjectId == staged.Batch.ProjectId && capture.TaskId == operation.TaskId &&
+                                                       capture.CaptureOriginId == declaration.CaptureOriginId &&
+                                                       capture.OriginalActorId == operation.OriginalActorId && capture.Checksum == declaration.ChecksumSha256 &&
+                                                       audit.EntityType == "UploadSession" && audit.EventType == "upload_verification_requested" &&
+                                                       audit.OccurredAtUtc >= staged.Batch.ReceivedAt && audit.OccurredAtUtc < uploadDueAt
+                                                 select upload.Id).AnyAsync(token);
                     if (!completedInTime)
                         throw new OfflineAdmissionRejectedException(409, "fast_track_offline_evidence_deadline_exceeded");
                 }

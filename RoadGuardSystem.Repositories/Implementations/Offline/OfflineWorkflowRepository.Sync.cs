@@ -49,11 +49,11 @@ public sealed partial class OfflineWorkflowRepository
                     $"SELECT * FROM [OfflineTaskSnapshots] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={snapshotId}")
                     .AsNoTracking().SingleAsync(token);
                 var alreadyReceived = await (from binding in db.Set<OfflineOperationBinding>()
-                    join admission in db.Set<OfflineOperationAdmission>() on binding.Id equals admission.BindingId
-                    join previous in db.Set<OfflineSyncBatch>() on admission.BatchId equals previous.Id
-                    where binding.ProjectId == command.ProjectId && binding.SnapshotId == snapshotId &&
-                          previous.SourceBatchId != input.BatchId
-                    select previous.Id).AnyAsync(token);
+                                             join admission in db.Set<OfflineOperationAdmission>() on binding.Id equals admission.BindingId
+                                             join previous in db.Set<OfflineSyncBatch>() on admission.BatchId equals previous.Id
+                                             where binding.ProjectId == command.ProjectId && binding.SnapshotId == snapshotId &&
+                                                   previous.SourceBatchId != input.BatchId
+                                             select previous.Id).AnyAsync(token);
                 if (alreadyReceived) throw new OfflineAdmissionRejectedException(409, "fast_track_offline_batch_already_bound");
             }
             var attached = Encoding.UTF8.GetString(algorithms.CanonicalAttachedPayload(input.BatchId, source.Id, input.Operations, input.Signature));

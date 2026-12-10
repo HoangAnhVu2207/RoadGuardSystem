@@ -62,20 +62,40 @@ public sealed class FastTrackOfflineLateClaimSqlTests(IdentitySqlServerFixture s
         var startInput = state.Operation.Repair!.Start! with { ClaimedAt = issued.AddMinutes(1) };
         var anchor = new OfflineTimeObservation(Guid.NewGuid(), new string('b', 64), "MILLISECONDS", 0, 60000,
             "ANDROID_BOOT_COUNT", "1", true);
-        var start = state.Operation with { SchemaVersion = 2, SnapshotId = snapshotId, TimeObservation = anchor,
+        var start = state.Operation with
+        {
+            SchemaVersion = 2,
+            SnapshotId = snapshotId,
+            TimeObservation = anchor,
             CorePayloadHash = RepairCoreHash.ExecutionStart(binding.TaskId, binding.ItemId, binding.CrewId, startInput),
-            Repair = new(binding.ItemId, "execution-start", Start: startInput) };
+            Repair = new(binding.ItemId, "execution-start", Start: startInput)
+        };
         var finishId = Guid.NewGuid(); var reportId = Guid.NewGuid();
         var finishInput = new RepairExecutionFinishInput(finishId, start.EffectId, issued.AddMinutes(2), state.Device.DeviceId);
-        var finish = start with { OriginId = finishId, EffectId = finishId, Kind = "REPAIR_EXECUTION_FINISH",
-            Dependencies = [start.OriginId], TimeObservation = anchor with { EventMonotonicMilliseconds = 120000 },
+        var finish = start with
+        {
+            OriginId = finishId,
+            EffectId = finishId,
+            Kind = "REPAIR_EXECUTION_FINISH",
+            Dependencies = [start.OriginId],
+            TimeObservation = anchor with { EventMonotonicMilliseconds = 120000 },
             CorePayloadHash = RepairCoreHash.ExecutionFinish(binding.TaskId, binding.ItemId, binding.CrewId, finishInput),
-            Repair = new(binding.ItemId, "execution-finish", Finish: finishInput) };
+            Repair = new(binding.ItemId, "execution-finish", Finish: finishInput)
+        };
         FieldSubmissionInput submission = new(reportId, state.First.Id, null, null,
             [new(Guid.NewGuid(), null, "AFTER", new string('c', 64), "image/png", finishInput.ClaimedAt, "POST_REPAIR_CAPTURE", 1)],
             null, "REPAIR_CLAIM", true, null, state.Device.DeviceId);
-        var report = start with { SchemaVersion = 1, OriginId = reportId, EffectId = reportId, Kind = "FIELD_SUBMISSION",
-            Dependencies = [finishId], TimeObservation = null, Repair = null, FieldSubmission = submission };
+        var report = start with
+        {
+            SchemaVersion = 1,
+            OriginId = reportId,
+            EffectId = reportId,
+            Kind = "FIELD_SUBMISSION",
+            Dependencies = [finishId],
+            TimeObservation = null,
+            Repair = null,
+            FieldSubmission = submission
+        };
         report = report with { CorePayloadHash = OfflineWorkflowEngine.FieldCoreHash(report) };
         OfflineOperationInput[] operations = [start, finish, report];
         var batchId = Guid.NewGuid(); var transportId = Guid.NewGuid();

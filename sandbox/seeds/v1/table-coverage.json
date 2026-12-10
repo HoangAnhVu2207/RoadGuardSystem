@@ -234,9 +234,10 @@
     "20261128023637_SurveyWarrantySchedule",
     "20261206200357_CrewFieldDiscovery",
     "20261207025648_RepairLateClaims",
-    "20261210113525_SurveyPlanParallelActiveScopes"
+    "20261210113525_SurveyPlanParallelActiveScopes",
+    "20261210140819_OfflineUploadAttemptLineage"
   ],
-  "Signature": "9443E1FE7165237EEF18F821F1826D34C808507ADF0167A9764183A9C05E8FC4",
+  "Signature": "99C99BA873901773DB0A986507EC40C29B554454508DDC7DDD624B79EC052943",
   "Classifications": [
     {
       "Table": "dbo.AIDetections",

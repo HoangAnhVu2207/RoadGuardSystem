@@ -50,7 +50,8 @@ public sealed class H0RetentionMigrationTests : IAsyncLifetime
             "20261128023637_SurveyWarrantySchedule",
             "20261206200357_CrewFieldDiscovery",
             "20261207025648_RepairLateClaims",
-            "20261210113525_SurveyPlanParallelActiveScopes"
+            "20261210113525_SurveyPlanParallelActiveScopes",
+            "20261210140819_OfflineUploadAttemptLineage"
         }, discovered);
         Assert.EndsWith("_BaselineCurrentSchema", discovered[0]);
         Assert.EndsWith("_AllowVerifiedDefectPostRepairTasks", discovered[1]);

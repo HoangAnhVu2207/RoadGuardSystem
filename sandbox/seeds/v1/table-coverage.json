@@ -233,9 +233,10 @@
     "20261126090000_ReporterRoutingMap",
     "20261128023637_SurveyWarrantySchedule",
     "20261206200357_CrewFieldDiscovery",
-    "20261207025648_RepairLateClaims"
+    "20261207025648_RepairLateClaims",
+    "20261210113525_SurveyPlanParallelActiveScopes"
   ],
-  "Signature": "5A743727792CD215807DE144317537366071DA167F965A96DC989F4C2977B5F1",
+  "Signature": "9443E1FE7165237EEF18F821F1826D34C808507ADF0167A9764183A9C05E8FC4",
   "Classifications": [
     {
       "Table": "dbo.AIDetections",

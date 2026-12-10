@@ -25,7 +25,7 @@ public sealed partial class ND01OriginalWindowSqlTests
         await migrator.MigrateAsync("20261206200357_CrewFieldDiscovery");
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM sys.tables WHERE name IN ('RepairLateClaims','RepairLateClaimEntries')").SingleAsync());
         await migrator.MigrateAsync();
-        Assert.Equal("20261207025648_RepairLateClaims", (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Contains("20261207025648_RepairLateClaims", await db.Database.GetAppliedMigrationsAsync());
         Assert.False(db.Database.HasPendingModelChanges());
         var task = await db.FieldInspectionTasks.AsNoTracking().SingleAsync(x => x.Id == oldTask.Id);
         Assert.Equal(oldTask.RowVersion, task.RowVersion); Assert.Equal(oldTask.TaskCode, task.TaskCode);

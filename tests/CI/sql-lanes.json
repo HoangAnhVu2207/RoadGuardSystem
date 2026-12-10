@@ -30,7 +30,7 @@
       "expectedNames": [
         "P2-22: SQL Server prevents postponement mutation and deletion",
         "P2-22: SQL Server rejects cross-project road and source-plan scope",
-        "P2-22: SQL Server rejects invalid plan dates, status, and active duplicates",
+        "P2-22: SQL Server rejects invalid plan dates and status and permits parallel plan rows",
         "P2-22: a plan and append-only postponement persist",
         "P2-22: request requires a valid source plan and one active request per plan",
         "P2-30: SQL Server prevents a Flight Survey change after it is referenced by SurveyFile",

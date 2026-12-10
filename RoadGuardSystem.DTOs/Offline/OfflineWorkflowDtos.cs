@@ -10,7 +10,8 @@ public sealed record OfflineDeviceRegisterInput(Guid DeviceId, string Encryption
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineDeviceRevokeInput(string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record OfflineSnapshotInput(Guid DeviceRegistrationId, Guid TaskId);
+public sealed record OfflineSnapshotInput(Guid DeviceRegistrationId, Guid TaskId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PrepareFastTrackOffline = false);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineGrantItemScope(Guid OriginId, string Kind, string CorePayloadHash, string EnvelopeHash,
     Guid TaskId, Guid AssignmentId, Guid SnapshotId, Guid? RepairResourceId = null);
@@ -74,4 +75,7 @@ public sealed record OfflineAdmissionReadback(Guid Id, Guid ProjectId, Guid Batc
 public sealed record OfflineCaptureReadback(Guid CaptureOriginId, Guid? FileId, Guid? UploadId,
     string UploadStatus, string Purpose, string MediaType, string ChecksumSha256, long? DeclaredSizeBytes, long? SizeBytes);
 public sealed record OfflineBatchResult(Guid BatchId, OfflineItemResult[] Items,
-    string LocalQueueInstruction = "KEEP_UNACKNOWLEDGED_OR_CONFLICTED_ITEMS");
+    string LocalQueueInstruction = "KEEP_UNACKNOWLEDGED_OR_CONFLICTED_ITEMS",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflineFastTrackIntake? FastTrackOfflineIntake = null);
+public sealed record OfflineFastTrackIntake(Guid AuthorityId, DateTimeOffset AdmittedAt,
+    DateTimeOffset SyncDueAt, DateTimeOffset EvidenceDueAt);

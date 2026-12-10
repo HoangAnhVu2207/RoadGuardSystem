@@ -57,7 +57,7 @@ public sealed class RepairLateClaimOperationFilter : IOperationFilter, ISchemaFi
         };
         if (write)
         {
-            errors["409"] = "late_claim_exists, late_claim_binding_not_current, late_claim_source_invalid, late_claim_sources_incomplete, late_claim_evidence_time_conflict, evidence_pending, evidence_version_mismatch, invalid_state_transition, project_not_active, field_observation_online_start_required, concurrency_conflict or idempotency_key_reused";
+            errors["409"] = "late_claim_exists, late_claim_binding_not_current, late_claim_source_invalid, late_claim_sources_incomplete, late_claim_evidence_source_mismatch, late_claim_evidence_time_conflict, evidence_pending, evidence_version_mismatch, invalid_state_transition, project_not_active, field_observation_online_start_required, concurrency_conflict or idempotency_key_reused";
             errors["428"] = "precondition_required";
         }
         foreach (var pair in errors) operation.Responses.TryAdd(pair.Key, new()
@@ -87,7 +87,11 @@ public sealed class RepairLateClaimOperationFilter : IOperationFilter, ISchemaFi
             schema.AdditionalPropertiesAllowed = false;
         foreach (var name in new[] { "explanation", "reason" })
             if (schema.Properties.TryGetValue(name, out var text)) { text.MinLength = 1; text.MaxLength = 2000; }
-        if (context.Type == typeof(RepairLateClaimSubmitInput) && schema.Properties.TryGetValue("evidence", out var files)) files.MaxItems = 30;
+        if (context.Type == typeof(RepairLateClaimSubmitInput) && schema.Properties.TryGetValue("evidence", out var files))
+        {
+            files.MaxItems = 100;
+            files.Description = "P0 accepts up to 30 files. P1 accepts up to 100 files and requires the AFTER evidence declared in the retained signed batch for result acceptance.";
+        }
         foreach (var name in new[] { "originalTimeVerified", "executionAuthorizationCreated", "formalRepairResolved" })
             if (schema.Properties.TryGetValue(name, out var flag)) { flag.ReadOnly = true; flag.Enum = [new OpenApiBoolean(false)]; }
         if (schema.Properties.TryGetValue("decision", out var decision))

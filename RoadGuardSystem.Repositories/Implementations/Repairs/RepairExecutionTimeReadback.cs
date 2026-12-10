@@ -92,9 +92,11 @@ internal static class RepairExecutionTimeReadback
             fastTrack = new("HYBRID", reasons.Count == 0 ? "TIME_SOURCES_ESTABLISHED" : "INCOMPLETE",
                 authorization?.Id, authorization?.VerifiedStartedAt, authorization?.ExpiresAt, window, now,
                 new(retrospective.Code is null, retrospective.Code is null ? [] : [retrospective.Code], ftDecision),
+                reconciled.Reconciliation ?? (ftDecision?.OfflineAuthority is not null ? ftDecision.TimeReconciliation : null) ??
                 FastTrackTimeReconciler.Evaluate(authorization?.VerifiedStartedAt, authorization?.ExpiresAt, start, finish,
                     startAssessment?.Status is "CONTRADICTORY" or "SOURCE_INVALID" || finishAssessment?.Status is "CONTRADICTORY" or "SOURCE_INVALID"),
-                new(reconciled.Code is null, reconciled.Code is null ? [] : [reconciled.Code], ftDecision));
+                new(reconciled.Code is null, reconciled.Code is null ? [] : [reconciled.Code], ftDecision),
+                reconciled.AuthorityBatch ?? ftDecision?.OfflineAuthority);
         }
         return new(binding.Id, binding.TaskId, binding.AssignmentId,
             start is null ? null : new(start.Id, start.OriginId, start.OriginalActorId, start.ContentHash, start.ClaimedAt, start.ServerReceivedAt, start.VerifiedOriginalAt, Provenance(start.TimeProvenance), startAssessment, await OfflineTimeAssessmentReadback.ReadSyncAsync(db, item.ProjectId, start.Id, start.OriginId, start.OriginalActorId, binding.TaskId, binding.AssignmentId, start.ContentHash, token)),

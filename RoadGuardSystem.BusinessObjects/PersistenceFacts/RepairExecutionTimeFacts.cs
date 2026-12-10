@@ -18,7 +18,8 @@ public sealed record FastTrackExecutionTimeFact(string SupportedWorkflow, string
     string WindowState, DateTimeOffset ServerNow,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackOfflineReviewAvailabilityFact? OfflineReview = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackTimeReconciliation? TimeReconciliation = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackOfflineReviewAvailabilityFact? ReconciledReview = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackOfflineReviewAvailabilityFact? ReconciledReview = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackOfflineAuthorityReviewFact? OfflineAuthority = null);
 
 public sealed record RepairAttemptTimeSnapshotFact(Guid AttemptId, Guid EffectiveSubmissionId,
     DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string TimeProvenance);

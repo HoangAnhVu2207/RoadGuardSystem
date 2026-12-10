@@ -28,7 +28,7 @@ public static class OfflineContractMapping
             new OfflineDeviceRegisterData(value.DeviceId, value.EncryptionPublicKey, value.SigningPublicKey),
         "device-revoke" when input is OfflineDeviceRevokeInput value => new OfflineDeviceRevokeData(value.Reason),
         "snapshot-create" when input is OfflineSnapshotInput value =>
-            new OfflineSnapshotData(value.DeviceRegistrationId, value.TaskId),
+            new OfflineSnapshotData(value.DeviceRegistrationId, value.TaskId, value.PrepareFastTrackOffline),
         "grant-issue" when input is OfflineHandoverGrantInput value =>
             new OfflineHandoverGrantData(value.PackageId, value.RecipientDeviceRegistrationId,
                 value.Items.Select(item => new OfflineGrantItemData(item.OriginId, item.Kind,
@@ -111,7 +111,9 @@ public static class OfflineContractMapping
                 item.OriginId, item.Kind, item.State, item.Code, item.EffectId, item.CanonicalOriginId,
                 item.DurableAcknowledgment, item.ServerReceivedAt, item.TimeProvenance, item.SyncLateness,
                 item.ClaimedFinishedAt, item.VerifiedFinishedAt, item.VerifiedSyncDueAt, item.Outcome, Admission(item.Admission))).ToArray(),
-                batch.LocalQueueInstruction)
+                batch.LocalQueueInstruction,
+                batch.FastTrackOfflineIntake is { } intake
+                    ? new(intake.AuthorityId, intake.AdmittedAt, intake.SyncDueAt, intake.EvidenceDueAt) : null)
             : value.Value is OfflineItemFact item
                 ? new OfflineItemResult(item.OriginId, item.Kind, item.State, item.Code, item.EffectId,
                     item.CanonicalOriginId, item.DurableAcknowledgment, item.ServerReceivedAt,

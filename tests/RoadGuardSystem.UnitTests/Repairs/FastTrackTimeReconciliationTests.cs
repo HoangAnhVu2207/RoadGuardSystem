@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RoadGuardSystem.BusinessObjects.Offline;
 using RoadGuardSystem.BusinessObjects.Repairs;
 using Xunit;
 
@@ -9,6 +10,24 @@ public sealed class FastTrackTimeReconciliationTests
     private static readonly DateTimeOffset From = new(2026, 12, 7, 0, 0, 0, TimeSpan.Zero);
     private static readonly Guid StartId = Guid.NewGuid();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    [Theory]
+    [InlineData(90, "OFFLINE_AUTHORITY_BATCH_ADMITTED")]
+    [InlineData(120, "fast_track_offline_sync_deadline_exceeded")]
+    public void OfflineAuthorityUsesBatchReceiptAndKeepsOriginalTimeUnverified(int receivedMinutes, string status)
+    {
+        var start = Start(false) with { ServerReceivedAt = From.AddHours(3) };
+        var finish = Finish(false, 180);
+        var received = From.AddMinutes(receivedMinutes);
+        OfflineTimeAssessment Estimate(DateTimeOffset time) => new(OfflineTimeEvaluator.Algorithm, 1,
+            "CONSISTENT_UNDER_ASSUMPTIONS", [], null, null, null, received, time);
+        var result = FastTrackTimeReconciler.EvaluateOfflineAuthority(From, From.AddHours(1), From.AddHours(2), received,
+            start, finish, Estimate(start.ClaimedAt), Estimate(finish.ClaimedAt));
+        Assert.Equal(status, result.Status);
+        Assert.False(result.OriginalTimeVerified);
+        Assert.Equal("NOT_VERIFIED", result.PhysicalExecutionTime);
+        Assert.Equal(receivedMinutes == 90, result.TimingExceptionRequired);
+    }
 
     [Theory]
     [InlineData("FULL_SIGNED", false, false, 30, "ADMISSIONS_IN_WINDOW")]

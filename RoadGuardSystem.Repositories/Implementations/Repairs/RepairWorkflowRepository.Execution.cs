@@ -1,3 +1,4 @@
+using RoadGuardSystem.Repositories.Implementations.Offline;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
@@ -96,12 +97,21 @@ public sealed partial class RepairWorkflowRepository : IRepairExecutionRepositor
                 var obligation = package.Obligations.Single(row => row.Id == item.ObligationId);
                 discoveryAdmission = await GuardDiscoveryExecutionStartAsync(item, obligation, binding, assessment, ct);
                 var responsibleProject = await ObligationResponsibilityScope.ResolveAsync(db, obligation.Id, obligation.ProjectId, ct);
-                var coverage = await RoadCoverageResolver.Resolve(db, responsibleProject, obligation.Scope, clock.GetUtcNow(), ct);
                 var policy = await db.Set<RepairPolicyRevision>().AsNoTracking().Include(row => row.Measurements).Include(row => row.Revocations)
                     .SingleOrDefaultAsync(row => row.Id == binding.PolicyRevisionId, ct);
                 var authorization = await db.Set<RepairExecutionAuthorization>().AsNoTracking().SingleOrDefaultAsync(row => row.Id == binding.AuthorizationId, ct);
                 DateTimeOffset? expiredWindowCheckAt = null;
-                if (offlineRepairContext is { } offline)
+                var p1 = offlineRepairContext?.Command.FastTrack;
+                var coverage = p1 is null
+                    ? await RoadCoverageResolver.Resolve(db, responsibleProject, obligation.Scope, clock.GetUtcNow(), ct)
+                    : await RequireConditionalOfflineAuthorityAsync(item, binding, authorization, responsibleProject, obligation.Scope, ct);
+                if (p1 is not null)
+                {
+                    if (authorization!.FirstStartOriginId != assessment.FirstStartId ||
+                        obligation.OriginalCrewFirstStartId != assessment.FirstStartId)
+                        Deny(409, "fast_track_offline_time_source_conflict");
+                }
+                else if (offlineRepairContext is { } offline)
                 {
                     // Signed claims prove origin, not UTC. Admit only while the server can establish
                     // that the immutable original entitlement is still open; late imports cannot backdate it.
@@ -132,10 +142,10 @@ public sealed partial class RepairWorkflowRepository : IRepairExecutionRepositor
                 }
                 await db.Entry(assessment).Collection(row => row.Measurements).LoadAsync(ct);
                 var missing = await RepairFtEligibility.Missing(db, clock, item, binding, assessment, policy, authorization, coverage,
-                    ct, expiredWindowCheckAt);
+                    ct, expiredWindowCheckAt, conditionalOfflineWindow: p1 is not null);
                 if (missing.Length != 0) Deny(409, coverage.State == "UNKNOWN_OWNER_MAPPING" ? "fast_track_coverage_mapping_unknown" :
                     coverage.State == "TEST_ONLY_MAPPING" ? "test_only_source_not_executable" : "fast_track_prerequisites_not_met");
-                if (expiredWindowCheckAt.HasValue)
+                if (expiredWindowCheckAt.HasValue || p1?.IntakeDeadlineExceeded == true)
                 {
                     if (!await db.FieldInspectionTasks.AnyAsync(row => row.Id == binding.TaskId &&
                         row.Status == FieldInspectionTaskStatus.InProgress, ct))
@@ -220,6 +230,14 @@ public sealed partial class RepairWorkflowRepository : IRepairExecutionRepositor
             if (start is null) Deny(409, "execution_start_required");
             if (item.CurrentExecutionStartId != start.Id || item.State != RepairItemState.InProgress || item.CurrentExecutionFinishId is not null)
                 Deny(409, "execution_start_source_conflict");
+            if (offlineRepairContext?.Command.FastTrack is not null)
+            {
+                var obligation = package.Obligations.Single(row => row.Id == item.ObligationId);
+                var responsibleProject = await ObligationResponsibilityScope.ResolveAsync(db, obligation.Id, obligation.ProjectId, ct);
+                var authorization = await db.Set<RepairExecutionAuthorization>().AsNoTracking()
+                    .SingleOrDefaultAsync(row => row.Id == binding.AuthorizationId, ct);
+                await RequireConditionalOfflineAuthorityAsync(item, binding, authorization, responsibleProject, obligation.Scope, ct);
+            }
             var now = clock.GetUtcNow(); if (start.VerifiedOriginalAt > now) Deny(409, "execution_time_source_conflict");
             var id = RepairEffectId(); var admittedTime = RepairExecutionTime(now);
             var finish = new RepairExecutionFinish(id, command.ProjectId, item.Id, binding.Id, start.Id,
@@ -255,6 +273,30 @@ public sealed partial class RepairWorkflowRepository : IRepairExecutionRepositor
             await db.SaveChangesAsync(ct);
             return (id, new ProducingOutcome<RepairExecutionFinishFact>(await FinishView(finish, binding.TaskId, ct), VersionOf(item)));
         }, cancellationToken);
+
+    private async Task<RoadCoverageResolution> RequireConditionalOfflineAuthorityAsync(RepairItem item, RepairFieldTaskBinding binding,
+        RepairExecutionAuthorization? authorization, Guid responsibleProject, RepairActualScope scope, CancellationToken token)
+    {
+        var command = offlineRepairContext!.Command;
+        var proof = command.Admission;
+        var grant = await FastTrackOfflineAuthority.ReadAsync(db, command.ProjectId, proof.SnapshotId, token);
+        if (grant is null || authorization is null || command.FastTrack?.AuthorityId != grant.AuthorityId ||
+            proof.GrantId is not null || grant.TaskId != proof.TaskId || grant.CrewId != proof.OriginalActorId ||
+            grant.AssignmentId != proof.AssignmentId || item.Mode != RepairMode.FastTrack || grant.ItemId != item.Id ||
+            grant.BindingId != binding.Id || binding.AuthorizationId != grant.AuthorityId || authorization.Id != grant.AuthorityId ||
+            authorization.Permission != RepairTaskMode.ConditionalFastTrack || authorization.ProjectId != item.ProjectId ||
+            authorization.DefectId != item.DefectId || authorization.TaskId != binding.TaskId ||
+            authorization.AssignmentId != binding.AssignmentId || authorization.CrewId != binding.CrewId ||
+            authorization.LocationVersion != binding.LocationVersion || authorization.PolicyRevisionId != binding.PolicyRevisionId ||
+            grant.PolicyRevisionId != binding.PolicyRevisionId || grant.PolicyContentHash != binding.PolicyContentHash ||
+            grant.ChecklistVersion != binding.ChecklistVersion || grant.LocationVersion != binding.LocationVersion)
+            Deny(409, "fast_track_offline_authority_revoked");
+        var coverage = await RoadCoverageResolver.Resolve(db, responsibleProject, scope, grant.IssuedAt, token);
+        if (!coverage.PermitsExecution || coverage.Mapping is not { } mapping || mapping.Id != grant.CoverageMappingId ||
+            RoadCoverageResolver.Hash(mapping) != grant.CoverageSourceHash)
+            Deny(409, "fast_track_offline_coverage_unavailable");
+        return coverage;
+    }
 
     private async Task GuardExecutionResource(Guid actor, Guid project, Guid package, Guid item, Guid task, CancellationToken token)
     {

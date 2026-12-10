@@ -1,6 +1,7 @@
 using System.Data;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Auditing;
@@ -191,8 +192,27 @@ public sealed partial class OfflineWorkflowRepository(RoadGuardDbContext db, Tim
     private async Task<(Guid Id, object Value)> CaptureSnapshotAsync(OfflineWorkflowCommand command, CancellationToken cancellationToken)
     {
         var (device, task, assignment) = await GuardSnapshotScopeAsync(command, cancellationToken);
+        var prepareFastTrack = ((OfflineSnapshotData)command.Input!).PrepareFastTrackOffline;
         if (task.LifecycleVersion != 2 || task.Status is FieldInspectionTaskStatus.Completed or FieldInspectionTaskStatus.Cancelled or FieldInspectionTaskStatus.Rejected)
             throw new OfflineAdmissionRejectedException(409, "source_not_ready");
+        if (prepareFastTrack)
+        {
+            if (command.Role != UserRoleCode.RepairCrew) throw new OfflineAdmissionRejectedException(403, "access_forbidden");
+            if (task.RepairItemId is null || task.TaskMode != "CONDITIONAL_FT" || task.FieldDiscoveryId is not null)
+                throw new OfflineAdmissionRejectedException(409, "fast_track_offline_not_applicable");
+            // GuardSnapshotScope holds the task lock, serializing the first P1 issue per assignment.
+            var existing = await db.Set<OfflineTaskSnapshot>().FromSqlInterpolated($"""
+                SELECT * FROM [OfflineTaskSnapshots]
+                WHERE [ProjectId]={command.ProjectId} AND [TaskId]={task.Id} AND [AssignmentId]={assignment.Id}
+                    AND JSON_VALUE([SnapshotJson], '$.fastTrackOfflineAuthority.authorityId') IS NOT NULL
+                """).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+            if (existing is not null)
+            {
+                if (existing.DeviceRegistrationId != device.Id)
+                    throw new OfflineAdmissionRejectedException(409, "fast_track_offline_authority_device_conflict");
+                return (existing.Id, SnapshotView(existing));
+            }
+        }
         if (task.SegmentSetId is null || fieldCore is null)
             throw new OfflineAdmissionRejectedException(409, "offline_location_source_unavailable");
         object location;
@@ -211,17 +231,21 @@ public sealed partial class OfflineWorkflowRepository(RoadGuardDbContext db, Tim
             throw new OfflineAdmissionRejectedException(rejected.Result.Status,
                 rejected.Result.Code ?? "offline_location_source_unavailable");
         }
+        var snapshotId = Guid.NewGuid();
+        var issuedAt = clock.GetUtcNow();
         object? repairSource = null;
+        object? fastTrackAuthority = null;
         if (task.RepairItemId is Guid repairItemId)
         {
             if (repairCore is null)
                 throw new OfflineAdmissionRejectedException(409, "repair_adapter_not_ready");
             var facts = await repairCore.ReadSnapshotInTransactionAsync(new(command.ProjectId, task.Id,
-                command.ActorId, command.Role), cancellationToken);
+                command.ActorId, command.Role, prepareFastTrack ? new(snapshotId, device.Id, issuedAt) : null), cancellationToken);
             if (facts is null || facts.ItemId != repairItemId || facts.TaskId != task.Id ||
                 facts.AssignmentId != assignment.Id || facts.OriginalActorId != command.ActorId)
                 throw new OfflineAdmissionRejectedException(409, "repair_snapshot_source_unavailable");
             repairSource = facts.SafePayload;
+            fastTrackAuthority = facts.FastTrackOfflineAuthority;
         }
         var assignmentJson = JsonSerializer.Serialize(new
         {
@@ -231,7 +255,7 @@ public sealed partial class OfflineWorkflowRepository(RoadGuardDbContext db, Tim
             assignment.AssignedByUserId,
             assignment.AssignedAt
         }, Json);
-        var payload = JsonSerializer.Serialize(new
+        var snapshotPayload = new
         {
             task.Id,
             task.ProjectId,
@@ -256,9 +280,17 @@ public sealed partial class OfflineWorkflowRepository(RoadGuardDbContext db, Tim
             originalActorId = assignment.AssignedToUserId,
             location,
             repair = repairSource
-        }, Json);
-        var row = OfflineTaskSnapshot.Capture(Guid.NewGuid(), command.ProjectId, task.Id, assignment.Id,
-            command.ActorId, device.Id, Convert.ToBase64String(task.RowVersion), Digest(assignmentJson), payload, clock.GetUtcNow());
+        };
+        var payload = JsonSerializer.Serialize(snapshotPayload, Json);
+        if (fastTrackAuthority is not null)
+        {
+            var prepared = JsonNode.Parse(payload)!.AsObject();
+            prepared[FastTrackOfflineAuthority.SnapshotProperty] = JsonSerializer.SerializeToNode(fastTrackAuthority, Json);
+            payload = prepared.ToJsonString(Json);
+        }
+        var row = OfflineTaskSnapshot.Capture(snapshotId, command.ProjectId, task.Id, assignment.Id,
+            command.ActorId, device.Id, Convert.ToBase64String(task.RowVersion), Digest(assignmentJson), payload,
+            prepareFastTrack ? issuedAt : clock.GetUtcNow());
         db.Add(row);
         return (row.Id, SnapshotView(row));
     }

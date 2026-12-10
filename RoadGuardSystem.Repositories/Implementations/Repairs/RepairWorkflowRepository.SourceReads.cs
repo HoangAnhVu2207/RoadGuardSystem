@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using RoadGuardSystem.BusinessObjects.Repairs;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.Repositories.Implementations.Offline;
 using RoadGuardSystem.Repositories.Inspections;
+using RoadGuardSystem.Repositories.Offline;
 using System.Data;
 using RoadGuardSystem.Repositories.Repairs;
 
@@ -64,6 +67,12 @@ public sealed partial class RepairWorkflowRepository
                                         field.ProjectId == work.ProjectId && field.DefectId == work.DefectId && field.RepairItemId == work.Id
                                     select (Guid?)work.ProjectId).SingleOrDefaultAsync(token);
                 if (origin is null) Deny(404, "not_found");
+                if (kind == "evidence" && resource is Guid fileId && fileId != Guid.Empty &&
+                    await ReadFastTrackOfflineBeforePhotoAsync(origin.Value, item, task, fileId, token) is { } photo)
+                {
+                    await tx.CommitAsync(token);
+                    return photo;
+                }
                 // A closed read-only FIELD action allowlist, exact task binding and
                 // current obligation guard replace origin-project membership here only.
                 // The ordinary FIELD endpoints and every mutation retain their guards.
@@ -80,6 +89,53 @@ public sealed partial class RepairWorkflowRepository
         }
         catch (Denied error) { db.ChangeTracker.Clear(); return error.Result; }
         catch (FieldCoreRejectedException error) { db.ChangeTracker.Clear(); return new(error.Result.Status, error.Result.Code); }
+    }
+
+    private async Task<RepairWorkflowResult?> ReadFastTrackOfflineBeforePhotoAsync(Guid project, Guid item, Guid task,
+        Guid fileId, CancellationToken token)
+    {
+        // P1 BEFORE photos belong to the signed assessment, rather than the FIELD submission.
+        var sources = await (from assessment in db.Set<RepairMeasurementAssessment>().AsNoTracking()
+                             join binding in db.Set<RepairFieldTaskBinding>().AsNoTracking() on assessment.BindingId equals binding.Id
+                             join start in db.Set<RepairExecutionStart>().AsNoTracking() on assessment.Id equals start.AssessmentId
+                             where binding.ProjectId == project && binding.ItemId == item && binding.TaskId == task &&
+                                 binding.Mode == RepairMode.FastTrack && assessment.ProjectId == project && assessment.ItemId == item &&
+                                 assessment.TaskId == task && assessment.AssignmentId == binding.AssignmentId &&
+                                 assessment.OriginalActorId == binding.CrewId && start.ProjectId == project && start.ItemId == item &&
+                                 start.BindingId == binding.Id && start.OriginalActorId == binding.CrewId &&
+                                 start.AssessmentContentHash == assessment.ContentHash &&
+                                 assessment.Evidence.Any(photo => photo.FileId == fileId && photo.Purpose == "BEFORE" &&
+                                     photo.StateAtIntake == "VERIFIED" && photo.OriginalActorId == binding.CrewId)
+                             select new { Assessment = assessment, Binding = binding, Start = start }).ToArrayAsync(token);
+        foreach (var source in sources)
+        {
+            var (assessment, binding, start) = (source.Assessment, source.Binding, source.Start);
+            var admission = await NormalOfflineSignedSource.ReadAsync(db, binding, start.Id, start.OriginId,
+                start.OperationOriginId, start.ContentHash, "REPAIR_EXECUTION_START", token, fastTrack: true);
+            if (admission is not { Mode: "DIRECT_SYNC", State: "COMMITTED" } || admission.ImporterId != binding.CrewId)
+                continue;
+
+            FastTrackOfflineAuthority? authority;
+            try { authority = FastTrackOfflineAuthority.Read(admission.Snapshot); }
+            catch (Exception error) when (error is JsonException or OfflineAdmissionRejectedException) { continue; }
+            if (authority is null || authority.ItemId != item || authority.BindingId != binding.Id ||
+                authority.AuthorityId != binding.AuthorizationId || authority.AuthorityId != admission.FastTrackAuthorityId)
+                continue;
+
+            var signed = await NormalOfflineSignedSource.ReadCommittedBatchMemberAsync(db, binding, admission,
+                authority.AuthorityId, "REPAIR_ASSESSMENT", assessment.Id, assessment.OriginId,
+                assessment.OperationOriginId, assessment.ContentHash, token);
+            if (signed?.Repair?.Assessment is not { } claim || !admission.Operation.Dependencies.Contains(signed.OriginId))
+                continue;
+
+            var photos = await FastTrackOfflineReviewSource.ReadBeforeEvidenceAsync(db, clock, binding, assessment.Id,
+                claim, token, fileId);
+            if (photos.Length == 0) continue;
+            var file = await db.Files.AsNoTracking().SingleAsync(row => row.Id == fileId, token);
+            return new(200, Value: new FieldTaskEvidenceFile(file.Id, "VERIFIED", file.Checksum, file.MimeType,
+                file.SizeBytes, file.StorageUri), Version: file.Checksum);
+        }
+        return null;
     }
     // Called only after GuardAsync in the caller's serializable transaction. This
     // projection is an exact-item read, never a grant on the origin project.

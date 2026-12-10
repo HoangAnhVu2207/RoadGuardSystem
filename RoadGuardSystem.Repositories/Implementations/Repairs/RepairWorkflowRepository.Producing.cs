@@ -180,9 +180,10 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                         executionStart.Id, executionFinish.Id, executionStart.ContentHash, executionFinish.ContentHash,
                         execution.StartAdmission?.AdmissionId, execution.FinishAdmission?.AdmissionId,
                         checkedFt.Authorization!.Id, checkedFt.Eligibility!.Id, checkedFt.CoverageMappingId!.Value, binding.PolicyRevisionId!.Value,
-                        checkedFt.Authorization.VerifiedStartedAt!.Value, checkedFt.Authorization.ExpiresAt!.Value,
+                        checkedFt.AuthorityBatch?.IssuedAt ?? checkedFt.Authorization.VerifiedStartedAt!.Value,
+                        checkedFt.AuthorityBatch?.ExecutionExpiresAt ?? checkedFt.Authorization.ExpiresAt!.Value,
                         executionStart.ServerReceivedAt, executionFinish.ServerReceivedAt, false, "NOT_VERIFIED", execution.EvidenceFacts!,
-                        reconciled ? FastTrackTimeReconciler.Evaluate(checkedFt.Authorization.VerifiedStartedAt, checkedFt.Authorization.ExpiresAt, executionStart, executionFinish) : null);
+                        checkedFt.Reconciliation, checkedFt.AuthorityBatch);
                 }
                 if (command.Input.Decision == "ACCEPT" && offlineAcceptance is null && fastTrackDecision is null)
                 {
@@ -435,6 +436,8 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                         Deny(409, "execution_finish_source_conflict");
                 }
                 else if (command.Input.ExecutionFinishId is not null) Deny(409, "execution_finish_source_conflict");
+                if (item.Mode == RepairMode.FastTrack && physicalStart.TimeProvenance == RepairTimeProvenance.Uncertain)
+                    await GuardFastTrackOfflineIntakeAsync(item, binding, physicalStart, finish, submission, ct);
                 var reviewClock = await db.Set<DeadlineClock>().FromSqlInterpolated(
                     $"SELECT * FROM [DeadlineClocks] WITH (UPDLOCK,HOLDLOCK) WHERE [TargetId]={binding.TaskId} AND [Kind]={(byte)DeadlineClockKind.ProjectManagerReview}")
                     .AsNoTracking().SingleOrDefaultAsync(row => row.ProjectId == package.ProjectId &&

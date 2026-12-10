@@ -861,6 +861,7 @@
         "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.DefectTypesCatalogAndSurveyWritesAdvertiseCorrectWebSecurity",
         "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.EligibleSurveyDronesExposeOnlySelectionFieldsAndBoundedBearerRead",
         "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.EveryProductionOperationMatchesIndependentSourceAudit",
+        "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.FastTrackOfflineAuthorityAndIntakeAreAdditiveAndDocumented",
         "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.GeometryDraftReadsDocumentMetadataAndCoordinatesReadiness",
         "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.GeometrySubmissionSwaggerDocumentsWebAndBearerWithVersionedReceipt",
         "RoadGuardSystem.ApiTests.Authentication.ManualSwaggerContractTests.InvitationPreviewIsAnonymous",

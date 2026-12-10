@@ -14,7 +14,8 @@ public sealed partial class RepairLateClaimRepository
     private async Task<Facts> FactsAsync(RepairFieldTaskBinding binding, RepairLateClaimSource.Sources source,
         RepairLateClaimSubmitInput input, CancellationToken ct)
     {
-        if (input.Evidence is null || input.Evidence.Length > 30 || input.Evidence.Any(x => x is null || x.FileId == Guid.Empty ||
+        var evidenceLimit = source.Authority is null ? 30 : 100;
+        if (input.Evidence is null || input.Evidence.Length > evidenceLimit || input.Evidence.Any(x => x is null || x.FileId == Guid.Empty ||
             x.ChecksumSha256 is not { Length: 64 } || !x.ChecksumSha256.All(Uri.IsHexDigit) || x.CapturedAt == default) ||
             input.Evidence.Select(x => x.FileId).Distinct().Count() != input.Evidence.Length) Deny(400, "validation_error");
         var missing = new List<string>(); var evidence = new List<RepairLateClaimEvidenceView>();
@@ -45,16 +46,30 @@ public sealed partial class RepairLateClaimRepository
             obligation.EffectiveResolutionDecisionId is not null || obligation.SafetyResolutionId is not null)
             missing.Add("CURRENT_REPAIR_SOURCE_CONFLICT");
         var responsible = await ObligationResponsibilityScope.ResolveAsync(db, obligation.Id, obligation.ProjectId, ct);
-        var currentCoverage = await RoadCoverageResolver.Resolve(db, responsible, obligation.Scope, clock.GetUtcNow(), ct);
+        // A natural expiry ends execution rights. The resolver still checks current sources and supersession for intake.
+        var currentCoverage = await RoadCoverageResolver.Resolve(db, responsible, obligation.Scope,
+            source.Authority?.IssuedAt ?? clock.GetUtcNow(), ct);
         var historicalCoverage = await RoadCoverageResolver.Resolve(db, responsible, obligation.Scope, view.ClaimedStartAt, ct);
         if (!historicalCoverage.PermitsExecution || historicalCoverage.Mapping?.Id != currentCoverage.Mapping?.Id)
             missing.Add("ORIGINAL_COVERAGE_UNAVAILABLE");
-        var prerequisites = await RepairFtEligibility.Missing(db, clock, item, binding, assessmentSource, policy, authorization, currentCoverage, ct);
-        // This disposition explicitly acknowledges the expired window. All non-time execution prerequisites still apply.
+        if (source.Authority is { } authority && (currentCoverage.Mapping is not { } mapping ||
+                mapping.Id != authority.CoverageMappingId || RoadCoverageResolver.Hash(mapping) != authority.CoverageSourceHash))
+            missing.Add("ORIGINAL_COVERAGE_UNAVAILABLE");
+        var prerequisites = await RepairFtEligibility.Missing(db, clock, item, binding, assessmentSource, policy, authorization,
+            currentCoverage, ct, conditionalOfflineWindow: source.Authority is not null);
         missing.AddRange(prerequisites.Where(x => x is not ("EXECUTION_WINDOW_EXPIRED" or "EXECUTION_EXPIRED")));
+        var signedAfter = source.Report?.Operation.FieldSubmission?.Evidence?.Where(x => x.Purpose == "AFTER").ToArray();
+        var captured = source.Report is { } report && signedAfter is not null
+            ? await db.Set<OfflineEvidenceCaptureReference>().AsNoTracking().Where(x => x.ProjectId == binding.ProjectId &&
+                x.TaskId == binding.TaskId && x.AdmissionId == report.Admission.Id && x.BindingId == report.Binding.Id &&
+                x.OriginalActorId == binding.CrewId && x.ActualUploaderId == binding.CrewId && x.Purpose == "AFTER").ToArrayAsync(ct)
+            : [];
         var field = new FieldInspectionWorkflowRepository(db, new IdempotencyOperationService(db), clock);
         foreach (var declared in input.Evidence)
         {
+            if (source.Report is { } signed && (signedAfter is null || !captured.Any(reference => signedAfter.Any(capture =>
+                    RepairLateClaimSource.MatchesSignedAfter(signed.Admission.Id, signed.Binding.Id, capture, reference, declared)))))
+                Deny(409, "late_claim_evidence_source_mismatch");
             var file = await new AnhHuyFactsRepository(db).GetFileAsync(declared.FileId, ct);
             if (file is null) Deny(409, "evidence_pending");
             var validated = await field.ValidateRepairEvidenceInTransactionAsync(binding.TaskId,
@@ -65,6 +80,7 @@ public sealed partial class RepairLateClaimRepository
             evidence.Add(new(validated.FileId, validated.Checksum, validated.FileVersion, declared.CapturedAt));
         }
         if (evidence.Count == 0) missing.Add("VERIFIED_AFTER_REQUIRED");
+        if (signedAfter is not null && evidence.Count != signedAfter.Length) missing.Add("SIGNED_AFTER_INCOMPLETE");
         return new(view, evidence.ToArray(), missing.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
     }
 }

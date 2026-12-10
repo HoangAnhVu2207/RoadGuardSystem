@@ -12,7 +12,7 @@ namespace RoadGuardSystem.Repositories.Implementations.Offline;
 
 public sealed partial class OfflineWorkflowRepository
 {
-    private sealed record StagedBatch(OfflineSyncBatch Batch, Dictionary<Guid, OfflineOperationAdmission> Admissions);
+    private sealed record StagedBatch(OfflineSyncBatch Batch, Dictionary<Guid, OfflineOperationAdmission> Admissions, FastTrackBatch? FastTrack);
     private sealed class EvidencePending(string code) : Exception { public string Code { get; } = code; }
 
     private async Task<OfflineWorkflowFact> SynchronizeAsync(OfflineWorkflowCommand command,
@@ -39,6 +39,23 @@ public sealed partial class OfflineWorkflowRepository
             var descriptors = input.Operations.Select(algorithms.Describe).ToArray();
             var manifest = algorithms.CanonicalManifest(command.ProjectId, input.BatchId, source.Id, descriptors);
             OfflinePackageAuthentication.VerifyClaim(manifest, input.Signature, source.SigningPublicKey);
+            var fastTrack = await ReadFastTrackBatchAsync(command.ProjectId, source.Id, input.Operations,
+                imported is not null, token);
+            if (fastTrack is not null)
+            {
+                var snapshotId = fastTrack.Authority.SnapshotId;
+                // Serialize admissions against the same immutable snapshot, even for different source batch IDs.
+                await db.Set<OfflineTaskSnapshot>().FromSqlInterpolated(
+                    $"SELECT * FROM [OfflineTaskSnapshots] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={snapshotId}")
+                    .AsNoTracking().SingleAsync(token);
+                var alreadyReceived = await (from binding in db.Set<OfflineOperationBinding>()
+                    join admission in db.Set<OfflineOperationAdmission>() on binding.Id equals admission.BindingId
+                    join previous in db.Set<OfflineSyncBatch>() on admission.BatchId equals previous.Id
+                    where binding.ProjectId == command.ProjectId && binding.SnapshotId == snapshotId &&
+                          previous.SourceBatchId != input.BatchId
+                    select previous.Id).AnyAsync(token);
+                if (alreadyReceived) throw new OfflineAdmissionRejectedException(409, "fast_track_offline_batch_already_bound");
+            }
             var attached = Encoding.UTF8.GetString(algorithms.CanonicalAttachedPayload(input.BatchId, source.Id, input.Operations, input.Signature));
             var manifestJson = Encoding.UTF8.GetString(manifest); var hash = Digest(manifestJson);
             var batches = await db.Set<OfflineSyncBatch>().FromSqlInterpolated(
@@ -101,6 +118,7 @@ public sealed partial class OfflineWorkflowRepository
                         sourceRegistrationId = source.Id,
                         claimStatus = "SIGNED_ORIGIN_UNVERIFIED_TIME"
                     }, Json)!.AsObject();
+                    if (fastTrack is not null) scopeFacts["fastTrackOfflineAuthorityId"] = fastTrack.Authority.AuthorityId;
                     if (timeAssessment is not null) scopeFacts["timeAssessment"] = JsonSerializer.SerializeToNode(timeAssessment, Json);
                     admission = OfflineOperationAdmission.Record(admissionId, command.ProjectId, batch.Id, binding.Id,
                         command.ActorId, command.Role, imported?.GrantId, scopeFacts.ToJsonString(Json), clock.GetUtcNow());
@@ -108,7 +126,7 @@ public sealed partial class OfflineWorkflowRepository
                 }
                 admissions.Add(operation.OriginId, admission);
             }
-            return new StagedBatch(batch, admissions);
+            return new StagedBatch(batch, admissions, fastTrack);
         }, cancellationToken);
 
         var outcomes = new Dictionary<Guid, OfflineOperationResult>(); var remaining = input.Operations.ToList();
@@ -127,7 +145,7 @@ public sealed partial class OfflineWorkflowRepository
                 var admission = staged.Admissions[operation.OriginId];
                 try
                 {
-                    outcomes.Add(operation.OriginId, await ApplyItemAsync(command, input.SourceDeviceRegistrationId, staged.Batch,
+                    outcomes.Add(operation.OriginId, await ApplyItemAsync(command, input.SourceDeviceRegistrationId, staged,
                         admission, operation, outcomes, currentGuard, imported, algorithms, input, cancellationToken));
                 }
                 catch (EvidencePending pending)
@@ -187,7 +205,8 @@ public sealed partial class OfflineWorkflowRepository
             foreach (var operation in input.Operations)
             {
                 var outcome = outcomes[operation.OriginId];
-                var view = ItemView(outcome, operation.Kind, canonicalIds.GetValueOrDefault(operation.OriginId));
+                var view = ItemView(outcome, operation.Kind, canonicalIds.GetValueOrDefault(operation.OriginId),
+                    staged.FastTrack?.Authority, staged.Batch.ReceivedAt);
                 try { view = view with { Admission = await AdmissionViewAsync(staged.Batch, staged.Admissions[operation.OriginId], operation, outcome, token) }; }
                 catch (OfflineAdmissionRejectedException rejected) when (!outcome.DurableAck && rejected.Status is 403 or 409)
                 { /* A rejected/stale item must not expose a usable admission or suppress independent item results. */ }
@@ -195,11 +214,12 @@ public sealed partial class OfflineWorkflowRepository
             }
             return views.ToArray();
         }, cancellationToken);
-        return new(200, Value: new OfflineBatchFact(staged.Batch.Id, items));
+        return new(200, Value: new OfflineBatchFact(staged.Batch.Id, items,
+            FastTrackOfflineIntake: FastTrackIntake(staged.FastTrack?.Authority, staged.Batch)));
     }
 
     private async Task<OfflineOperationResult> ApplyItemAsync(OfflineWorkflowCommand command, Guid sourceRegistration,
-        OfflineSyncBatch batch, OfflineOperationAdmission admission, OfflineOperationData operation,
+        StagedBatch staged, OfflineOperationAdmission admission, OfflineOperationData operation,
         Dictionary<Guid, OfflineOperationResult> predecessors, Func<CancellationToken, Task> currentGuard,
         OfflinePackageImportData? imported, OfflineWorkflowAlgorithms algorithms, OfflineSignedBatchData input,
         CancellationToken cancellationToken)
@@ -208,6 +228,7 @@ public sealed partial class OfflineWorkflowRepository
             await currentGuard(token);
             if (imported is null) await GuardSyncSourceAsync(command, sourceRegistration, token);
             else await GuardImportTransportAsync(command, algorithms, input, imported, token);
+            var batch = staged.Batch;
             if (operation.Repair is not null)
             {
                 var caller = new FieldAdmissionContext(command.ActorId, command.Role,
@@ -221,7 +242,8 @@ public sealed partial class OfflineWorkflowRepository
                     $"SELECT * FROM [OfflineOperationResults] WITH (UPDLOCK,HOLDLOCK) WHERE [AdmissionId]={admission.Id} AND [DurableAck]=1")
                     .AsNoTracking().SingleOrDefaultAsync(token);
                 if (existingRepair is not null) return existingRepair;
-                await RequireUploadedEvidenceAsync(command.ProjectId, admission, operation, token);
+                if (staged.FastTrack is null) await RequireUploadedEvidenceAsync(command.ProjectId, admission, operation, token);
+                else await GuardFastTrackApplicationAsync(staged, token);
                 if (repairCore is null) throw new OfflineAdmissionRejectedException(409, "repair_adapter_not_ready");
                 var repairExpected = PredecessorVersion(operation, input.Operations, predecessors);
                 if (repairExpected is null)
@@ -239,7 +261,9 @@ public sealed partial class OfflineWorkflowRepository
                 if (string.IsNullOrWhiteSpace(repairExpected))
                     throw new OfflineAdmissionRejectedException(409, "repair_snapshot_source_unavailable");
                 var repairEffect = await repairCore.ApplyInTransactionAsync(new(operation, command.ProjectId,
-                    command.ActorId, command.Role, repairProof, repairExpected), token);
+                    command.ActorId, command.Role, repairProof, repairExpected,
+                    staged.FastTrack is { } fastTrack ? new(fastTrack.Authority.AuthorityId,
+                        EvaluateFastTrackBatch(fastTrack, staged) == FastTrackOfflineWindow.SyncDeadlineExceeded) : null), token);
                 if (repairEffect.Code is not null || repairEffect.Status is not (200 or 201) ||
                     repairEffect.EffectId != repairProof.EffectId || repairEffect.CanonicalOriginId is null ||
                     repairEffect.SafeOutcome is null || string.IsNullOrWhiteSpace(repairEffect.ResourceVersion))
@@ -274,7 +298,8 @@ public sealed partial class OfflineWorkflowRepository
                 $"SELECT * FROM [OfflineOperationResults] WITH (UPDLOCK,HOLDLOCK) WHERE [AdmissionId]={admission.Id} AND [DurableAck]=1")
                 .AsNoTracking().SingleOrDefaultAsync(token);
             if (existing is not null) return existing;
-            await RequireUploadedEvidenceAsync(command.ProjectId, admission, operation, token);
+            if (staged.FastTrack is null) await RequireUploadedEvidenceAsync(command.ProjectId, admission, operation, token);
+            else await GuardFastTrackApplicationAsync(staged, token);
             if (fieldCore is null) throw new OfflineAdmissionRejectedException(409, "field_adapter_not_ready");
             var effect = await fieldCore.ApplyInternalInTransactionAsync(fieldCommand,
                 async inner => { await currentGuard(inner); return true; }, token);
@@ -392,9 +417,20 @@ public sealed partial class OfflineWorkflowRepository
     private static object? FieldBody(OfflineOperationData operation)
         => operation.Kind switch { "FIELD_ACCEPT" => operation.FieldAction, "FIELD_START" => operation.FieldStart, _ => operation.FieldSubmission };
 
-    private static OfflineItemFact ItemView(OfflineOperationResult result, string kind, Guid canonicalId)
-        => new(result.OriginId, kind, result.State, result.Code, result.EffectId, canonicalId == Guid.Empty ? null : canonicalId, result.DurableAck, result.RecordedAt,
-            result.TimeProvenance, result.SyncLateness, result.ClaimedFinishedAt, result.VerifiedFinishedAt,
-            result.VerifiedFinishedAt?.AddHours(24), JsonSerializer.Deserialize<JsonElement>(
-                result.DurableAck ? result.OutcomeJson : "{}", Json));
+    private static bool IsFastTrackExpiryResult(OfflineOperationResult result, string kind)
+        => kind == "REPAIR_EXECUTION_START" && result.State == "CONFLICT" && !result.DurableAck &&
+           result.Code == OfflineAdmissionRejectedException.FastTrackExpiryCode &&
+           result.OutcomeJson == OfflineAdmissionRejectedException.FastTrackExpiryOnlyOutcome;
+
+    private static OfflineItemFact ItemView(OfflineOperationResult result, string kind, Guid canonicalId,
+        FastTrackOfflineAuthority? authority, DateTimeOffset receivedAt)
+    {
+        // Preserve the existing persisted expiry code required by the Late Claim scope trigger.
+        var code = authority is not null && receivedAt >= authority.SyncDueAt && IsFastTrackExpiryResult(result, kind)
+            ? FastTrackOfflineWindow.SyncDeadlineExceeded : result.Code;
+        return new(result.OriginId, kind, result.State, code, result.EffectId, canonicalId == Guid.Empty ? null : canonicalId,
+            result.DurableAck, result.RecordedAt, result.TimeProvenance, result.SyncLateness, result.ClaimedFinishedAt,
+            result.VerifiedFinishedAt, result.VerifiedFinishedAt?.AddHours(24),
+            JsonSerializer.Deserialize<JsonElement>(result.DurableAck ? result.OutcomeJson : "{}", Json));
+    }
 }

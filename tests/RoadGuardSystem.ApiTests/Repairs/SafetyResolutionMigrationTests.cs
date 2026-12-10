@@ -16,7 +16,7 @@ public sealed class SafetyResolutionMigrationTests
         await using var sql = new AuthenticationSqlServerFixture();
         await sql.InitializeAtMigrationAsync("20261125053521_ReportMatchingLocationConfirmation");
         await using var db = sql.CreateDbContext();
-        var source = await GenuineProtectedSource.Seed(db, sql);
+        var source = await GenuineProtectedSource.Seed(db, sql, useLegacyUploadSchema: true);
         // Insert a legacy package using its then-current shape: the new column does
         // not exist yet. No business resolution is manufactured by this fixture.
         var package = Guid.NewGuid(); var obligation = Guid.NewGuid();

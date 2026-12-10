@@ -18,7 +18,7 @@ public sealed class ReportMatchingLocationMigrationTests
         await using var sql = new AuthenticationSqlServerFixture();
         await sql.InitializeAtMigrationAsync(previous);
         await using var db = sql.CreateDbContext();
-        var source = await GenuineProtectedSource.Seed(db, sql);
+        var source = await GenuineProtectedSource.Seed(db, sql, useLegacyUploadSchema: true);
         var reportId = await db.Set<RoadGuardSystem.Repositories.Models.Huy01.HuyDefectSourceLink>().Where(row => row.DefectId == source.Defect)
             .Select(row => row.ReportSourceId).SingleAsync();
         var report = await db.Reports.AsNoTracking().SingleAsync(row => row.Id == reportId);

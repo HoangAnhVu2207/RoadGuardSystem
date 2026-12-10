@@ -116,7 +116,7 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
             {
                 try
                 {
-                    await LateClaimJourney(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, UploadVerified,
+                    await LateClaimJourney(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, reporter.UserName!, UploadVerified,
                         workClock, scenario["LATE_CLAIM_".Length..]);
                 }
                 catch

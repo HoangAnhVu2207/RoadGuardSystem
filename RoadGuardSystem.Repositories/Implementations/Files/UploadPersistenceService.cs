@@ -640,7 +640,8 @@ public sealed partial class UploadPersistenceService : IUploadRepository
         await _context.Files.FromSqlInterpolated($"SELECT * FROM [Files] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={id}").AsNoTracking().ToListAsync(token);
         var scope = await _context.FileScopes.FromSqlInterpolated($"SELECT * FROM [FileScopes] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id}")
             .AsNoTracking().SingleOrDefaultAsync(token);
-        var session = await _context.UploadSessions.FromSqlInterpolated($"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id}")
+        var session = await _context.UploadSessions.FromSqlInterpolated(
+            $"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id} AND [SupersededByUploadId] IS NULL")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (scope is not { ProjectId: null, TargetId: null, Purpose: FileScope.ProjectHandoverStaging } ||
             session is not { Purpose: "DOCUMENT" } || scope.OwnerUserId != actor || session.OwnerUserId != actor)
@@ -657,7 +658,8 @@ public sealed partial class UploadPersistenceService : IUploadRepository
         await _context.Files.FromSqlInterpolated($"SELECT * FROM [Files] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={id}").AsNoTracking().ToListAsync(token);
         var scope = await _context.FileScopes.FromSqlInterpolated($"SELECT * FROM [FileScopes] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id}")
             .AsNoTracking().SingleOrDefaultAsync(token);
-        var session = await _context.UploadSessions.FromSqlInterpolated($"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id}")
+        var session = await _context.UploadSessions.FromSqlInterpolated(
+            $"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id} AND [SupersededByUploadId] IS NULL")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (scope is null || session is null || scope.OwnerUserId != actor || session.OwnerUserId != actor
             || scope.ProjectId is not null || scope.TargetId is not null || scope.Purpose != "REPORT_PHOTO") throw new UploadNotFoundException();

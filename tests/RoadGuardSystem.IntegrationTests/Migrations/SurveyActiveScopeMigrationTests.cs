@@ -12,6 +12,7 @@ namespace RoadGuardSystem.IntegrationTests.Migrations;
 public sealed class SurveyActiveScopeMigrationTests : IAsyncLifetime
 {
     private const string PreviousMigration = "20261207025648_RepairLateClaims";
+    private const string SurveyScopeMigration = "20261210113525_SurveyPlanParallelActiveScopes";
     private readonly SqlServerTestFixture _fixture = new(createSpatialProbeSchema: false);
 
     public Task InitializeAsync() => _fixture.InitializeAsync();
@@ -35,7 +36,7 @@ public sealed class SurveyActiveScopeMigrationTests : IAsyncLifetime
         foreach (var type in new byte[] { 1, 2, 3 })
             planIds.Add(await InsertPlanAsync(db, projectId, roadId, type, 1, start));
 
-        await migrator.MigrateAsync();
+        await migrator.MigrateAsync(SurveyScopeMigration);
         foreach (var type in new byte[] { 1, 2, 3 })
             planIds.Add(await InsertPlanAsync(db, projectId, roadId, type, 3, start.AddDays(1)));
 

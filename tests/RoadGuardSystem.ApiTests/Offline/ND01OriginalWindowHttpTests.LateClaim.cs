@@ -28,7 +28,7 @@ namespace RoadGuardSystem.ApiTests.Offline;
 public sealed partial class ND01OriginalWindowHttpTests
 {
     private async Task LateClaimJourney(AuthenticationWebApplicationFactory factory, RoadGuardDbContext db,
-        ND01OriginalWindowFixture.State state, string crewName, string pmName, string supervisorName,
+        ND01OriginalWindowFixture.State state, string crewName, string pmName, string supervisorName, string reporterName,
         Func<Guid, Guid, Guid, string, string, Task<StoredFile>> upload, ExecutionTestClock workClock, string decision)
     {
         using var crew = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
@@ -169,6 +169,15 @@ public sealed partial class ND01OriginalWindowHttpTests
                 Assert.Equal(uploadSession.GetProperty("id").GetGuid(),
                     (await Send(crew, offlineUploadPath, replacement, 201, key)).GetProperty("id").GetGuid());
                 Assert.Equal(2, await db.UploadSessions.CountAsync(row => row.FileId == originalFile));
+                if (withinWindow)
+                {
+                    using var reporter = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+                    await H5OfflinePositiveHttpTests.LoginAsync(reporter, reporterName);
+                    var reporterUploads = "/api/v1/reporter-evidence/uploads";
+                    await Wire(await H5OfflinePositiveHttpTests.PostAsync(reporter, $"{reporterUploads}/{oldUpload}/cancel", new { }), 404);
+                    await Wire(await H5OfflinePositiveHttpTests.PostAsync(reporter,
+                        $"{reporterUploads}/{uploadSession.GetProperty("id").GetGuid()}/cancel", new { }), 404);
+                }
                 var currentCapture = (await Read(crew, originPath)).GetProperty("admission").GetProperty("captures")[0];
                 Assert.Equal(uploadSession.GetProperty("id").GetGuid(), currentCapture.GetProperty("uploadId").GetGuid());
                 Assert.Equal(originalFile, currentCapture.GetProperty("fileId").GetGuid());

@@ -47,6 +47,7 @@ Phiên mới vẫn hết hạn vào thời điểm của phiên cũ. Mobile ch�
 
 - Lượt 1 đối chiếu actor, dự án, nhiệm vụ, capture, grant, checksum và thời hạn tại đường ghi. Receipt và lineage dùng cùng giao dịch. Request trễ thao tác theo ID phiên ban đầu. Worker dùng từng khóa object cụ thể và chỉ công bố ảnh đã xác minh.
 - Lượt 2 rà các truy vấn đọc file và admission, kiểm tương thích khi migration đã áp mà chưa phát sinh lineage, xác định ảnh hưởng đến queue Mobile và giữ nguyên đường tải của nguồn ngoài hồ sơ đã ký. Sau khi có lineage, đường lui là tắt tạo phiên mới trên runtime tương thích. Review độc lập chưa thực hiện.
+- Rà lại các đường tìm một phiên theo `fileId` khi lineage đã có hai phiên. Guard Reporter và hai đường staging PDF lấy phiên hiện hành trước khi xác thực scope. Ca kiểm HTTP đã tái hiện Reporter nhận 500 trước sửa do truy vấn khớp hai phiên. Sau sửa, kiểm yêu cầu Reporter chạm cả phiên cũ và phiên mới phải nhận 404, đồng thời ảnh vẫn tiếp tục được tải và đồng bộ bởi Crew.
 
 ## Kiểm thử và phát hành
 
@@ -56,4 +57,6 @@ Phiên mới vẫn hết hạn vào thời điểm của phiên cũ. Mobile ch�
 - [x] Regression trước lần siết điều kiện thông báo lỗi đạt 84 ca FIELD, H5, multipart và Swagger. Một ca MinIO bổ sung bị skip trong lượt chạy này.
 - [x] Chạy 2 ca HTTP qua API nguồn `420e434e` trên SQL đã áp migration mới, gồm replay và tải nội dung qua SQL, cùng cạnh tranh cancel/complete của Crew. Storage của hai ca tương thích dùng fixture. Kiểm thử nâng cấp riêng dùng dữ liệu cũ trước migration và giữ shape đọc/ghi cũ.
 - [x] NORMAL review/export đạt 10 ca. Ca smoke MinIO riêng cần cấu hình phía ngoài bị skip trong lượt đó. Các lượt restart ở trên đã chạy với MinIO thật. Chưa chạy ca restart AFTER riêng hoặc thử trên thiết bị Mobile.
+- [x] Kiểm lại rollback migration phạm vi khảo sát trên SQL cô lập, đạt 1/1 khi dừng schema ở đúng migration đang kiểm. Fixture lịch sử của Field Measurement, Safety Resolution và Report Matching ghi theo schema của migration đang kiểm. Migration production của các luồng này giữ nguyên.
+- [x] Lượt local cuối đạt 79/79, gồm đường HTTP restart với Reporter nhận 404 trên cả phiên cũ và mới, replay gói đã ký sau `VERIFIED`, các ca lịch sử đã sửa fixture và hồi quy upload. Kết quả ở `offline-release-candidate-api.trx` và `offline-survey-migration-guard.trx`. Kiểm whitespace các file C# đã thay đạt.
 - [ ] Kiểm CI đúng SHA trên develop và deploy, xác minh migration và quy trình rollback. Backup HDD, đối chiếu SHA/image, health Ubuntu và cờ runtime.

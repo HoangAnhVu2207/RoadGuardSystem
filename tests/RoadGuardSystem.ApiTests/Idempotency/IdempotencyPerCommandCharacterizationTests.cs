@@ -184,7 +184,7 @@ public sealed class IdempotencyPerCommandCharacterizationTests
         await using (var context = _sql.CreateDbContext())
         {
             context.RoadSegmentSets.Add(RoadSegmentSet.Create(segmentSetId, routeVersionId));
-            context.RoadSegments.Add(RoadSegment.Create(segmentId, segmentSetId, routeVersionId, 1));
+            context.RoadSegments.Add(await MeasuredSegmentAsync(context, segmentId, segmentSetId, routeVersionId, 1));
             await context.SaveChangesAsync();
         }
 
@@ -382,8 +382,8 @@ public sealed class IdempotencyPerCommandCharacterizationTests
         await using (var context = _sql.CreateDbContext())
         {
             context.RoadSegmentSets.Add(RoadSegmentSet.Create(segmentSetId1, routeVersionId));
-            context.RoadSegments.Add(RoadSegment.Create(segmentId1, segmentSetId1, routeVersionId, 1));
-            context.RoadSegments.Add(RoadSegment.Create(segmentId2, segmentSetId1, routeVersionId, 2));
+            context.RoadSegments.Add(await MeasuredSegmentAsync(context, segmentId1, segmentSetId1, routeVersionId, 1, 2));
+            context.RoadSegments.Add(await MeasuredSegmentAsync(context, segmentId2, segmentSetId1, routeVersionId, 2, 2));
             await context.SaveChangesAsync();
         }
 
@@ -659,9 +659,9 @@ public sealed class IdempotencyPerCommandCharacterizationTests
                     ValidFrom = new DateOnly(2026, 1, 1),
                     Status = ProjectMemberStatus.Active
                 });
-            context.RoadSegments.Add(RoadSegment.Create(segmentId1, segmentSetId1, routeVersionId1, 1));
+            context.RoadSegments.Add(await MeasuredSegmentAsync(context, segmentId1, segmentSetId1, routeVersionId1, 1));
             context.RoadSegmentSets.Add(RoadSegmentSet.Create(segmentSetId2, routeVersionId2));
-            context.RoadSegments.Add(RoadSegment.Create(segmentId2, segmentSetId2, routeVersionId2, 1));
+            context.RoadSegments.Add(await MeasuredSegmentAsync(context, segmentId2, segmentSetId2, routeVersionId2, 1));
             await context.SaveChangesAsync();
         }
 
@@ -751,7 +751,7 @@ public sealed class IdempotencyPerCommandCharacterizationTests
         await using (var context = _sql.CreateDbContext())
         {
             context.RoadSegmentSets.Add(RoadSegmentSet.Create(segmentSetId, routeVersionId));
-            context.RoadSegments.Add(RoadSegment.Create(segmentId, segmentSetId, routeVersionId, 1));
+            context.RoadSegments.Add(await MeasuredSegmentAsync(context, segmentId, segmentSetId, routeVersionId, 1));
             await context.SaveChangesAsync();
         }
 
@@ -1132,6 +1132,19 @@ public sealed class IdempotencyPerCommandCharacterizationTests
         context.ProjectMembers.Add(membership);
         await context.SaveChangesAsync();
     }
+    private static async Task<RoadSegment> MeasuredSegmentAsync(RoadGuardSystem.Repositories.RoadGuardDbContext context,
+        Guid segmentId, Guid setId, Guid versionId, int sequence, int segmentCount = 1)
+    {
+        var route = await context.RoadSectionVersions.SingleAsync(row => row.Id == versionId);
+        var segmentLength = route.Geometry.Length / segmentCount;
+        var from = segmentLength * (sequence - 1);
+        var to = segmentLength * sequence;
+        var shape = (NetTopologySuite.Geometries.LineString)new NetTopologySuite.LinearReferencing.LengthIndexedLine(route.Geometry).ExtractLine(from, to);
+        var segment = RoadSegment.Create(segmentId, setId, versionId, sequence);
+        segment.SetGeometry(from, to, 0, shape);
+        return segment;
+    }
+
     // <<<RF1008C01_CONTINUATION_003>>>
 }
 

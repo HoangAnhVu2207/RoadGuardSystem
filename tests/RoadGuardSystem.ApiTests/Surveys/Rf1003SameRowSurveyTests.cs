@@ -56,6 +56,19 @@ public sealed class Rf1003SameRowSurveyTests
         (await ReadAsync(scenario, planId)).Should().BeEquivalentTo(before);
         await scenario.AuthenticateManagerAsync();
 
+        using var ambiguous = await PostV2Async(scenario.Client, $"/api/v1/projects/{scenario.ProjectId}/survey-plans",
+            Guid.NewGuid().ToString("N"), new
+            {
+                scope = new[] { new { routeVersionId = scenario.VersionId, segmentSetId = scenario.SegmentSetId, segmentIds = new[] { scenario.SegmentId }, targetBand = "SURFACE" } },
+                plannedAt = "2026-10-02T08:00:00Z",
+                surveyType = "PERIODIC"
+            });
+        ambiguous.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var scopeProblem = await ambiguous.Content.ReadFromJsonAsync<JsonElement>();
+        scopeProblem.GetProperty("code").GetString().Should().Be("survey_scope_comparison_required");
+        scopeProblem.GetProperty("existingPlanId").GetGuid().Should().Be(planId);
+        (await ReadAsync(scenario, planId)).Should().BeEquivalentTo(before);
+
         var sharedKey = Guid.NewGuid();
         var current = await PostponeV2Async(scenario.Client, planId, sharedKey.ToString("N"), before.Version);
         current.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -171,6 +184,45 @@ public sealed class Rf1003SameRowSurveyTests
         final.Receipts.Count(value => value.Contains($"|{sharedKey:N}|")).Should().Be(3,
             "V2 create, old postpone and V2 postpone keep separate operation receipts for the same key text");
         final.OutboxIds.Should().Equal(after.OutboxIds);
+
+        using var legacyAssignment = await scenario.Client.PostAsJsonAsync(
+            $"/api/v1/projects/{scenario.ProjectId}/road-sections/{scenario.RoadSectionId}/survey-requests", new
+            {
+                roadSectionVersionId = scenario.VersionId,
+                surveyPlanId = planId,
+                surveyType = 2,
+                dueAt = "2026-10-05T10:00:00Z",
+                outputRequirements = "{\"formats\":[\"video\"]}",
+                operationId = Guid.NewGuid()
+            });
+        legacyAssignment.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ReadAsync(scenario, planId)).Should().BeEquivalentTo(final);
+
+        var newVersionId = Guid.NewGuid();
+        var replacementSetId = Guid.NewGuid();
+        var replacementSegmentId = Guid.NewGuid();
+        await using (var context = _sql.CreateDbContext())
+        {
+            var old = await context.RoadSectionVersions.SingleAsync(row => row.Id == scenario.VersionId);
+            old.ClearCurrent();
+            await context.SaveChangesAsync();
+            var replacement = RoadSectionVersion.Create(newVersionId, old.RoadSectionId, old.VersionNo + 1, true,
+                old.Geometry, old.EffectiveFrom.AddDays(1), "New route alignment");
+            var newSegment = RoadSegment.Create(replacementSegmentId, replacementSetId, newVersionId, 1);
+            newSegment.SetGeometry(0, 20, 0, new NetTopologySuite.LinearReferencing.LengthIndexedLine(old.Geometry)
+                .ExtractLine(0, 20) as NetTopologySuite.Geometries.LineString ?? throw new InvalidOperationException("Missing test alignment."));
+            context.AddRange(replacement, RoadSegmentSet.Create(replacementSetId, newVersionId), newSegment);
+            await context.SaveChangesAsync();
+        }
+        using var newAlignment = await PostV2Async(scenario.Client, createRoute, Guid.NewGuid().ToString("N"), v2Body with
+        {
+            scope = [new { routeVersionId = newVersionId, segmentSetId = replacementSetId, segmentIds = new[] { replacementSegmentId }, targetBand = "SURFACE" }]
+        });
+        newAlignment.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var replacementProblem = await newAlignment.Content.ReadFromJsonAsync<JsonElement>();
+        replacementProblem.GetProperty("code").GetString().Should().Be("survey_scope_comparison_required");
+        replacementProblem.GetProperty("existingPlanId").GetGuid().Should().Be(planId);
+        (await ReadAsync(scenario, planId)).Should().BeEquivalentTo(final);
     }
 
     private async Task<SurveyState> ReadAsync(Scenario scenario, Guid planId)
@@ -295,7 +347,10 @@ public sealed class Rf1003SameRowSurveyTests
             await using (var context = sql.CreateDbContext())
             {
                 context.RoadSegmentSets.Add(RoadSegmentSet.Create(scenario.SegmentSetId, scenario.VersionId));
-                context.RoadSegments.Add(RoadSegment.Create(scenario.SegmentId, scenario.SegmentSetId, scenario.VersionId, 1));
+                var route = await context.RoadSectionVersions.SingleAsync(row => row.Id == scenario.VersionId);
+                var segment = RoadSegment.Create(scenario.SegmentId, scenario.SegmentSetId, scenario.VersionId, 1);
+                segment.SetGeometry(0, route.Geometry.Length, 0, route.Geometry);
+                context.RoadSegments.Add(segment);
                 await context.SaveChangesAsync();
             }
             await scenario.AuthenticateManagerAsync();

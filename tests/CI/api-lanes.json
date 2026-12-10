@@ -1236,6 +1236,7 @@
         "RoadGuardSystem.ApiTests.Surveys.P122SurveyPlanningTests.PlanningCommands_RejectDatesOutsideTheWarranty_WithProblemDetails",
         "RoadGuardSystem.ApiTests.Surveys.P2SurveyV2ApiTests.RecurringPlanIsBoundedByWarrantyAndOnlyAssignsOneOccurrenceAtATime(frequency: \"MONTHLY\", expectedCount: 13, expectedLastDate: \"2027-08-31\")",
         "RoadGuardSystem.ApiTests.Surveys.P2SurveyV2ApiTests.RecurringPlanIsBoundedByWarrantyAndOnlyAssignsOneOccurrenceAtATime(frequency: \"WEEKLY\", expectedCount: 53, expectedLastDate: \"2027-08-30\")",
+        "RoadGuardSystem.ApiTests.Surveys.P2SurveyV2ApiTests.RecurringPlansAllowAdjacentThreeKilometerScopesAndRejectOversizedScope",
         "RoadGuardSystem.ApiTests.Surveys.P2SurveyV2ApiTests.SurveyV2Endpoints_CreateReplayPostponeWithConcurrencyAndReadScope",
         "RoadGuardSystem.ApiTests.Surveys.P2SurveyV2ApiTests.WebPmCreatesPlanAndAssignsOperatorThenReadsBothWithCookie",
         "RoadGuardSystem.ApiTests.Warranties.P120WarrantyCreationTests.CreateWarrantyPersistsOneAuditedAggregateAndReplaysExactResponse",

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.BusinessObjects.Auditing;
 using RoadGuardSystem.BusinessObjects.Surveys;
 using RoadGuardSystem.Repositories.Idempotency;
+using RoadGuardSystem.Repositories.Implementations.Surveys;
 using RoadGuardSystem.aBusinessObjects.Commons;
 
 namespace RoadGuardSystem.Repositories.Surveys;
@@ -20,6 +21,7 @@ public sealed class SurveyPlanningPersistenceService : ISurveyPlanningRepository
     private const string PostponementOperation = "SurveyPlanPostponed";
     private readonly RoadGuardDbContext _context;
     private readonly IdempotencyOperationService _idempotency;
+    private readonly SurveyScopePolicy _scopePolicy;
 
     public SurveyPlanningPersistenceService(
         RoadGuardDbContext context,
@@ -27,6 +29,7 @@ public sealed class SurveyPlanningPersistenceService : ISurveyPlanningRepository
     {
         _context = context;
         _idempotency = idempotency;
+        _scopePolicy = new(context);
     }
 
     public async Task<SurveyPlanPersistenceResult> CreatePlanAsync(
@@ -43,12 +46,13 @@ public sealed class SurveyPlanningPersistenceService : ISurveyPlanningRepository
 
         try
         {
-            var outcome = await _idempotency.ExecuteAsync(
+            var outcome = await _idempotency.ExecuteWithWriteLockAsync(
                 request.ActorUserId,
                 request.ProjectId,
                 PlanOperation,
                 request.IdempotencyKey,
                 request.RequestFingerprint,
+                token => _scopePolicy.LockRoadAsync(request.ProjectId, request.SurveyType, request.RoadSectionId, token),
                 async operationCancellationToken =>
                 {
                     await EnsureProjectAndRoadSectionAsync(
@@ -56,6 +60,9 @@ public sealed class SurveyPlanningPersistenceService : ISurveyPlanningRepository
                         request.RoadSectionId,
                         request.RoadSectionVersionId,
                         operationCancellationToken);
+                    // This legacy route stores opaque output requirements, so it cannot prove scopes are disjoint.
+                    await _scopePolicy.CheckAvailableAsync(request.ProjectId, request.SurveyType,
+                        [request.RoadSectionId], null, operationCancellationToken);
                     var warranty = await SurveyWarrantyPolicy.ValidateAsync(
                         _context, request.ProjectId, request.RoadSectionId, request.WarrantyId,
                         request.PlannedStartAt, request.PlannedEndAt, "plannedStartAt", operationCancellationToken);
@@ -96,6 +103,10 @@ public sealed class SurveyPlanningPersistenceService : ISurveyPlanningRepository
                         ? SurveyPlanPersistenceStatus.Replayed
                         : SurveyPlanPersistenceStatus.IdempotentConflict,
                 Deserialize<SurveyPlanPersistenceView>(outcome.OutcomeJson));
+        }
+        catch (SurveyScopeRejected exception)
+        {
+            return new(SurveyPlanPersistenceStatus.Conflict, ScopeProblem: exception.Problem);
         }
         catch (ScopeNotFoundException)
         {
@@ -167,6 +178,9 @@ public sealed class SurveyPlanningPersistenceService : ISurveyPlanningRepository
                             throw new ScopeConflictException();
                         }
 
+                        if (plan.ScopeFormatVersion == "BAND_V1" && plan.SurveyType == SurveyType.Periodic)
+                            throw new LegacyPeriodicRequestConflictException();
+
                         if (request.HasExplicitDueAt && plan.WarrantyId is Guid warrantyId)
                         {
                             var dueAt = request.DueAt.ToUniversalTime();
@@ -214,6 +228,10 @@ public sealed class SurveyPlanningPersistenceService : ISurveyPlanningRepository
                         ? SurveyRequestPersistenceStatus.Replayed
                         : SurveyRequestPersistenceStatus.IdempotentConflict,
                 Deserialize<SurveyRequestPersistenceView>(outcome.OutcomeJson));
+        }
+        catch (LegacyPeriodicRequestConflictException)
+        {
+            return new(SurveyRequestPersistenceStatus.Conflict);
         }
         catch (ScopeNotFoundException)
         {
@@ -486,4 +504,6 @@ public sealed class SurveyPlanningPersistenceService : ISurveyPlanningRepository
     private sealed class ScopeNotFoundException : Exception;
 
     private sealed class ScopeConflictException : Exception;
+
+    private sealed class LegacyPeriodicRequestConflictException : Exception;
 }

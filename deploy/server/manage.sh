@@ -91,6 +91,7 @@ PY
 
 rollback() {
     local backup="$1" previous before target current code active link
+    local survey_scope_migration=20261210113525_SurveyPlanParallelActiveScopes
     [[ "$backup" =~ ^"$RG_DATA"/backups/[0-9]{8}T[0-9]{6}Z$ ]]
     test -d "$backup" && test ! -L "$backup"
     previous="$(cat "$backup/RELEASE")"
@@ -111,8 +112,26 @@ rollback() {
         echo 'Database is outside the verified compatibility range. Rollback requires review.' >&2
         return 1
     fi
+    if [[ $'\n'"$current"$'\n' == *$'\n'"$survey_scope_migration"$'\n'* &&
+          $'\n'"$before"$'\n' != *$'\n'"$survey_scope_migration"$'\n'* ]]; then
+        if [ "$current" != "$before"$'\n'"$survey_scope_migration" ]; then
+            echo 'Survey index rollback requires an exact schema range.' >&2
+            return 1
+        fi
+        # The old API relies on the unique index. Stop the candidate writer before reinstating it.
+        compose stop api || return 1
+        if ! compose exec -T sql /bin/bash -c 'export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; exec /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -N -C -d RoadGuard_Server -b' \
+            < "$RG_CODE/deploy/server/rollback-survey-active-scope.sql"; then
+            echo 'Survey index rollback failed. The previous API requires the unique index.' >&2
+            if [ "$active" = "$RG_RELEASE" ] && [ "$(applied_migrations)" = "$target" ]; then
+                compose up -d --wait --wait-timeout 330 api || echo 'Candidate API restart failed.' >&2
+            fi
+            return 1
+        fi
+        test "$(applied_migrations)" = "$before" || return 1
+    fi
     export RG_LOCK_INHERITED=1
-    env -u RG_AI_RELEASE bash "$code/deploy/server/manage.sh" start
+    env -u RG_AI_RELEASE bash "$code/deploy/server/manage.sh" start || return 1
     publish_release "$code" "$previous"
     printf '%s\n' "$previous" > "$backup/ROLLED_BACK"
 }

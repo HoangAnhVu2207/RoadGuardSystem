@@ -74,7 +74,7 @@ public sealed class SurveyPlanningService : ISurveyPlanningService
                 command.CorrelationId,
                 command.WarrantyId),
             cancellationToken);
-        return new(MapStatus(result.Status), result.Plan, result.ScheduleError);
+        return new(MapStatus(result.Status), result.Plan, result.ScheduleError, result.ScopeProblem);
     }
 
     public async Task<SurveyRequestServiceResult> CreateRequestAsync(

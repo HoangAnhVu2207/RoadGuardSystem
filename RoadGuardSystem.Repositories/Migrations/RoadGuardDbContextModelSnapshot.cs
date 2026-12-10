@@ -10974,8 +10974,7 @@ namespace RoadGuardSystem.cRepositories.Migrations
                         .HasDatabaseName("IX_SurveyPlans_ProjectRoadStart");
 
                     b.HasIndex("ProjectId", "RoadSectionId", "SurveyType")
-                        .IsUnique()
-                        .HasDatabaseName("UX_SurveyPlans_ActiveScope")
+                        .HasDatabaseName("IX_SurveyPlans_ActiveScope")
                         .HasFilter("[Status] IN (1, 2, 3)");
 
                     b.ToTable("SurveyPlans", null, t =>

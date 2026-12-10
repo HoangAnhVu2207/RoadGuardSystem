@@ -22,6 +22,7 @@ public sealed partial class SurveyV2PersistenceService
 
         var submitted = JsonSerializer.Deserialize<DatasetScopeItem[]>(dataset.ScopeManifest ?? "[]", DatasetScopeJsonOptions) ?? [];
         ValidateCompletionScope(submitted);
+        await CheckSupplementLengthAsync(task.Id, submitted, token);
         var scope = ScopeKeys(requested);
         if (!scope.SetEquals(ScopeKeys(submitted))) return true;
 
@@ -37,5 +38,11 @@ public sealed partial class SurveyV2PersistenceService
         if ((dueAt ?? task.DueAt) <= now)
             throw new SurveyScheduleException(new("survey_supplement_due_at_required", "dueAt"));
         return false;
+    }
+    private async Task CheckSupplementLengthAsync(Guid taskId, DatasetScopeItem[] scope, CancellationToken token)
+    {
+        var selection = scope.Select(item => new SurveyScopeSelection(
+            item.RouteVersionId, item.SegmentSetId, item.SegmentIds, item.TargetBand)).ToArray();
+        SurveyScopePolicy.CheckLength(await _scopePolicy.ReadRangesAsync(selection, token), selection, taskId: taskId);
     }
 }

@@ -58,9 +58,8 @@ public sealed class SurveyPlanConfiguration : IEntityTypeConfiguration<SurveyPla
         builder.HasIndex(plan => new { plan.ProjectId, plan.RoadSectionId, plan.PlannedStartAt })
             .HasDatabaseName("IX_SurveyPlans_ProjectRoadStart");
         builder.HasIndex(plan => new { plan.ProjectId, plan.RoadSectionId, plan.SurveyType })
-            .IsUnique()
             .HasFilter("[Status] IN (1, 2, 3)")
-            .HasDatabaseName("UX_SurveyPlans_ActiveScope");
+            .HasDatabaseName("IX_SurveyPlans_ActiveScope");
         builder.HasOne<Project>()
             .WithMany()
             .HasForeignKey(plan => plan.ProjectId)

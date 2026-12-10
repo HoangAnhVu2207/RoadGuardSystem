@@ -36,6 +36,7 @@ public sealed class SurveyV2Controller : ControllerBase
         if (!TryGetActor(out var actor, out var role)) return ProblemResponse(401, ApiErrorCodes.Unauthorized, "Unauthorized");
         if (string.IsNullOrWhiteSpace(idempotencyKey)) return ProblemResponse(428, ApiErrorCodes.ValidationError, "Idempotency-Key is required");
         var result = await _service.CreatePlanAsync(actor, role, projectId, request, idempotencyKey, CorrelationId(), cancellationToken);
+        if (result.ScopeProblem is { } scopeProblem) return ScopeProblemResponse(scopeProblem);
         if (result.ScheduleError is { } scheduleError) return ScheduleProblem(scheduleError);
         if (result.Plan is not null) Response.Headers.ETag = $"\"{result.Plan.Version}\"";
         return result.Status switch
@@ -98,6 +99,7 @@ public sealed class SurveyV2Controller : ControllerBase
         if (!TryGetActor(out var actor, out var role)) return ProblemResponse(401, ApiErrorCodes.Unauthorized, "Unauthorized");
         if (string.IsNullOrWhiteSpace(idempotencyKey)) return ProblemResponse(428, ApiErrorCodes.ValidationError, "Idempotency-Key is required");
         var result = await _service.CreateTaskAsync(actor, role, projectId, request, idempotencyKey, CorrelationId(), cancellationToken);
+        if (result.ScopeProblem is { } scopeProblem) return ScopeProblemResponse(scopeProblem);
         if (result.ScheduleError is { } scheduleError) return ScheduleProblem(scheduleError);
         if (result.Task is not null) Response.Headers.ETag = $"\"{result.Task.Version}\"";
         return result.Status switch
@@ -410,6 +412,7 @@ public sealed class SurveyV2Controller : ControllerBase
 
     private ObjectResult MapTaskMutation(SurveyV2ServiceResult result)
     {
+        if (result.ScopeProblem is { } scopeProblem) return ScopeProblemResponse(scopeProblem);
         if (result.ScheduleError is { } scheduleError) return ScheduleProblem(scheduleError);
         if (result.ReasonCode is { } reasonCode) return ProblemResponse(409, reasonCode, "Survey GPS validation blocks task completion");
         if (result.Task is not null) Response.Headers.ETag = $"\"{result.Task.Version}\"";
@@ -436,6 +439,14 @@ public sealed class SurveyV2Controller : ControllerBase
     }
 
     private Guid? CorrelationId() => Guid.TryParse(HttpContext.Items[CorrelationIdMiddleware.CorrelationIdItemKey]?.ToString(), out var value) ? value : null;
+    private ObjectResult ScopeProblemResponse(SurveyScopeProblem problem)
+    {
+        var (status, title) = problem.ToHttpStatus();
+        var result = ProblemResponse(status, problem.Code, title);
+        ((ProblemDetails)result.Value!).AddSurveyScopeDetails(problem);
+        return result;
+    }
+
     private ObjectResult ScheduleProblem(SurveyScheduleError error)
     {
         var (status, title) = error.Code switch

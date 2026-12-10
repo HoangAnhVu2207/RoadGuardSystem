@@ -61,6 +61,13 @@ public sealed class SurveyPlanningController : ControllerBase
                 request.WarrantyId),
             cancellationToken);
 
+        if (result.ScopeProblem is { } scopeProblem)
+        {
+            var (status, title) = scopeProblem.ToHttpStatus();
+            var response = ProblemResponse(status, scopeProblem.Code, title);
+            ((ProblemDetails)response.Value!).AddSurveyScopeDetails(scopeProblem);
+            return response;
+        }
         if (result.ScheduleError is { } scheduleError) return ScheduleProblem(scheduleError);
 
         return result.Status switch

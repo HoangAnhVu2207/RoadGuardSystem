@@ -84,15 +84,17 @@ public sealed partial class SurveyV2PersistenceService
     {
         var occurrence = await _context.SurveyPlanOccurrences.SingleOrDefaultAsync(
             row => row.SeriesPlanId == series.Id && row.Id == occurrenceId, token) ?? throw new PlanMismatchException();
+        var seriesIsBusy = await (from other in _context.SurveyPlanOccurrences
+                                  join occurrencePlan in _context.SurveyPlans on other.SurveyPlanId equals (Guid?)occurrencePlan.Id
+                                  where other.SeriesPlanId == series.Id && other.Id != occurrence.Id &&
+                                        (occurrencePlan.Status == SurveyPlanStatus.Planned || occurrencePlan.Status == SurveyPlanStatus.InProgress ||
+                                         occurrencePlan.Status == SurveyPlanStatus.Postponed)
+                                  select other.Id).AnyAsync(token);
+        if (seriesIsBusy)
+            throw new SurveyScheduleException(new("survey_schedule_conflict", "occurrenceId", series.WarrantyId));
+
         if (occurrence.SurveyPlanId is Guid existingPlanId)
             return existingPlanId == series.Id ? series : await _context.SurveyPlans.SingleAsync(row => row.Id == existingPlanId, token);
-
-        var scopeIsBusy = await _context.SurveyPlans.AnyAsync(plan =>
-            plan.ProjectId == series.ProjectId && plan.RoadSectionId == series.RoadSectionId &&
-            plan.SurveyType == series.SurveyType && (plan.Status == SurveyPlanStatus.Planned ||
-                plan.Status == SurveyPlanStatus.InProgress || plan.Status == SurveyPlanStatus.Postponed), token);
-        if (scopeIsBusy)
-            throw new SurveyScheduleException(new("survey_schedule_conflict", "occurrenceId", series.WarrantyId));
 
         var plan = SurveyPlan.Create(Guid.NewGuid(), series.ProjectId, series.RoadSectionId, occurrence.PlannedStartAt,
             occurrence.PlannedEndAt, series.SurveyType, SurveyPlanStatus.Planned, series.OutputRequirements, series.RoadSectionVersionId);

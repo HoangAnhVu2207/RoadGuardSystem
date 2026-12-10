@@ -200,6 +200,7 @@
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Global_origin_same_hash_different_keys_has_one_effect_and_cross_kind_reclassification_is_denied",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Immutable_submission_SQL_denies_second_root_reused_session_and_wrong_original_inspector",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.In_progress_reassignment_still_validates_supplied_performed_facts",
+        "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Location_warning_survives_goal_edit_and_allows_pm_reject_and_resubmit",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Measure_only_reassignment_advances_version_before_acceptance",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Measure_only_reassignment_preserves_committed_facts_and_reaches_both_crews",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Lost_commit_ACK_recovers_only_one_intake_under_current_authority(revoke: False)",

@@ -24,6 +24,7 @@ public sealed class AiVideoCoordinator : IDisposable
     private readonly RoadGuardSystem.Repositories.Projects.IGeometryWorkflowRepository? _geometry;
     private readonly AiVideoSrtExtractor? _srtExtractor;
     private readonly ILogger<AiVideoCoordinator>? _logger;
+    private readonly AiVideoSourceCooldowns _sourceCooldowns;
     private static readonly Action<ILogger, Guid, string, Exception?> TelemetryWarning =
         LoggerMessage.Define<Guid, string>(LogLevel.Warning, new EventId(1, nameof(TelemetryWarning)),
             "error when get srt for source {VideoId} ({Outcome}).");
@@ -31,15 +32,17 @@ public sealed class AiVideoCoordinator : IDisposable
     public AiVideoCoordinator(IAiVideoWorkRepository repository, IUploadObjectStorage uploads, IAnh02ArtifactStore artifacts,
         AiWorkerClient client, IAiWorkerMediaProbe probe, AiWorkerRuntimeOptions options, TimeProvider? clock = null,
         RoadGuardSystem.Repositories.Projects.IGeometryWorkflowRepository? geometry = null,
-        AiVideoSrtExtractor? srtExtractor = null, ILogger<AiVideoCoordinator>? logger = null)
-        : this(repository, uploads, artifacts, client, probe, options, clock, geometry, srtExtractor, logger, AvailableSpoolBytes)
+        AiVideoSrtExtractor? srtExtractor = null, ILogger<AiVideoCoordinator>? logger = null,
+        AiVideoSourceCooldowns? sourceCooldowns = null)
+        : this(repository, uploads, artifacts, client, probe, options, clock, geometry, srtExtractor, logger, AvailableSpoolBytes, sourceCooldowns)
     {
     }
 
     internal AiVideoCoordinator(IAiVideoWorkRepository repository, IUploadObjectStorage uploads, IAnh02ArtifactStore artifacts,
         AiWorkerClient client, IAiWorkerMediaProbe probe, AiWorkerRuntimeOptions options, TimeProvider? clock,
         RoadGuardSystem.Repositories.Projects.IGeometryWorkflowRepository? geometry, AiVideoSrtExtractor? srtExtractor,
-        ILogger<AiVideoCoordinator>? logger, Func<string, long> availableSpoolBytes)
+        ILogger<AiVideoCoordinator>? logger, Func<string, long> availableSpoolBytes,
+        AiVideoSourceCooldowns? sourceCooldowns = null)
     {
         _repository = repository; _uploads = uploads; _artifacts = artifacts; _client = client; _probe = probe;
         _settings = options.Freeze(); _clock = clock ?? TimeProvider.System;
@@ -47,6 +50,7 @@ public sealed class AiVideoCoordinator : IDisposable
         _geometry = geometry;
         _srtExtractor = srtExtractor;
         _logger = logger;
+        _sourceCooldowns = sourceCooldowns ?? new AiVideoSourceCooldowns();
     }
     public bool Enabled => _settings.Enabled;
     public void Dispose() => _gate.Dispose();
@@ -62,31 +66,48 @@ public sealed class AiVideoCoordinator : IDisposable
             if (work is null)
             {
                 var excludedDatasets = new HashSet<Guid>();
+                var excludedSources = _sourceCooldowns.Deferred(_settings.Identity, _clock.GetUtcNow());
+                var failures = 0;
                 while (true)
                 {
-                    var source = await _repository.NextSourceAsync(_settings.Identity, deadline.Token, excludedDatasets, _settings.ExpandedFrameIdentity, _clock.GetUtcNow());
+                    var source = await _repository.NextSourceAsync(_settings.Identity, deadline.Token, excludedDatasets, _settings.ExpandedFrameIdentity, _clock.GetUtcNow(), excludedSources);
                     if (source is null)
                     {
                         if (excludedDatasets.Count > 0) throw new AiVideoSourceNotReadyException();
                         return false;
                     }
-                    AiPreparedVideo prepared;
-                    try { prepared = await PrepareAsync(source, deadline.Token); }
-                    catch (AiVideoSourceNotReadyException) { excludedDatasets.Add(source.DatasetId); continue; }
-                    catch (Exception exception) when (!cancellationToken.IsCancellationRequested &&
-                        exception is InvalidDataException or IOException or FileStorageException or HttpRequestException or TimeoutException or OperationCanceledException)
+                    var identity = new AiVideoSourceIdentity(source.DatasetId, source.FileId);
+                    var stage = AiVideoSourceStage.PrepareGps;
+                    try
                     {
-                        var reason = exception is InvalidDataException && exception.Message is
-                            "NO_SUBTITLE_STREAM" or "INVALID_TELEMETRY" or "GPS_COVERAGE_GAP" or
-                            "VIDEO_TIMELINE_UNAVAILABLE" or "VIDEO_METADATA_INVALID" or "SOURCE_CHECKSUM_MISMATCH" or
-                            "PAIRED_TELEMETRY_PROVENANCE_INVALID" ? exception.Message : "EXTRACTION_FAILED";
-                        var supplementRequired = reason is "NO_SUBTITLE_STREAM" or "INVALID_TELEMETRY" or "GPS_COVERAGE_GAP";
-                        await _repository.RecordGpsFailureAsync(source, reason, supplementRequired, _clock.GetUtcNow(), _settings.RetryDelay, cancellationToken);
-                        return true;
+                        AiPreparedVideo prepared;
+                        try { prepared = await PrepareAsync(source, deadline.Token); }
+                        catch (AiVideoSourceNotReadyException) { excludedDatasets.Add(source.DatasetId); continue; }
+                        catch (Exception exception) when (!cancellationToken.IsCancellationRequested &&
+                            exception is InvalidDataException or IOException or FileStorageException or HttpRequestException or TimeoutException or OperationCanceledException)
+                        {
+                            var reason = exception is InvalidDataException && exception.Message is
+                                "NO_SUBTITLE_STREAM" or "INVALID_TELEMETRY" or "GPS_COVERAGE_GAP" or
+                                "VIDEO_TIMELINE_UNAVAILABLE" or "VIDEO_METADATA_INVALID" or "SOURCE_CHECKSUM_MISMATCH" or
+                                "PAIRED_TELEMETRY_PROVENANCE_INVALID" ? exception.Message : "EXTRACTION_FAILED";
+                            var supplementRequired = reason is "NO_SUBTITLE_STREAM" or "INVALID_TELEMETRY" or "GPS_COVERAGE_GAP";
+                            stage = AiVideoSourceStage.RecordGpsFailure;
+                            await _repository.RecordGpsFailureAsync(source, reason, supplementRequired, _clock.GetUtcNow(), _settings.RetryDelay, cancellationToken);
+                            return true;
+                        }
+                        stage = AiVideoSourceStage.CommitPreparation;
+                        var preparedId = await _repository.PrepareAsync(source, prepared, _settings.ClassMap, deadline.Token);
+                        _sourceCooldowns.Clear(_settings.Identity, identity);
+                        if (preparedId == Guid.Empty) return true;
+                        break;
                     }
-                    var preparedId = await _repository.PrepareAsync(source, prepared, _settings.ClassMap, deadline.Token);
-                    if (preparedId == Guid.Empty) return true;
-                    break;
+                    catch (Exception error) when (!cancellationToken.IsCancellationRequested && error is not OutOfMemoryException)
+                    {
+                        AiVideoWorkerDiagnostics.LogSourceFailure(_logger, source.DatasetId, source.FileId, stage, error);
+                        _sourceCooldowns.Defer(_settings.Identity, identity, _clock.GetUtcNow(), _settings.RetryDelay);
+                        excludedSources.Add(identity);
+                        if (deadline.IsCancellationRequested || ++failures >= 16) return false;
+                    }
                 }
                 work = await _repository.ClaimAsync(owner, _clock.GetUtcNow(), _settings.LeaseDuration, deadline.Token);
                 if (work is null) return true;

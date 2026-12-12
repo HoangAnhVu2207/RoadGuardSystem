@@ -40,20 +40,24 @@ public sealed class AiVideoCoordinatorTests
         public List<AiVideoSource> AdditionalSources { get; } = [];
         public List<Guid> SelectedDatasets { get; } = [];
         public AiVideoSource? PreparedSource { get; private set; }
+        public Func<AiVideoSource, Exception?>? PreparationFailure { get; set; }
         public int Prepared { get; private set; }
         public string? Manifest { get; private set; }
         public AiVideoGpsProof? Proof { get; set; }
         public AiPairedTelemetryFile? Pair { get; set; }
+        public Exception? GpsRecordFailure { get; set; }
         public Task<AiPairedTelemetryFile?> ReadPairedGpsSourceAsync(AiVideoSource source, CancellationToken ct) => Task.FromResult(Pair);
         public List<string> Rejected { get; } = [];
         public List<(string Reason, bool SupplementRequired)> GpsFailures { get; } = [];
         public IReadOnlyList<AiRegisteredArtifact> Registered { get; private set; } = [];
         public IReadOnlyList<AiProposedDetection> Proposals { get; private set; } = [];
         public Task<AiVideoSource?> NextSourceAsync(string logicalConfigurationIdentity, CancellationToken ct,
-            IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null, DateTimeOffset? now = null)
+            IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null, DateTimeOffset? now = null,
+            IReadOnlySet<AiVideoSourceIdentity>? excludedSources = null)
         {
             IEnumerable<AiVideoSource> sources = Source is { } first ? [first] : [];
-            var next = sources.Concat(AdditionalSources).FirstOrDefault(x => excludedDatasetIds?.Contains(x.DatasetId) != true);
+            var next = sources.Concat(AdditionalSources).FirstOrDefault(x => excludedDatasetIds?.Contains(x.DatasetId) != true &&
+                excludedSources?.Contains(new(x.DatasetId, x.FileId)) != true);
             if (next is not null) SelectedDatasets.Add(next.DatasetId);
             return Task.FromResult(next);
         }
@@ -62,11 +66,13 @@ public sealed class AiVideoCoordinatorTests
         public Task RecordGpsFailureAsync(AiVideoSource source, string reason, bool supplementRequired, DateTimeOffset now,
             TimeSpan retryDelay, CancellationToken ct)
         {
+            if (GpsRecordFailure is { } error) throw error;
             GpsFailures.Add((reason, supplementRequired));
             return Task.CompletedTask;
         }
         public Task<Guid> PrepareAsync(AiVideoSource source, AiPreparedVideo p, IReadOnlyDictionary<string, string> classMap, CancellationToken ct)
         {
+            if (PreparationFailure?.Invoke(source) is { } error) throw error;
             Prepared++;
             PreparedSource = source;
             Manifest = p.ManifestJson;
@@ -119,13 +125,18 @@ public sealed class AiVideoCoordinatorTests
     private sealed class Probe : IAiWorkerMediaProbe
     {
         public Exception? Failure { get; set; }
+        public bool FailOnce { get; set; }
         public int DurationMs { get; set; } = 60000;
         public int Calls { get; private set; }
         public Task<AiWorkerVideoMetadata> ProbeAsync(string localFile, CancellationToken cancellationToken)
         {
             Calls++;
             File.Exists(localFile).Should().BeTrue();
-            if (Failure is not null) throw Failure;
+            if (Failure is { } error)
+            {
+                if (FailOnce) Failure = null;
+                throw error;
+            }
             return Task.FromResult(new AiWorkerVideoMetadata(1920, 1080, DurationMs, 0, DurationMs));
         }
     }
@@ -166,6 +177,7 @@ public sealed class AiVideoCoordinatorTests
         public Artifacts Artifacts { get; } = new();
         public Probe Probe { get; } = new();
         public Geometry Geometry { get; } = new();
+        public AiVideoSourceCooldowns Cooldowns { get; } = new();
         public Uploads Uploads { get; }
         public byte[] Input { get; } = Encoding.UTF8.GetBytes("mock-video-input");
         public AiWorkerRuntimeOptions Options { get; }
@@ -200,7 +212,7 @@ public sealed class AiVideoCoordinatorTests
             AiVideoSrtExtractor? extractor = null)
             => new(Repo, Uploads, Artifacts, new AiWorkerClient(new HttpClient(new Handler(handler)), new Uri("http://127.0.0.1:8999/"), new string('t', 32)),
                 Probe, Options, Clock, Geometry, extractor ?? new AiVideoSrtExtractor(Options, _telemetryCache, ExtractFixtureAsync),
-                logger: null, availableSpoolBytes: _ => 100L * 1024 * 1024 * 1024);
+                logger: null, availableSpoolBytes: _ => 100L * 1024 * 1024 * 1024, sourceCooldowns: Cooldowns);
 
         private Task<byte[]> ExtractFixtureAsync(string tool, IReadOnlyList<string> args, int maxBytes, CancellationToken ct)
         {
@@ -244,6 +256,128 @@ public sealed class AiVideoCoordinatorTests
     private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     private static HttpResponseMessage State(Guid attempt, string state) => Json(JsonSerializer.Serialize(new { attemptId = attempt, state, cancellationRequested = false, errorCode = (string?)null }));
     private static Task<HttpResponseMessage> Unexpected(HttpRequestMessage request, CancellationToken ct) => throw new InvalidOperationException("Unexpected mock HTTP call");
+    [Fact]
+    public async Task UnexpectedPreparationFailureDoesNotBlockAnotherVideoInTheSameDataset()
+    {
+        using var h = new Harness();
+        var failed = h.Repo.Source!;
+        var healthy = failed with { FileId = Guid.NewGuid() };
+        h.Repo.AdditionalSources.Add(healthy);
+        h.Repo.PreparationFailure = source => source.FileId == failed.FileId
+            ? new InvalidOperationException("Injected preparation failure with private source details") : null;
+        using var coordinator = h.Coordinator(async (request, ct) =>
+        {
+            request.Method.Should().Be(HttpMethod.Post);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var admission = AiWorkerWireContract.ParseAdmission(body.RootElement);
+            admission.SourceVideoFileId.Should().Be(healthy.FileId);
+            return State(admission.AttemptId, "QUEUED");
+        });
+
+        (await coordinator.TickAsync("owner")).Should().BeTrue();
+
+        h.Repo.Prepared.Should().Be(1);
+        h.Repo.PreparedSource!.FileId.Should().Be(healthy.FileId);
+        h.Repo.Work!.State.Should().Be(AiVideoWorkState.Admitted);
+        h.Repo.GpsFailures.Should().BeEmpty();
+        h.Repo.Rejected.Should().BeEmpty();
+    }
+    [Fact]
+    public async Task PreparationCooldownSurvivesCoordinatorScopesAndRetriesOnlyWhenDue()
+    {
+        using var h = new Harness();
+        var source = h.Repo.Source!;
+        h.Repo.PreparationFailure = _ => new InvalidOperationException("Released FT95 mapping is not ready.");
+        using (var first = h.Coordinator(Unexpected))
+            (await first.TickAsync("first")).Should().BeFalse();
+        h.Repo.Work.Should().BeNull();
+        h.Repo.SelectedDatasets.Should().ContainSingle();
+        h.Repo.GpsFailures.Should().BeEmpty();
+
+        h.Repo.PreparationFailure = null;
+        h.Clock.Now += h.Options.RetryDelay - TimeSpan.FromTicks(1);
+        using (var second = h.Coordinator(Unexpected))
+            (await second.TickAsync("second")).Should().BeFalse();
+        h.Repo.SelectedDatasets.Should().ContainSingle();
+
+        h.Clock.Now += TimeSpan.FromTicks(1);
+        using var retry = h.Coordinator(async (request, ct) =>
+        {
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var admission = AiWorkerWireContract.ParseAdmission(body.RootElement);
+            admission.SourceVideoFileId.Should().Be(source.FileId);
+            return State(admission.AttemptId, "QUEUED");
+        });
+        (await retry.TickAsync("retry")).Should().BeTrue();
+        h.Repo.Prepared.Should().Be(1);
+        h.Cooldowns.Deferred(retry.LogicalConfigurationIdentity, h.Clock.Now).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UnexpectedGpsFailureAndFailureReceiptErrorsDoNotStarveLaterDatasets()
+    {
+        foreach (var receiptFailure in new[] { false, true })
+        {
+            using var h = new Harness();
+            var failed = h.Repo.Source!;
+            var healthy = failed with { DatasetId = Guid.NewGuid(), FileId = Guid.NewGuid() };
+            h.Repo.AdditionalSources.Add(healthy);
+            h.Probe.Failure = receiptFailure ? new IOException("synthetic read failure") : new InvalidOperationException("synthetic probe failure");
+            h.Probe.FailOnce = true;
+            if (receiptFailure) h.Repo.GpsRecordFailure = new InvalidOperationException("synthetic receipt failure");
+            using var coordinator = h.Coordinator(async (request, ct) =>
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                var admission = AiWorkerWireContract.ParseAdmission(body.RootElement);
+                admission.DatasetId.Should().Be(healthy.DatasetId);
+                return State(admission.AttemptId, "QUEUED");
+            });
+
+            (await coordinator.TickAsync("owner")).Should().BeTrue();
+
+            h.Repo.Prepared.Should().Be(1);
+            h.Repo.PreparedSource.Should().Be(healthy);
+            h.Repo.GpsFailures.Should().BeEmpty();
+            h.Cooldowns.Deferred(coordinator.LogicalConfigurationIdentity, h.Clock.Now)
+                .Should().Contain(new AiVideoSourceIdentity(failed.DatasetId, failed.FileId));
+        }
+    }
+
+    [Fact]
+    public async Task StoppingDuringPreparationDoesNotDeferOrDispatchAnotherSource()
+    {
+        using var h = new Harness();
+        using var stop = new CancellationTokenSource();
+        h.Repo.AdditionalSources.Add(h.Repo.Source! with { FileId = Guid.NewGuid() });
+        h.Repo.PreparationFailure = _ => { stop.Cancel(); return new OperationCanceledException(stop.Token); };
+        using var coordinator = h.Coordinator(Unexpected);
+
+        await FluentActions.Awaiting(() => coordinator.TickAsync("owner", stop.Token)).Should().ThrowAsync<OperationCanceledException>();
+
+        h.Repo.SelectedDatasets.Should().ContainSingle();
+        h.Repo.Prepared.Should().Be(0);
+        h.Repo.Work.Should().BeNull();
+        h.Cooldowns.Deferred(coordinator.LogicalConfigurationIdentity, h.Clock.Now).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ManyFailedSourcesHaveABoundedTickAndLaterSourcesRemainReachable()
+    {
+        using var h = new Harness();
+        for (var i = 0; i < 16; i++) h.Repo.AdditionalSources.Add(h.Repo.Source! with { FileId = Guid.NewGuid() });
+        h.Repo.PreparationFailure = _ => new InvalidOperationException("synthetic per-source failure");
+        using (var first = h.Coordinator(Unexpected))
+            (await first.TickAsync("first")).Should().BeFalse();
+        h.Repo.SelectedDatasets.Should().HaveCount(16);
+
+        using (var next = h.Coordinator(Unexpected))
+            (await next.TickAsync("next")).Should().BeFalse();
+
+        h.Repo.SelectedDatasets.Should().HaveCount(17);
+        h.Repo.Prepared.Should().Be(0);
+        h.Repo.GpsFailures.Should().BeEmpty();
+        h.Repo.Work.Should().BeNull();
+    }
     [Theory]
     [InlineData(false, "NO_SUBTITLE_STREAM")]
     [InlineData(true, "GPS_COVERAGE_GAP")]

@@ -18,11 +18,11 @@ internal static class Program
     {
         try
         {
-            if (args.Length != 2 || args[0] is not ("prepare" or "smoke" or "status" or "journey") ||
+            if (args.Length != 2 || args[0] is not ("prepare" or "smoke" or "status" or "journey" or "route-segment") ||
                 !Regex.IsMatch(args[1], "^[a-zA-Z0-9-]{1,60}$", RegexOptions.CultureInvariant))
-                throw new FixtureFailure("Use prepare|smoke|status|journey and one bounded case-set name.");
+                throw new FixtureFailure("Use prepare|smoke|status|journey|route-segment and one bounded case-set name.");
             using var locked = new FileStream("/progress/writer.lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            await using var fixture = await Fixture.OpenAsync();
+            await using var fixture = await Fixture.OpenAsync(args[0] == "route-segment" ? args[1] : null);
             await fixture.RunAsync(args[0], args[1]);
             return 0;
         }
@@ -30,6 +30,7 @@ internal static class Program
         catch (Exception error)
         {
             // HttpRequestException can contain capabilities; SQL exceptions can contain configuration.
+            await File.WriteAllTextAsync("/progress/last-failure.private.txt", error.GetType().FullName + "\n" + error.StackTrace);
             Console.Error.WriteLine($"Fixture stopped: {error.GetType().Name}; no automatic reset or retry mutation. Private values omitted.");
             return 1;
         }
@@ -39,7 +40,7 @@ internal static class Program
 internal sealed class FixtureFailure(string message) : Exception(message);
 internal sealed record Account(Guid Id, string Key, string Email, int Role, string Password);
 internal sealed record Reply(int Status, JsonElement Body, string? ETag);
-internal sealed record Step(string Actor, string Path, JsonElement Input, string Key, string? Version, Reply? Reply);
+internal sealed record Step(string Actor, string Path, JsonElement Input, string Key, string? Version, Reply? Reply, string Method = "POST");
 internal sealed class Journal
 {
     public string Owner { get; set; } = "";
@@ -48,7 +49,8 @@ internal sealed class Journal
     public Dictionary<string, JsonElement> Smoke { get; set; } = [];
 }
 
-internal sealed partial class Fixture(RoadGuardDbContext db, string owner, Account[] accounts, Journal journal) : IAsyncDisposable
+internal sealed partial class Fixture(RoadGuardDbContext db, string owner, Account[] accounts, Journal journal,
+    string journalPath = "/progress/journal.private.json") : IAsyncDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly HttpClient api = new() { BaseAddress = new("http://api:8080"), Timeout = TimeSpan.FromSeconds(60) };
@@ -60,8 +62,9 @@ internal sealed partial class Fixture(RoadGuardDbContext db, string owner, Accou
     private Guid set;
     private Guid road;
     private string type = "";
+    private bool routeSegmentMode;
 
-    public static async Task<Fixture> OpenAsync()
+    public static async Task<Fixture> OpenAsync(string? routeCase = null)
     {
         using var config = JsonDocument.Parse(await File.ReadAllTextAsync("/handoff/config.json"));
         var value = config.RootElement;
@@ -81,19 +84,23 @@ internal sealed partial class Fixture(RoadGuardDbContext db, string owner, Accou
         }
         Require(!(await db.Database.GetPendingMigrationsAsync()).Any(), "API bootstrap has not applied this fixture's migrations.");
         var accounts = JsonSerializer.Deserialize<Account[]>(await File.ReadAllTextAsync("/handoff/accounts.private.json"), Json)!;
-        var journal = File.Exists("/progress/journal.private.json")
-            ? JsonSerializer.Deserialize<Journal>(await File.ReadAllTextAsync("/progress/journal.private.json"), Json)!
+        Require(routeCase is null || Regex.IsMatch(routeCase, "^[a-zA-Z0-9-]{1,60}$", RegexOptions.CultureInvariant), "Invalid route case scope.");
+        var journalPath = routeCase is null ? "/progress/journal.private.json" : "/progress/route-" + routeCase + ".private.json";
+        var journal = File.Exists(journalPath)
+            ? JsonSerializer.Deserialize<Journal>(await File.ReadAllTextAsync(journalPath), Json)!
             : new Journal { Owner = owner };
         Require(journal.Owner == owner, "Journal ownership rejected.");
-        return new(db, owner, accounts, journal);
+        return new(db, owner, accounts, journal, journalPath);
     }
 
     private Account Actor(string key) => accounts.Single(a => a.Key == key);
+    private static bool SameJson(JsonElement left, JsonElement right) => System.Text.Json.Nodes.JsonNode.DeepEquals(
+        System.Text.Json.Nodes.JsonNode.Parse(left.GetRawText()), System.Text.Json.Nodes.JsonNode.Parse(right.GetRawText()));
     private Guid Id(string name) => new(SHA256.HashData(Encoding.UTF8.GetBytes(owner + ":" + name)).AsSpan(0, 16));
     private async Task SaveAsync()
     {
-        await File.WriteAllTextAsync("/progress/journal.private.tmp", JsonSerializer.Serialize(journal, Json));
-        File.Move("/progress/journal.private.tmp", "/progress/journal.private.json", true);
+        await File.WriteAllTextAsync(journalPath + ".tmp", JsonSerializer.Serialize(journal, Json));
+        File.Move(journalPath + ".tmp", journalPath, true);
     }
 
     private async Task LoginAsync(string actor)
@@ -110,10 +117,11 @@ internal sealed partial class Fixture(RoadGuardDbContext db, string owner, Accou
         api.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
     }
 
-    private async Task<Reply> SendAsync(string actor, string path, object? input = null, string? key = null, string? version = null, int expected = 200)
+    private async Task<Reply> SendAsync(string actor, string path, object? input = null, string? key = null, string? version = null, int expected = 200,
+        HttpMethod? method = null)
     {
         await LoginAsync(actor);
-        using var request = new HttpRequestMessage(input is null ? HttpMethod.Get : HttpMethod.Post, path);
+        using var request = new HttpRequestMessage(method ?? (input is null ? HttpMethod.Get : HttpMethod.Post), path);
         if (input is not null) request.Content = JsonContent.Create(input, options: Json);
         if (key is not null) request.Headers.Add("Idempotency-Key", key);
         if (version is not null) request.Headers.TryAddWithoutValidation("If-Match", version);
@@ -123,45 +131,48 @@ internal sealed partial class Fixture(RoadGuardDbContext db, string owner, Accou
         var body = document.RootElement.Clone();
         var code = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("code", out var codeValue) ? codeValue.GetString() : null;
         var correlation = response.Headers.TryGetValues("X-Correlation-ID", out var values) ? values.FirstOrDefault() : null;
-        checks.Add(new { method = input is null ? "GET" : "POST", path, status = (int)response.StatusCode, code, correlation });
+        checks.Add(new { method = request.Method.Method, path, status = (int)response.StatusCode, code, correlation });
         Require((int)response.StatusCode == expected, $"{request.Method} {path}: HTTP {(int)response.StatusCode}, code={code}, correlation={correlation}; mutation not resent automatically.");
         return new((int)response.StatusCode, body, response.Headers.ETag?.ToString());
     }
 
-    private async Task<Reply> OnceAsync(string actor, string name, string path, object input, string? version = null, int expected = 201)
+    private async Task<Reply> OnceAsync(string actor, string name, string path, object input, string? version = null, int expected = 201,
+        HttpMethod? method = null)
     {
         if (!journal.Steps.TryGetValue(name, out var step))
         {
-            step = new(actor, path, JsonSerializer.SerializeToElement(input, Json), "signed-fixture-" + Id(name).ToString("N"), version, null);
+            step = new(actor, path, JsonSerializer.SerializeToElement(input, Json), "signed-fixture-" + Id(name).ToString("N"), version, null,
+                method?.Method ?? "POST");
             journal.Steps.Add(name, step);
             await SaveAsync(); // Freeze command/key/body/version before network I/O.
         }
-        Require(step.Actor == actor && step.Path == path, "Existing command lineage differs; refusing adoption.");
+        Require(step.Actor == actor && step.Path == path && step.Method == (method?.Method ?? "POST"), "Existing command lineage differs; refusing adoption.");
         if (step.Reply is not null) return step.Reply;
-        var reply = await SendAsync(actor, path, step.Input, step.Key, step.Version, expected);
+        var reply = await SendAsync(actor, path, step.Input, step.Key, step.Version, expected, new HttpMethod(step.Method));
         journal.Steps[name] = step with { Reply = reply };
         await SaveAsync();
         return reply;
     }
 
-    private async Task<Guid> UploadAsync(string actor, string name, string purpose, Guid? target)
+    private async Task<Guid> UploadAsync(string actor, string name, string purpose, Guid? target,
+        byte[]? suppliedBytes = null, string? suppliedMediaType = null, string? suppliedName = null)
     {
-        var bytes = purpose is "DOCUMENT" or "MAINTENANCE_BASIS" ? Pdf() :
-            Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1ioAAAAASUVORK5CYII=");
-        var mime = purpose is "DOCUMENT" or "MAINTENANCE_BASIS" ? "application/pdf" : "image/png";
+        var bytes = suppliedBytes ?? (purpose is "DOCUMENT" or "MAINTENANCE_BASIS" or "HANDOVER_STAGING" ? Pdf() :
+            Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1ioAAAAASUVORK5CYII="));
+        var mime = suppliedMediaType ?? (purpose is "DOCUMENT" or "MAINTENANCE_BASIS" or "HANDOVER_STAGING" ? "application/pdf" : "image/png");
         var checksum = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         object input = purpose == "REPORT_PHOTO" ? new { fileName = "synthetic-local.png", mediaType = mime, sizeBytes = bytes.Length, checksumSha256 = checksum } : new
         {
-            purpose,
-            projectId = purpose == "REPORT_PHOTO" ? (Guid?)null : project,
+            purpose = purpose == "HANDOVER_STAGING" ? "DOCUMENT" : purpose,
+            projectId = purpose == "HANDOVER_STAGING" ? (Guid?)null : project,
             targetId = target,
-            fileName = mime == "application/pdf" ? "SYNTHETIC-LOCAL-NOT-REAL.pdf" : "synthetic-local.png",
+            fileName = suppliedName ?? (mime == "application/pdf" ? "SYNTHETIC-LOCAL-NOT-REAL.pdf" : "synthetic-local.png"),
             mediaType = mime,
             sizeBytes = bytes.Length,
             checksumSha256 = checksum
         };
         var uploadRoot = purpose == "REPORT_PHOTO" ? "/api/v1/reporter-evidence/uploads" : "/api/v1/uploads";
-        var opened = await OnceAsync(actor, name + ":open", uploadRoot, input);
+        var opened = await OnceAsync(actor, name + ":open", purpose == "HANDOVER_STAGING" ? "/api/v1/projects/handover-upload-intents" : uploadRoot, input);
         var upload = opened.Body.GetProperty("id").GetGuid(); var file = opened.Body.GetProperty("fileId").GetGuid();
         var path = $"{uploadRoot}/{upload}";
         var current = await SendAsync(actor, path);

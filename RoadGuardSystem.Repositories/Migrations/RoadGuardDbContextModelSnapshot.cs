@@ -7404,7 +7404,7 @@ namespace RoadGuardSystem.cRepositories.Migrations
 
                     b.HasIndex(new[] { "ProjectId" }, "UX_RoadGeometryDrafts_ProjectSubmission")
                         .IsUnique()
-                        .HasFilter("[SubmittedAt] IS NOT NULL");
+                        .HasFilter("[Status] IN (N'SUBMITTED', N'REJECTED')");
 
                     b.ToTable("RoadGeometryDrafts", null, t =>
                         {

@@ -1478,7 +1478,8 @@
         "RoadGuardSystem.ApiTests.Surveys.DatasetReadBoundaryAcceptanceTests.GenuineDatasetReadsPreserveExactWireScopeAndPrivateSources",
         "RoadGuardSystem.ApiTests.Surveys.Rf1003RequestTaskAssignmentCharacterizationTests.OldRequestAndV2TaskUseDistinctRoutesAndV2CreatesAssignment",
         "RoadGuardSystem.ApiTests.Surveys.Rf1003SameRowSurveyTests.OldPlan_V2PostponeAndReplay_RejectIncompatibleScopeBeforeWriting",
-        "RoadGuardSystem.ApiTests.Surveys.Rf1003SameRowSurveyTests.V2Plan_OldPostponeAndReplay_ChangeTheSameRowAndInvalidateOldVersion"
+        "RoadGuardSystem.ApiTests.Surveys.Rf1003SameRowSurveyTests.V2Plan_OldPostponeAndReplay_ChangeTheSameRowAndInvalidateOldVersion",
+        "RoadGuardSystem.ApiTests.Projects.GeometrySubmissionHttpTests.ConfirmedWidthCanOnlyChangeThroughANewScopedReviewPreservingHistory"
       ]
     },
     {

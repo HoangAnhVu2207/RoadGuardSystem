@@ -236,9 +236,11 @@
     "20261207025648_RepairLateClaims",
     "20261210113525_SurveyPlanParallelActiveScopes",
     "20261210140819_OfflineUploadAttemptLineage",
-    "20261210212228_FieldRepairLocationWarnings"
+    "20261210212228_FieldRepairLocationWarnings",
+    "20261212154605_RouteGeometryRevisionSubmissions",
+    "20261212163032_LegacySlabSnapshotCompatibility"
   ],
-  "Signature": "872D02FE5681FC7A20F80BE36B4D567B295332296C16742E686E06A420A777EB",
+  "Signature": "00977D05A9AA048365DDF207CD7B8711F71B53099BFE63D73B852BC74514CD69",
   "Classifications": [
     {
       "Table": "dbo.AIDetections",

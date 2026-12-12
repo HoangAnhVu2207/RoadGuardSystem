@@ -1,5 +1,7 @@
 # FE API functional guide
 
+> **TRANSITION — Phase A, owner decision 2026-12-12:** New projects use route + reviewed widthProfile + published SegmentSet without creating Pavement layouts/slabs/as-built/map publications. Keep the route width and SegmentSet publication steps. Existing Pavement writers/readers below remain available for compatibility; Phase A does not close endpoints or remove legacy pins, hashes, queues or retention. Use [the current handoff and evidence gates](ROUTE-SEGMENT-WITHOUT-BTXM.md) for the new flow. Historical operation counts/checkpoints below do not certify the current deployed runtime or client acceptance.
+
 Authority: OWNER-FE-UI-AUTONOMY-01. FE chooses screens/navigation. This guide describes all 260 existing canonical operations by current contract/source; it does not approve new business transitions or certify unexecuted behavior.
 
 Use [business flows](FE-BUSINESS-FLOW-GUIDE.md), [test instructions](FE-API-TEST-GUIDE.md), [auth](FE-AUTH-AND-CLIENT-GUIDE.md) and the exact [OpenAPI](openapi.json). Current bounded proof and missing predicates are separate in [preview acceptance](review-evidence/fe-preview-closeout/FE-PREVIEW-OPERATION-SCOPE.json). Historical frozen status remains unchanged.

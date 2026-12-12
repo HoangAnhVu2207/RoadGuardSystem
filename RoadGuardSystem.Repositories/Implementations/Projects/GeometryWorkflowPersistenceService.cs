@@ -107,7 +107,14 @@ public sealed class GeometryWorkflowPersistenceService(RoadGuardDbContext db, Id
         if (project!.Status == RoadGuardSystem.aBusinessObjects.Commons.ProjectStatus.Closed && c.Action is "draft-submit" or "draft-create" or "draft-edit" or "confirm" or "reject" or "set-create" or "set-edit" or "publish" or "profile-create" or "system-create") Reject(409, "project_closed");
         if (c.Action == "submission-get")
         {
-            var submission = await SubmittedDrafts(db, c.ProjectId).AsNoTracking().SingleOrDefaultAsync(ct);
+            var submission = await OpenSubmittedDrafts(db, c.ProjectId).AsNoTracking().SingleOrDefaultAsync(ct)
+                ?? await (from draft in SubmittedDrafts(db, c.ProjectId).AsNoTracking()
+                          join metadata in db.Set<RoadGeometryMetadata>().AsNoTracking() on draft.Id equals metadata.SourceDraftId
+                          join version in db.RoadSectionVersions.AsNoTracking() on metadata.RoadSectionVersionId equals version.Id
+                          where version.IsCurrent
+                          orderby draft.SubmittedAt descending, draft.Id
+                          select draft).FirstOrDefaultAsync(ct)
+                ?? await SubmittedDrafts(db, c.ProjectId).AsNoTracking().OrderByDescending(x => x.SubmittedAt).ThenBy(x => x.Id).FirstOrDefaultAsync(ct);
             if (submission is null) Reject(404, "road_geometry_submission_not_found");
             var confirmedVersion = await db.Set<RoadGeometryMetadata>().AsNoTracking()
                 .Where(x => x.SourceDraftId == submission.Id)
@@ -160,8 +167,17 @@ public sealed class GeometryWorkflowPersistenceService(RoadGuardDbContext db, Id
             if (c.Action is "draft-create" or "draft-edit")
             {
                 var revising = draft is { Status: "REJECTED", SubmittedAt: not null };
-                if (!revising && await SubmittedDrafts(db, c.ProjectId).AnyAsync(ct))
+                var editingDraftId = draft?.Id;
+                if (await OpenSubmittedDrafts(db, c.ProjectId).AnyAsync(x => x.Id != editingDraftId, ct))
                     Reject(409, "road_geometry_submission_locked");
+                if (!revising && await SubmittedDrafts(db, c.ProjectId).AnyAsync(ct))
+                {
+                    // A confirmed dossier remains immutable. Only a separate, explicitly road-scoped
+                    // draft may begin its next review; unscoped/other-road writes stay locked.
+                    var scopedRevision = section is not null && (draft is null || draft.Status == "DRAFT") &&
+                        await SubmittedDrafts(db, c.ProjectId).AnyAsync(x => x.Status == "CONFIRMED" && x.RoadSectionId == section.Id, ct);
+                    if (!scopedRevision) Reject(409, "road_geometry_submission_locked");
+                }
                 var input = (GeometryDraftInputFact)c.Input!;
                 if (input.SourceKind == "NATIVE_ALIGNMENT")
                 {
@@ -201,7 +217,10 @@ public sealed class GeometryWorkflowPersistenceService(RoadGuardDbContext db, Id
             if (c.Action == "draft-preview") return new(200, Value: preview(stored, srid), Version: Version(draft.RowVersion));
             if (c.Action == "draft-submit")
             {
-                if (await SubmittedDrafts(db, c.ProjectId).AnyAsync(x => x.Id != draft.Id, ct) ||
+                var hasConfirmed = await SubmittedDrafts(db, c.ProjectId).AnyAsync(x => x.Status == "CONFIRMED", ct);
+                var scopedRevision = draft.RoadSectionId is Guid pinnedRoad &&
+                    await SubmittedDrafts(db, c.ProjectId).AnyAsync(x => x.Status == "CONFIRMED" && x.RoadSectionId == pinnedRoad, ct);
+                if (await OpenSubmittedDrafts(db, c.ProjectId).AnyAsync(x => x.Id != draft.Id, ct) || hasConfirmed && !scopedRevision ||
                     draft.Status is "SUBMITTED" or "CONFIRMED" && draft.SubmittedAt is not null)
                     Reject(409, "road_geometry_submission_exists");
                 if (draft.Status is not ("DRAFT" or "REJECTED")) Reject(409, "road_geometry_invalid_state");
@@ -367,6 +386,8 @@ public sealed class GeometryWorkflowPersistenceService(RoadGuardDbContext db, Id
 
     internal static IQueryable<RoadGeometryDraft> SubmittedDrafts(RoadGuardDbContext context, Guid project)
         => context.Set<RoadGeometryDraft>().Where(x => x.ProjectId == project && x.SubmittedAt != null);
+    private static IQueryable<RoadGeometryDraft> OpenSubmittedDrafts(RoadGuardDbContext context, Guid project)
+        => SubmittedDrafts(context, project).Where(x => x.Status == "SUBMITTED" || x.Status == "REJECTED");
 
     private Task<GeometrySubmissionRound?> LatestRound(Guid draftId, CancellationToken ct)
         => db.Set<GeometrySubmissionRound>().Where(x => x.DraftId == draftId)

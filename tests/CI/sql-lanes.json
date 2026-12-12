@@ -994,7 +994,9 @@
         "RoadGuardSystem.IntegrationTests.Projects.H6ProjectLifecycleSourceSqlTests",
         "RoadGuardSystem.IntegrationTests.Projects.LD06EscalationSqlTests",
         "RoadGuardSystem.IntegrationTests.Repairs.H4RepairExecutionSqlTests",
-        "RoadGuardSystem.IntegrationTests.Seeding.PostmanDisposableGuardTests"
+        "RoadGuardSystem.IntegrationTests.Seeding.PostmanDisposableGuardTests",
+        "RoadGuardSystem.IntegrationTests.Migrations.RouteGeometryRevisionMigrationTests",
+        "RoadGuardSystem.IntegrationTests.Migrations.LegacySlabSnapshotMigrationTests"
       ],
       "methods": [
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoTelemetryRepositoryTests.AppendRechecksCurrentAuthorityAttemptSourceAndEmbeddedEvidence",
@@ -1133,7 +1135,11 @@
         "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: \"partial-role\", expected: \"NonPristine\")",
         "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: \"row\", expected: \"NonPristine\")",
         "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: \"schema\", expected: \"SchemaMismatch\")",
-        "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: \"version\", expected: \"VersionMismatch\")"
+        "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: \"version\", expected: \"VersionMismatch\")",
+        "RoadGuardSystem.IntegrationTests.Migrations.RouteGeometryRevisionMigrationTests.SafeRoundTripPreservesPopulatedSingleDossier",
+        "RoadGuardSystem.IntegrationTests.Migrations.RouteGeometryRevisionMigrationTests.UpgradePreservesConfirmedHistoryAndBlocksUnsafeDowngrade",
+        "RoadGuardSystem.IntegrationTests.Migrations.LegacySlabSnapshotMigrationTests.HistoricalCamelSnapshotKeepsOriginalBytesAndSupportsSafeTriggerRoundTrip",
+        "RoadGuardSystem.IntegrationTests.Migrations.LegacySlabSnapshotMigrationTests.UpgradeAdmitsActualWriterSnapshotWithoutRehashingAndBlocksUnsafeDowngrade"
       ]
     },
     {

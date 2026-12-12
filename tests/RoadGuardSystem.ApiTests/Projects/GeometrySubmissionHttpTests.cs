@@ -331,6 +331,53 @@ public sealed class GeometrySubmissionHttpTests(AuthenticationSqlServerFixture s
         roadCode = code
     };
 
+    [Fact]
+    public async Task ConfirmedWidthCanOnlyChangeThroughANewScopedReviewPreservingHistory()
+    {
+        var pm = await sql.CreateUserAsync($"width-pm-{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
+        var supervisor = await sql.CreateUserAsync($"width-sup-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Supervisor);
+        var project = await Seed(pm.Id);
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
+        using var author = await WebCookieTestClient.Login(factory, pm.Email!);
+        using var reviewer = await WebCookieTestClient.Login(factory, supervisor.Email!);
+        var root = $"/api/v1/projects/{project}";
+        var (original, etag) = await CreateDraft(author, root, "WIDTH-REVISION");
+        using var submitted = await Submit(author, original, etag);
+        using var confirmed = await Send(reviewer, HttpMethod.Post, original + "/confirm",
+            new { expectedCurrentVersionId = (Guid?)null, effectiveFrom = DateTimeOffset.UtcNow, reason = "Confirm initial width" }, submitted.Headers.ETag);
+        Assert.Equal(HttpStatusCode.Created, confirmed.StatusCode);
+        var first = await confirmed.Content.ReadFromJsonAsync<JsonElement>();
+        var road = first.GetProperty("roadSectionId").GetGuid(); var route = first.GetProperty("routeVersionId").GetGuid();
+        var width = first.GetProperty("widthProfile").GetRawText(); var hash = first.GetProperty("geometryHash").GetString();
+        var input = new RoadGuardSystem.DTOs.Projects.GeometryDraftInput("COORDINATES", 32648, 0, "New width requires a new review",
+            [new(500000, 1200000), new(500020, 1200000)], null, null, null, [new(0, 10, 7), new(10, 20, 8)], 9, RoadCode: "WIDTH-REVISION");
+        using var revision = await Send(author, HttpMethod.Post, root + $"/road-sections/{road}/geometry-drafts", input);
+        Assert.True(revision.StatusCode == HttpStatusCode.Created, await revision.Content.ReadAsStringAsync());
+        var nextPath = revision.Headers.Location!.OriginalString;
+        using var nextSubmission = await Submit(author, nextPath, revision.Headers.ETag!);
+        using var lookup = await reviewer.GetAsync(root + "/road-geometry-submission");
+        Assert.Equal((await revision.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid(),
+            (await lookup.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("draftId").GetGuid());
+        await Error(await Send(author, HttpMethod.Post, root + $"/road-sections/{road}/geometry-drafts", input),
+            HttpStatusCode.Conflict, "road_geometry_submission_locked");
+        using var replacement = await Send(reviewer, HttpMethod.Post, nextPath + "/confirm",
+            new { expectedCurrentVersionId = route, effectiveFrom = DateTimeOffset.UtcNow, reason = "Confirm reviewed multi-width revision" }, nextSubmission.Headers.ETag);
+        Assert.True(replacement.StatusCode == HttpStatusCode.Created, await replacement.Content.ReadAsStringAsync());
+        var next = await replacement.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.NotEqual(route, next.GetProperty("routeVersionId").GetGuid());
+        Assert.NotEqual(hash, next.GetProperty("geometryHash").GetString());
+        using var historical = await author.GetAsync(root + $"/road-sections/{road}/versions/{route}/geometry");
+        var retained = await historical.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(width, retained.GetProperty("widthProfile").GetRawText()); Assert.Equal(hash, retained.GetProperty("geometryHash").GetString());
+        using var current = await reviewer.GetAsync(root + "/road-geometry-submission");
+        Assert.Equal(next.GetProperty("routeVersionId").GetGuid(),
+            (await current.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("confirmedRouteVersionId").GetGuid());
+        await using var db = sql.CreateDbContext();
+        Assert.Equal(2, await db.Set<RoadGeometryDraft>().CountAsync(x => x.ProjectId == project && x.Status == "CONFIRMED"));
+        Assert.Empty(await db.Set<PavementLayoutRevision>().Where(x => x.ProjectId == project).ToArrayAsync());
+        Assert.Empty(await db.Set<GeometryMapPublication>().Where(x => x.ProjectId == project).ToArrayAsync());
+    }
+
     private static async Task<(string Path, EntityTagHeaderValue ETag)> CreateDraft(HttpClient client, string root, string code)
     {
         using var response = await Send(client, HttpMethod.Post, root + "/road-geometry-drafts", Draft(code));

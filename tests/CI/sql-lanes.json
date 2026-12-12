@@ -434,6 +434,7 @@
         "RoadGuardSystem.IntegrationTests.Files.Anh01StorageRecoveryTests.CompletedObject_TransientReadFailuresRemainStorageUnavailable(fallback: False)",
         "RoadGuardSystem.IntegrationTests.Files.Anh01StorageRecoveryTests.CompletedObject_TransientReadFailuresRemainStorageUnavailable(fallback: True)",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.CatalogComparisonRejectsChangedDefaultCheckAndForeignKeyDeleteAction",
+        "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.InstalledReaderRewrite_TracksExactMigrationAndRejectsUnknownShapeOrMissingSource",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.MigratedSchema_MatchesModelAndSnapshot_AndWritesInventory",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.SchemaShapeComparison_DetectsMissingTableColumnAndChangedForeignKey",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.TriggerEvidenceVerifier_ReportsMissingDefinitionAlteredDefinitionAndUnresolvedSource",

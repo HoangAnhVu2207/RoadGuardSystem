@@ -2,6 +2,8 @@
 
 Local-only tooling. This does not deploy to Ubuntu, operate an existing Docker stack or change production guards. The API is real Kestrel HTTP in Docker, with a private SQL database, MinIO bucket, Mailpit, key ring and named volumes. Resources persist until explicit ownership-checked cleanup.
 
+For the route/width/SegmentSet journey with no new Pavement records, use **RouteSegment** from [the Phase A handoff](../fe-handoff/ROUTE-SEGMENT-WITHOUT-BTXM.md). It uses a separate case-set journal/project and leaves Start's Android cases unconsumed. Legacy compatibility is exercised in a different project. This revision includes the additive review-index migration `20261212154605_RouteGeometryRevisionSubmissions`; use a new StateDirectory when coming from an older seeded schema. The current sandbox catalog covers 210 SQL tables; the migration changes an index, not that table count.
+
 ## Start
 
 Use Docker Desktop with Linux containers, PowerShell 7, Git, and enough memory for SQL/API/MinIO (the tested Docker engine had about 7.6 GiB). Work from the commit containing this directory. Never point this Compose at an existing project name or copy another stack's state/config into it.

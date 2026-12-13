@@ -121,6 +121,12 @@ Nếu thiếu chứng cứ/quyền/coverage, UI hiển thị đúng missingReaso
 
 Các dữ liệu này giúp tính estimate/nhận diện contradiction, reboot/clock change; **chưa phải chứng thực phần cứng về thời gian**. Android Keystore signature/key integrity tự nó không chứng minh giờ UTC hoặc lúc sửa đường. Để xác minh giờ gốc độc lập, cần producer thực sự chứng nhận liên kết event hash + device/session + occurrence time có trust/continuity xác minh được. Repo hiện chưa có producer đó. RFC3161 timestamp của package lúc reconnect chỉ chứng minh package tồn tại khi được đóng dấu, không chứng minh sự kiện đã xảy ra trước expiry. Không bật provider giả hoặc nhập PM timestamp để lấp khoảng này.
 
+## Phân biệt START đã ACK và hồ sơ khai báo muộn
+
+- START đã ACK đi qua luồng thực thi và đối soát hiện hành. Sau FINISH, upload AFTER đến `VERIFIED`, nộp `REPAIR_CLAIM` (API-095), đọc đúng revision (API-096), gắn attempt (API-157) và đọc lại nguồn/version trước khi báo đã gửi hồ sơ.
+- START chưa ACK do hết hạn đi qua Late Claim nếu nguồn hợp lệ. Trường hợp batch đã nhận trước hạn, BE xác nhận lần áp dụng chỉ vướng hạn sau khi ảnh BEFORE đạt `VERIFIED`. FINISH ký có thể làm nguồn khai báo khi còn chờ START. Xem [Fast Track Late Claims](FAST-TRACK-LATE-CLAIMS.md).
+- `HYBRID` mô tả workflow hỗ trợ. `FULL_SIGNED` mô tả mẫu sự kiện đã ký. Chứng cứ thời gian, trạng thái hồ sơ và trạng thái sửa chữa vẫn được đọc riêng.
+
 ## Retest cần thực hiện
 
 - V1 Full Signed trong hạn vẫn nhận body cũ/replay như cũ; online FT/NORMAL và visitObservation không hồi quy.

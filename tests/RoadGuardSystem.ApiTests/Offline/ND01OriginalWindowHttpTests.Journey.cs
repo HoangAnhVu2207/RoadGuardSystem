@@ -21,7 +21,7 @@ public sealed partial class ND01OriginalWindowHttpTests
 
     private async Task Journey(AuthenticationWebApplicationFactory factory, RoadGuardDbContext db,
         ND01OriginalWindowFixture.State state, string crewName, string pmName, string supervisorName, bool fullSigned,
-        Func<Guid, Guid, Guid, string, string, Task<StoredFile>> upload, string? scenario = null, ExecutionTestClock? workClock = null)
+        Func<Guid, Guid, Guid, string, string, Task<StoredFile>> upload, string? scenario, ExecutionTestClock? workClock, bool locationRework)
     {
         using var crew = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
         using var pm = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
@@ -99,17 +99,58 @@ public sealed partial class ND01OriginalWindowHttpTests
             Assert.Equal("SERVER_ONLINE", finish.GetProperty("timeProvenance").GetString());
         }
         var after = await upload(state.Source.Project, binding.TaskId, state.Source.Crew, "AFTER", "image/jpeg");
-        var submission = await Post(crew, taskPath + "/submissions", new
+        var capturedAt = DateTimeOffset.UtcNow;
+        var payload = new
         {
             originId = Guid.NewGuid(),
+            parentSubmissionId = (Guid?)null,
             startOriginId = state.First.Id,
             captureType = "REPAIR_CLAIM",
             repaired = true,
             measurements = new[] { new { sampleId = "depth", type = "DepressionDepth", value = 0, state = "KNOWN", dimension = "LENGTH", unit = "mm", locationReason = "on road", instrument = "gauge", method = "measurement" } },
-            evidence = new[] { new { captureOriginId = Guid.NewGuid(), fileId = after.Id, purpose = "AFTER", checksumSha256 = after.Checksum, mediaType = after.MimeType, capturedAt = DateTimeOffset.UtcNow, attemptChecklist = "POST_REPAIR_CAPTURE" } },
+            evidence = new[] { new { captureOriginId = Guid.NewGuid(), fileId = after.Id, purpose = "AFTER", checksumSha256 = after.Checksum, mediaType = after.MimeType, capturedAt, attemptChecklist = "POST_REPAIR_CAPTURE",
+                coordinates = locationRework ? new { longitude = 105.0012, latitude = 0, accuracyMeters = 4, source = "GPS", acquiredAt = capturedAt } : null } },
             locationProof = new { kind = "POSITION_CHECKLIST", checklist = "ROUTE_CHAINAGE_MARKINGS_CONFIRMED", observedRouteVersionId = state.Source.Route, observedChainageMeters = 1 }
-        }, task: true);
-        await Post(crew, execution + "/attempts", new RepairAttemptSubmitInput(submission.GetProperty("id").GetGuid(), submission.GetProperty("contentHash").GetString()!, finishId));
+        };
+        var submission = await Post(crew, taskPath + "/submissions", payload, task: true);
+        var submissionId = submission.GetProperty("id").GetGuid();
+        await Post(crew, execution + "/attempts", new RepairAttemptSubmitInput(submissionId, submission.GetProperty("contentHash").GetString()!, finishId));
+
+        if (locationRework)
+        {
+            var detail = await Read(pm, itemPath + $"/source-tasks/{binding.TaskId}/submissions/{submissionId}");
+            var warning = detail.GetProperty("locationComparison");
+            Assert.Equal("OUTSIDE_THRESHOLD", warning.GetProperty("status").GetString());
+            Assert.Equal(100, warning.GetProperty("thresholdMeters").GetDouble());
+            Assert.InRange(warning.GetProperty("distanceMeters").GetDouble(), 132, 135);
+            Assert.Equal(fullSigned ? "SIGNED_CLAIMED_EXECUTION" : "VERIFIED_EXECUTION", warning.GetProperty("timeBasis").GetString());
+
+            var pmEmail = await db.Users.Where(row => row.Id == state.Source.Pm).Select(row => row.Email!).SingleAsync();
+            using var pmWeb = await WebCookieTestClient.Login(factory, pmEmail);
+            var itemVersion = (await Read(pm, itemPath)).GetProperty("version").GetString();
+            using var successor = await H5OfflinePositiveHttpTests.PostAsync(pmWeb, itemPath + "/normal-successors",
+                new RepairNormalContinuationInput("Thi công tại vị trí đã giao", "v1", "Đã thi công ở vị trí khác", null), itemVersion);
+            Assert.Equal("submitted_or_finished_history_requires_intake_review", (await Wire(successor, 409)).GetProperty("code").GetString());
+            var firstLink = await db.Set<RepairAttemptSubmissionLink>().AsNoTracking().SingleAsync(row => row.SubmissionId == submissionId);
+            const string reason = "Kiểm tra lại tọa độ ảnh của lần sửa hiện tại.";
+            var reviewed = await Post(pmWeb, execution + "/attempts/reviews", new RepairAttemptReviewInput(submissionId, "SUPPLEMENT", reason));
+            Assert.Equal("SUPPLEMENT", reviewed.GetProperty("decision").GetString());
+            var crewTask = await Read(crew, taskPath);
+            Assert.Equal("SupplementRequired", crewTask.GetProperty("status").GetString());
+            var crewReview = crewTask.GetProperty("repairContext").GetProperty("attempt").GetProperty("review");
+            Assert.Equal(reason, crewReview.GetProperty("reason").GetString());
+
+            var revised = await Post(crew, taskPath + "/submissions", payload with { originId = Guid.NewGuid(), parentSubmissionId = submissionId }, task: true);
+            var revisedId = revised.GetProperty("id").GetGuid();
+            await Post(crew, execution + "/attempts/supplements", new { fieldSubmissionId = revisedId, expectedContentHash = revised.GetProperty("contentHash").GetString() });
+            var revisedLink = await db.Set<RepairAttemptSubmissionLink>().AsNoTracking().SingleAsync(row => row.SubmissionId == revisedId);
+            Assert.Equal(firstLink.AttemptId, revisedLink.AttemptId);
+            Assert.Equal(firstLink.ExecutionFinishId, revisedLink.ExecutionFinishId);
+            Assert.Equal("Submitted", (await Read(pm, itemPath)).GetProperty("state").GetString());
+            var historic = await Read(pm, itemPath + $"/source-tasks/{binding.TaskId}/submissions/{submissionId}");
+            Assert.Equal(warning.GetRawText(), historic.GetProperty("locationComparison").GetRawText());
+            return;
+        }
 
         var beforeReviewVersion = (await Read(pm, itemPath)).GetProperty("version").GetString();
         var beforeCounts = await Counts();

@@ -79,6 +79,52 @@ public sealed class Rf06aSchemaInventoryTests
     }
 
     [Fact]
+    public void InstalledReaderRewrite_TracksExactMigrationAndRejectsUnknownShapeOrMissingSource()
+    {
+        const string migrationId = "20261212163032_LegacySlabSnapshotCompatibility";
+        const string name = "TR_FieldInspectionTasks_H3Scope";
+        var root = FindRepositoryRoot();
+        using var context = new RoadGuardDbContext(new DbContextOptionsBuilder<RoadGuardDbContext>()
+            .UseSqlServer("Server=unused;Database=unused;Integrated Security=true", sql => sql.UseNetTopologySuite()).Options);
+        var assembly = context.GetService<IMigrationsAssembly>();
+        var migrations = context.Database.GetMigrations().TakeWhile(id => id != migrationId).ToArray();
+        var active = TraceTriggerSources(root, assembly, migrations);
+        var history = active.ToDictionary(pair => pair.Key, pair => pair.Value.History.ToList(), StringComparer.Ordinal);
+        var previous = active[name];
+        var migration = assembly.CreateMigration(assembly.Migrations[migrationId], "Microsoft.EntityFrameworkCore.SqlServer");
+        var sql = Assert.Single(migration.UpOperations.OfType<SqlOperation>()).Sql;
+        var path = Path.Combine(root, "RoadGuardSystem.Repositories", "Migrations", migrationId + ".cs");
+
+        TraceInstalledDefinitionRewrite(root, path, migration.GetType().Name, migrationId, sql, active, history);
+        var rewritten = active[name];
+        Assert.Equal(previous.CreatedMigration, rewritten.CreatedMigration);
+        Assert.Equal(migrationId, rewritten.LastDefinitionMigration);
+        Assert.Equal(sql, rewritten.MigrationSql);
+        Assert.Equal(previous.History.Length + 1, rewritten.History.Length);
+        Assert.Equal("ALTER", rewritten.History[^1].Action);
+        Assert.EndsWith(migrationId + ".cs", rewritten.Path);
+        Assert.Contains("WITH ([CamelKey] nvarchar(160) '$.key', [PascalKey] nvarchar(160) '$.Key')", rewritten.Definition);
+        Assert.Contains("THROW 51132", rewritten.Definition);
+        Assert.Contains("THROW 51133", rewritten.Definition);
+        Assert.Empty(VerifyTriggerEvidence([new("dbo", "FieldInspectionTasks", name, rewritten.Definition, rewritten)]));
+        Assert.Equal<string>([name + ": catalog definition differs from latest migration SQL"],
+            VerifyTriggerEvidence([new("dbo", "FieldInspectionTasks", name,
+                rewritten.Definition.Replace("THROW 51133", "THROW 51134", StringComparison.Ordinal), rewritten)]));
+
+        active[name] = previous;
+        history[name] = previous.History.ToList();
+        var unknown = sql.Replace("EXEC sys.sp_executesql @definition;", "EXEC sys.sp_executesql @definition; SELECT 1;", StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => TraceInstalledDefinitionRewrite(
+            root, path, migration.GetType().Name, migrationId, unknown, active, history));
+        Assert.Equal(previous, active[name]);
+        Assert.Equal(previous.History.Length, history[name].Count);
+
+        active[name] = previous with { Definition = "CREATE TRIGGER no_expected_reader" };
+        Assert.Throws<InvalidOperationException>(() => TraceInstalledDefinitionRewrite(
+            root, path, migration.GetType().Name, migrationId, sql, active, history));
+    }
+
+    [Fact]
     public void CatalogComparisonRejectsChangedDefaultCheckAndForeignKeyDeleteAction()
     {
         using var expected = JsonDocument.Parse("""
@@ -658,13 +704,21 @@ public sealed class Rf06aSchemaInventoryTests
         Dictionary<string, List<TriggerMigrationEvent>> history)
     {
         var declaration = Regex.Match(sql,
-            @"DECLARE (?<variable>@[A-Za-z0-9_]+) nvarchar\(max\)=OBJECT_DEFINITION\(OBJECT_ID\(N'\[dbo\]\.\[(?<name>TR_[A-Za-z0-9_]+)\]'\)\);",
+            @"DECLARE (?<variable>@[A-Za-z0-9_]+) nvarchar\(max\)=OBJECT_DEFINITION\(OBJECT_ID\(N'(?:\[dbo\]|dbo)\.(?:\[(?<name>TR_[A-Za-z0-9_]+)\]|(?<name>TR_[A-Za-z0-9_]+))'(?:,N'TR')?\)\);",
             RegexOptions.CultureInvariant);
         if (!declaration.Success) return;
         var variable = declaration.Groups["variable"].Value;
         var name = declaration.Groups["name"].Value;
         if (!active.TryGetValue(name, out var previous))
             throw new InvalidOperationException($"Installed trigger rewrite has no prior definition: {migrationId}:{name}");
+        if (sql.Contains("DECLARE @before nvarchar(max)=", StringComparison.Ordinal))
+        {
+            var rewrittenDefinition = ReplayGuardedReaderRewrite(sql, declaration.Value, variable, previous.Definition);
+            var rewriteSource = FindInstalledRewriteSource(root, primaryPath, migrationClass, name);
+            ApplyTriggerOperation(active, history, name, "ALTER", migrationId, rewriteSource.Path, rewriteSource.Line, rewrittenDefinition);
+            active[name] = active[name] with { MigrationSql = sql };
+            return;
+        }
         var escapedVariable = Regex.Escape(variable);
         var replacements = Regex.Matches(sql,
             $@"SET {escapedVariable}=REPLACE\({escapedVariable},N'(?<from>(?:''|[^'])*)',N'(?<to>(?:''|[^'])*)'\);",
@@ -685,6 +739,40 @@ public sealed class Rf06aSchemaInventoryTests
         var source = FindInstalledRewriteSource(root, primaryPath, migrationClass, name);
         ApplyTriggerOperation(active, history, name, "ALTER", migrationId, source.Path, source.Line, definition);
         active[name] = active[name] with { MigrationSql = sql };
+    }
+
+    private static string ReplayGuardedReaderRewrite(string sql, string declaration, string variable, string previous)
+    {
+        var literals = Regex.Match(sql,
+            @"DECLARE @before nvarchar\(max\)=(?<before>N'(?<from>(?:''|[^'])*)');\s*DECLARE @after nvarchar\(max\)=(?<after>N'(?<to>(?:''|[^'])*)');",
+            RegexOptions.CultureInvariant);
+        if (!literals.Success) throw new InvalidOperationException("Installed reader rewrite literals are unresolved.");
+        // Recognize the complete guarded operation, not arbitrary SQL around a REPLACE.
+        // Reconstruct only the DDL header that SQL Server persists; never normalize the body.
+        var supported = $$"""
+            {{declaration}}
+            DECLARE @before nvarchar(max)={{literals.Groups["before"].Value}};
+            DECLARE @after nvarchar(max)={{literals.Groups["after"].Value}};
+            IF {{variable}} IS NULL OR CHARINDEX(@before,{{variable}})=0
+                THROW 53283, 'Unrecognized FIELD scope trigger; compatibility migration stopped without changing guards.', 1;
+            SET {{variable}}=REPLACE({{variable}},@before,@after);
+            -- SQL Server stores CREATE OR ALTER with provider-dependent whitespace.
+            DECLARE @triggerKeyword int=CHARINDEX(N'TRIGGER',UPPER({{variable}}));
+            IF @triggerKeyword=0
+                THROW 53283, 'Unrecognized FIELD trigger header; migration stopped.', 1;
+            SET {{variable}}=N'CREATE OR ALTER '+SUBSTRING({{variable}},@triggerKeyword,LEN({{variable}}));
+            EXEC sys.sp_executesql {{variable}};
+            """;
+        if (NormalizeLineEndings(sql).Trim() != NormalizeLineEndings(supported))
+            throw new InvalidOperationException("Unsupported installed reader rewrite shape.");
+        var from = literals.Groups["from"].Value.Replace("''", "'", StringComparison.Ordinal);
+        var to = literals.Groups["to"].Value.Replace("''", "'", StringComparison.Ordinal);
+        if (from.Length == 0 || !previous.Contains(from, StringComparison.Ordinal))
+            throw new InvalidOperationException("Installed reader rewrite source precondition failed.");
+        var definition = previous.Replace(from, to, StringComparison.Ordinal);
+        var triggerKeyword = definition.IndexOf("TRIGGER", StringComparison.OrdinalIgnoreCase);
+        if (triggerKeyword < 0) throw new InvalidOperationException("Installed reader rewrite trigger header is unresolved.");
+        return "CREATE OR ALTER " + definition[triggerKeyword..];
     }
 
     private static (string Path, int Line) FindInstalledRewriteSource(string root, string primaryPath,

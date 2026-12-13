@@ -28,7 +28,7 @@ public static class DevelopmentCors
             (explicitOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase) ||
              development && (uri!.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || uri.Host == "127.0.0.1")))
             .AllowAnyHeader().AllowAnyMethod().AllowCredentials()
-            .WithExposedHeaders("ETag", "Location", "X-Correlation-ID");
+            .WithExposedHeaders("ETag", "Location", "X-Correlation-ID", "Retry-After");
     }
 
     private static bool TryOrigin(string origin, out Uri? uri)

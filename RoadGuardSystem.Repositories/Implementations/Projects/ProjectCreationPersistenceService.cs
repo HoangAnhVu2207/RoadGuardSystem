@@ -300,7 +300,8 @@ public sealed class ProjectCreationPersistenceService : IProjectCreationReposito
             .AsNoTracking().SingleOrDefaultAsync(token);
         var scope = await _context.FileScopes.FromSqlInterpolated($"SELECT * FROM [FileScopes] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id}")
             .SingleOrDefaultAsync(token);
-        var session = await _context.UploadSessions.FromSqlInterpolated($"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id}")
+        var session = await _context.UploadSessions.FromSqlInterpolated(
+            $"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id} AND [SupersededByUploadId] IS NULL")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (file is null || scope is not { ProjectId: null, TargetId: null, Purpose: FileScope.ProjectHandoverStaging } ||
             session is not { Purpose: "DOCUMENT" } || scope.OwnerUserId != request.ActorUserId ||

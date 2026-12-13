@@ -22,6 +22,13 @@ internal sealed partial class Fixture
 {
     public async Task RunAsync(string action, string caseSet)
     {
+        if (action == "route-segment")
+        {
+            await RouteSegmentAsync(caseSet);
+            await ExportAsync();
+            Console.WriteLine($"Owned route/segment checks complete: {caseSet}; no production or existing app cases used.");
+            return;
+        }
         await FoundationAsync();
         if (action == "journey") await JourneyAsync(caseSet);
         if (action is "prepare" or "smoke")
@@ -81,6 +88,8 @@ internal sealed partial class Fixture
         var existing = await db.Set<HuyDefectSourceLink>().AsNoTracking().Where(l => l.ReportSourceId == reportId)
             .Select(l => (Guid?)l.DefectId).SingleOrDefaultAsync();
         if (existing is Guid linked) return linked;
+        if (routeSegmentMode && await db.Reports.AnyAsync(r => r.Id == reportId))
+            return await KeepRouteSourceAsync(name, reportId);
         var file = await UploadAsync("reporter-a", name + ":report-photo", "REPORT_PHOTO", null);
         var evidence = await SendAsync("reporter-a", $"/api/v1/reporter-evidence/files/{file}");
         var now = DateTimeOffset.UtcNow;
@@ -92,6 +101,14 @@ internal sealed partial class Fixture
         var incident = IncidentCase.CreateUnassigned(Id(name + ":case"), report.Id, now);
         incident.Triage(project, CaseVerificationMethod.ExistingEvidence, "Owned synthetic fixture foundation", now);
         db.AddRange(report, incident, new HuyCaseReportLink { Id = Id(name + ":link"), CaseId = incident.Id, ReportId = report.Id, StartedAt = now });
+        if (routeSegmentMode)
+        {
+            db.Entry(incident).Property<Guid?>("GeometryRouteVersionId").CurrentValue = route;
+            db.Entry(incident).Property<Guid?>("GeometrySegmentSetId").CurrentValue = set;
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return await KeepRouteSourceAsync(name, reportId);
+        }
         await db.SaveChangesAsync();
         var reportVersion = Convert.ToBase64String(await db.Reports.Where(r => r.Id == reportId).Select(r => EF.Property<byte[]>(r, "RowVersion")).SingleAsync());
         var geometryVersion = Convert.ToHexString(SHA256.HashData((await db.RoadSectionVersions.SingleAsync(r => r.Id == route)).Geometry.AsBinary())).ToLowerInvariant();
@@ -112,24 +129,31 @@ internal sealed partial class Fixture
         Guid task; Guid obligation = default; Guid? package = null; Guid? item = null; Guid? policy = null; Guid? assessment = null; Guid? first = null;
         var taskInput = new FieldTaskCreateInput(defect, version, null, "REPORTER", route, set, null, null,
             kind == "FAST_TRACK" ? "POST_REPAIR" : "PRE_MEASUREMENT", 1, "{}", "Owned synthetic fixture " + kind, Actor("crew-a").Id, DateTimeOffset.UtcNow.AddDays(2));
-        if (kind == "FAST_TRACK")
+        if (kind is "FAST_TRACK" or "NORMAL")
         {
             var policyPath = root + "/repair-policies";
-            var draft = await OnceAsync("pm-a", name + ":policy", policyPath + "/drafts",
-                new RepairPolicyDefinitionInput(type, "signed-local-v1", [new("DepressionDepth", "mm", 0, 3)], ["DANGER"], "Synthetic local policy"));
-            var published = await OnceAsync("pm-a", name + ":publish", policyPath + $"/drafts/{draft.Body.GetProperty("id").GetGuid()}/publish",
-                new { reason = "Publish owned local test policy" }, draft.ETag);
-            policy = published.Body.GetProperty("id").GetGuid();
+            if (kind == "FAST_TRACK")
+            {
+                var draft = await OnceAsync("pm-a", name + ":policy", policyPath + "/drafts",
+                    new RepairPolicyDefinitionInput(type, "signed-local-v1", [new("DepressionDepth", "mm", 0, 3)], ["DANGER"], "Synthetic local policy"));
+                var published = await OnceAsync("pm-a", name + ":publish", policyPath + $"/drafts/{draft.Body.GetProperty("id").GetGuid()}/publish",
+                    new { reason = "Publish owned local test policy" }, draft.ETag);
+                policy = published.Body.GetProperty("id").GetGuid();
+            }
             var created = await OnceAsync("pm-a", name + ":package", root + "/repair-packages",
                 new RepairPackageCreateInput(defect, version, [new("FORMAL_REPAIR", true,
                     new(road, route, set, null, null, scopeFrom, scopeFrom + 1, 0, 1), "Synthetic exact scope")], "Owned local fixture"), "\"" + version + "\"");
             package = created.Body.GetProperty("id").GetGuid();
             obligation = created.Body.GetProperty("unresolvedMandatoryObligationIds")[0].GetGuid();
             var proposed = await OnceAsync("pm-a", name + ":propose", root + $"/repair-packages/{package}/items",
-                new RepairItemProposeInput(obligation, "FAST_TRACK", "Synthetic local repair proposal", "signed-local-v1", "Owned fixture"), created.ETag);
+                new RepairItemProposeInput(obligation, kind, "Synthetic local repair proposal", "signed-local-v1", "Owned fixture"), created.ETag);
             item = proposed.Body.GetProperty("id").GetGuid();
+            var assignVersion = proposed.ETag;
+            if (kind == "NORMAL")
+                assignVersion = (await OnceAsync("supervisor", name + ":approve", root + $"/repair-packages/{package}/items/{item}/approve",
+                    new { reason = "Supervisor approves owned NORMAL proposal" }, proposed.ETag)).ETag;
             await OnceAsync("pm-a", name + ":assign", root + $"/repair-packages/{package}/items/{item}/assign",
-                new RepairItemAssignInput(taskInput, policy, "Assign Crew A in this fixture project"), proposed.ETag);
+                new RepairItemAssignInput(taskInput with { Purpose = "POST_REPAIR" }, policy, "Assign Crew A in this fixture project"), assignVersion);
             var binding = await db.Set<RepairFieldTaskBinding>().AsNoTracking().SingleAsync(b => b.ItemId == item);
             task = binding.TaskId;
         }
@@ -176,6 +200,22 @@ internal sealed partial class Fixture
         };
     }
 
+    private async Task<Guid> KeepRouteSourceAsync(string name, Guid reportId)
+    {
+        var page = await SendAsync("pm-a", root + $"/candidates?sourceKind=REPORT&sourceId={reportId}&expand=true");
+        var decision = await OnceAsync("pm-a", name + ":keep-new", root + "/candidate-decisions", new
+        {
+            sourceKind = "REPORT",
+            sourceId = reportId,
+            sourceVersion = page.Body.GetProperty("source").GetProperty("version").GetString(),
+            geometryVersion = page.Body.GetProperty("geometryVersion").GetString(),
+            decision = "KEEP_NEW",
+            classification = new { defectTypeCode = type, severity = "LOW", roadSectionVersionId = route },
+            reason = "PM decision over owned synthetic retained Reporter source; no AI inference claimed"
+        });
+        return decision.Body.GetProperty("defectId").GetGuid();
+    }
+
     private async Task CoverageAsync(string name, Guid obligation)
     {
         // Attach permits creating the project's first document only. Reuse exactly the owned
@@ -184,7 +224,13 @@ internal sealed partial class Fixture
         var attachments = journal.Steps.Values.Where(s => s.Path == root + "/handover-documents" && s.Reply is not null).ToArray();
         Require(attachments.Length <= 1, "Multiple owned handover producers require explicit recovery.");
         Guid handoverFile;
-        if (attachments.Length == 1) handoverFile = attachments[0].Input.GetProperty("fileId").GetGuid();
+        if (routeSegmentMode)
+        {
+            var source = journal.Steps.Values.Single(s => s.Path == "/api/v1/projects" && s.Reply is not null &&
+                s.Reply.Body.GetProperty("id").GetGuid() == project);
+            handoverFile = source.Input.GetProperty("handoverFileIds")[0].GetGuid();
+        }
+        else if (attachments.Length == 1) handoverFile = attachments[0].Input.GetProperty("fileId").GetGuid();
         else
         {
             handoverFile = await UploadAsync("supervisor", "shared:handover-file", "DOCUMENT", project);

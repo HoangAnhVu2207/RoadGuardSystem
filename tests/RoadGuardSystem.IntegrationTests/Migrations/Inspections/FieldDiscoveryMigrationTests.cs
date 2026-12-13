@@ -40,9 +40,12 @@ public sealed class FieldDiscoveryMigrationTests(IdentitySqlServerFixture sql) :
                 {source.Set}, {(byte)FieldInspectionPurpose.PreMeasurement}, {source.Route}, 1, {measurementScope},
                 {dueAt}, {(byte)FieldInspectionTaskStatus.InProgress}, {source.Pm})
             """);
-        db.FieldInspectionAssignments.Add(FieldInspectionAssignment.Create(assignmentId, taskId, source.Crew,
-            source.Pm, now, null, FieldInspectionAssignmentStatus.Active, null));
-        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT dbo.FieldInspectionAssignments (Id, FieldInspectionTaskId, AssignedToUserId, AssignedByUserId,
+                AssignedAt, Status)
+            VALUES ({assignmentId}, {taskId}, {source.Crew}, {source.Pm}, {now},
+                {(byte)FieldInspectionAssignmentStatus.Active})
+            """);
         var priorVersion = await db.Database.SqlQuery<byte[]>($"""
             SELECT RowVersion AS [Value] FROM dbo.FieldInspectionTasks WHERE Id={taskId}
             """).SingleAsync();
@@ -56,7 +59,9 @@ public sealed class FieldDiscoveryMigrationTests(IdentitySqlServerFixture sql) :
         Assert.Equal("REPORTER", task.SourceKind);
         Assert.Null(task.FieldDiscoveryId);
         Assert.Equal(priorVersion, task.RowVersion);
-        var assignment = await db.FieldInspectionAssignments.AsNoTracking().SingleAsync(row => row.Id == assignmentId);
+        var assignment = await db.FieldInspectionAssignments.AsNoTracking()
+            .Where(row => row.Id == assignmentId)
+            .Select(row => new { row.FieldInspectionTaskId, row.AssignedToUserId, row.Status }).SingleAsync();
         Assert.Equal(taskId, assignment.FieldInspectionTaskId);
         Assert.Equal(source.Crew, assignment.AssignedToUserId);
         Assert.Equal(FieldInspectionAssignmentStatus.Active, assignment.Status);

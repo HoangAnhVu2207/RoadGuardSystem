@@ -113,6 +113,13 @@ internal sealed partial class Fixture
             }
             var final = await SendAsync("pm-a", itemPath);
             Require(final.Body.GetProperty("state").GetString() == "Reviewed", "Journey final state differs.");
+            if (routeSegmentMode)
+            {
+                await OnceAsync("pm-a", name + ":pm-final-confirmation", itemPath + "/final-confirmation",
+                    new { reason = "PM final confirmation of the owned FastTrack evidence review" }, final.ETag);
+                final = await SendAsync("pm-a", itemPath);
+                Require(final.Body.GetProperty("state").GetString() == "Confirmed", "PM FastTrack final confirmation did not commit.");
+            }
             journal.Smoke.Add(name, JsonSerializer.SerializeToElement(new { taskId = task, itemId = item, workflow = fullSigned ? "FULL_SIGNED_EVIDENCE_ACCEPTED_TIME_UNVERIFIED" : "HYBRID_ACCEPTED", reviewStatus = review.Status, executionTime = time, finalState = final.Body.GetProperty("state").GetString() }, Json));
             await SaveAsync();
 

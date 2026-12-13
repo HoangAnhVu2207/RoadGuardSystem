@@ -46,8 +46,8 @@ public sealed class P222SurveyPlanningSchemaTests : IClassFixture<IdentitySqlSer
             .Reason.Should().Be("Heavy rain");
     }
 
-    [Fact(DisplayName = "P2-22: SQL Server rejects invalid plan dates, status, and active duplicates")]
-    public async Task SurveyPlan_InvalidValuesAndActiveDuplicate_AreRejectedBySqlServer()
+    [Fact(DisplayName = "P2-22: SQL Server rejects invalid plan dates and status and permits parallel plan rows")]
+    public async Task SurveyPlan_SqlServerRejectsInvalidValuesAndAllowsParallelPlanRows()
     {
         await using var context = _fixture.CreateDbContext();
         var scope = await CreateScopeAsync(context);
@@ -68,7 +68,7 @@ public sealed class P222SurveyPlanningSchemaTests : IClassFixture<IdentitySqlSer
             VALUES ({Guid.NewGuid()}, {scope.ProjectId}, {scope.RoadSectionId}, {startAt},
                 {startAt.AddHours(1)}, {1}, {99})
             """);
-        var duplicateActive = () => context.Database.ExecuteSqlInterpolatedAsync($"""
+        var parallelPlan = () => context.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO [SurveyPlans]
                 ([Id], [ProjectId], [RoadSectionId], [PlannedStartAt], [PlannedEndAt], [SurveyType], [Status])
             VALUES ({Guid.NewGuid()}, {scope.ProjectId}, {scope.RoadSectionId}, {startAt},
@@ -77,7 +77,7 @@ public sealed class P222SurveyPlanningSchemaTests : IClassFixture<IdentitySqlSer
 
         await invalidDate.Should().ThrowAsync<SqlException>();
         await invalidStatus.Should().ThrowAsync<SqlException>();
-        await duplicateActive.Should().ThrowAsync<SqlException>();
+        (await parallelPlan()).Should().Be(1);
     }
 
     [Fact(DisplayName = "P2-22: request requires a valid source plan and one active request per plan")]

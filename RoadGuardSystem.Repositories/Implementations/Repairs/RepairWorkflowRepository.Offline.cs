@@ -56,7 +56,10 @@ public sealed partial class RepairWorkflowRepository : IOfflineRepairCommandAdap
                 .SingleOrDefaultAsync(row => row.Id == source.PolicyRevisionId && row.ProjectId == query.ProjectId, token);
             var obligation = await db.Set<RepairObligation>().AsNoTracking().Include(row => row.Scope).SingleAsync(row => row.Id == item.ObligationId, token);
             var effectiveProject = await ObligationResponsibilityScope.ResolveAsync(db, obligation.Id, obligation.ProjectId, token);
-            var coverage = await RoadCoverageResolver.Resolve(db, effectiveProject, obligation.Scope, clock.GetUtcNow(), token);
+            var coverage = await RoadCoverageResolver.Resolve(db, effectiveProject, obligation.Scope,
+                query.FastTrack?.IssuedAt ?? clock.GetUtcNow(), token);
+            var authority = query.FastTrack is { } preparation
+                ? await PrepareFastTrackOfflineAuthorityAsync(preparation, item, source, policy, coverage, token) : null;
             return new(item.Id, source.TaskId, source.AssignmentId, source.CrewId, version,
                 source.AuthorizationId, source.PolicyRevisionId, source.PolicyContentHash,
                 new
@@ -102,7 +105,7 @@ public sealed partial class RepairWorkflowRepository : IOfflineRepairCommandAdap
                     coverageMapping = coverage.Mapping,
                     coverageSourceHash = coverage.Mapping is null ? null : RoadCoverageResolver.Hash(coverage.Mapping),
                     executeAuthority = "REVALIDATE_CURRENT_SOURCE_AT_ADMISSION"
-                });
+                }, authority);
         }
         catch (Denied) { return null; }
     }

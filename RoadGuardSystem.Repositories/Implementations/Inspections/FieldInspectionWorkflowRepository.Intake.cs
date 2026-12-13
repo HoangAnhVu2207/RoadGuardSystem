@@ -5,6 +5,8 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Clocks;
 using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections;
+using RoadGuardSystem.BusinessObjects.Repairs;
+using RoadGuardSystem.Repositories.Implementations.Repairs;
 using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.Repositories.Integration;
 using RoadGuardSystem.Repositories.Offline;
@@ -79,9 +81,14 @@ public sealed partial class FieldInspectionWorkflowRepository
             FieldInspectionSessionStatus.Completed, null);
         var measurements = ValidateMeasurements(task, input, session.Id, c.Admission.OriginalActorId, now);
         var missing = await ReadinessAsync(task, input, start, token, c.Admission.OriginalActorId, resolved);
+        var repair = task.RepairItemId is not null;
+        var comparison = repair
+            ? await RepairLocationComparisonAsync(task, assignment, input, resolved, now, token)
+            : await FieldLocationComparison.CompareAsync(db, assignment,
+                FieldLocationComparison.MeasurementCaptures(input).ToArray(), null, token);
         var row = FieldInspectionSubmission.Create(id, c.ProjectId, task.Id, latest?.RootId ?? id, latest?.Id, (latest?.Revision ?? 0) + 1,
             assignment.Id, start.Id, session.Id, input.OriginId, hash, c.Admission.OriginalActorId, now, JsonSerializer.Serialize(input, Json),
-            missing.Count == 0 ? "READY" : "INCOMPLETE", JsonSerializer.Serialize(missing, Json));
+            missing.Count == 0 ? "READY" : "INCOMPLETE", JsonSerializer.Serialize(missing, Json), JsonSerializer.Serialize(comparison, Json));
         db.AddRange(FieldInspectionOperationOrigin.Create(id, c.ProjectId, input.OriginId, "FIELD_SUBMISSION", hash, c.Admission.OriginalActorId, input.DeviceId, task.Id, id, now), session, row);
         db.GroundTruthMeasurements.AddRange(measurements);
         foreach (var declaration in input.Evidence ?? [])
@@ -97,8 +104,67 @@ public sealed partial class FieldInspectionWorkflowRepository
             proof?.Kind ?? "UNKNOWN", JsonSerializer.Serialize(proof is null ? new { reason = "No location proof declared" } : (object)proof, Json)));
         if (latest is null) db.Set<DeadlineClock>().Add(DeadlineClock.Create(Guid.NewGuid(), c.ProjectId, DeadlineClockKind.ProjectManagerReview, task.Id, id, now));
         await RoadGuardSystem.Repositories.Messaging.BusinessRequestProducer.CompleteSupplements(db, c.ProjectId, task.Id, now, token);
-        task.Transition(FieldInspectionTaskStatus.Submitted); Emit(c, task, assignment, "SUBMITTED", "Immutable FIELD intake", now, id);
+        task.Transition(FieldInspectionTaskStatus.Submitted);
+        Emit(c, task, assignment, "SUBMITTED", "Immutable FIELD intake", now, id, new { submissionId = id });
         return new(201, Value: row);
+    }
+
+    private async Task<FieldLocationComparisonFact> RepairLocationComparisonAsync(FieldInspectionTask task,
+        FieldInspectionAssignment assignment, FieldSubmissionInputFact input,
+        Dictionary<Guid, OfflineEvidenceAdmissionFacts> resolved, DateTimeOffset now, CancellationToken token)
+    {
+        if (assignment.TargetLongitude is null || assignment.TargetLatitude is null)
+            return FieldLocationComparison.Unavailable("ASSIGNMENT_TARGET_UNAVAILABLE");
+        if (input.CaptureType != "REPAIR_CLAIM" || input.Repaired != true)
+            return FieldLocationComparison.Unavailable("REPAIR_NOT_PERFORMED");
+
+        var execution = await (from item in db.RepairItems.AsNoTracking()
+                               join binding in db.Set<RepairFieldTaskBinding>() on item.CurrentBindingId equals (Guid?)binding.Id
+                               join start in db.Set<RepairExecutionStart>() on item.CurrentExecutionStartId equals (Guid?)start.Id
+                               join finish in db.Set<RepairExecutionFinish>() on item.CurrentExecutionFinishId equals (Guid?)finish.Id
+                               where item.Id == task.RepairItemId && item.ProjectId == task.ProjectId &&
+                                   binding.ItemId == item.Id && binding.TaskId == task.Id && binding.AssignmentId == assignment.Id &&
+                                   binding.ProjectId == task.ProjectId && binding.CrewId == assignment.AssignedToUserId &&
+                                   start.ProjectId == task.ProjectId && start.ItemId == item.Id && start.BindingId == binding.Id &&
+                                   start.FirstStartId == input.StartOriginId && start.OriginalActorId == binding.CrewId &&
+                                   finish.ProjectId == task.ProjectId && finish.ItemId == item.Id && finish.BindingId == binding.Id &&
+                                   finish.ExecutionStartId == start.Id && finish.OriginalActorId == binding.CrewId
+                               select new { Binding = binding, Start = start, Finish = finish }).SingleOrDefaultAsync(token);
+        if (execution is null)
+            return FieldLocationComparison.Unavailable("REPAIR_EXECUTION_UNAVAILABLE");
+
+        var first = execution.Start.VerifiedOriginalAt ?? execution.Start.ClaimedAt;
+        var finished = execution.Finish.VerifiedOriginalAt ?? execution.Finish.ClaimedAt;
+        if (first < assignment.AssignedAt || finished < first ||
+            first > execution.Start.ServerReceivedAt || finished > execution.Finish.ServerReceivedAt ||
+            execution.Start.ServerReceivedAt > execution.Finish.ServerReceivedAt || execution.Finish.ServerReceivedAt > now)
+            return FieldLocationComparison.Unavailable("REPAIR_EXECUTION_TIME_UNAVAILABLE");
+
+        var captures = new List<FieldLocationComparison.Capture>();
+        foreach (var photo in input.Evidence ?? [])
+        {
+            var candidate = FieldLocationComparison.RepairCapture(photo, true, finished, now);
+            if (candidate is null) continue;
+            resolved.TryGetValue(photo.CaptureOriginId, out var admitted);
+            var fileId = admitted?.FileId ?? photo.FileId;
+            if (fileId is null) continue;
+            var file = await EvidenceFileAsync(task, photo with { FileId = fileId }, token,
+                admitted?.ActualUploaderId ?? assignment.AssignedToUserId);
+            if (file.State == "VERIFIED") captures.Add(candidate);
+        }
+        if (captures.Count == 0) return FieldLocationComparison.Unavailable("FIELD_GPS_UNAVAILABLE");
+
+        var (currentBinding, currentStart, currentFinish) = (execution.Binding, execution.Start, execution.Finish);
+        var fastTrack = currentBinding.Mode == RepairMode.FastTrack;
+        var verifiedTime = currentStart.VerifiedOriginalAt.HasValue && currentFinish.VerifiedOriginalAt.HasValue;
+        if ((!currentStart.VerifiedOriginalAt.HasValue && await NormalOfflineSignedSource.ReadAsync(db, currentBinding,
+                currentStart.Id, currentStart.OriginId, currentStart.OperationOriginId, currentStart.ContentHash, "REPAIR_EXECUTION_START", token, fastTrack) is null) ||
+            (!currentFinish.VerifiedOriginalAt.HasValue && await NormalOfflineSignedSource.ReadAsync(db, currentBinding,
+                currentFinish.Id, currentFinish.OriginId, currentFinish.OperationOriginId, currentFinish.ContentHash, "REPAIR_EXECUTION_FINISH", token, fastTrack) is null))
+            return FieldLocationComparison.Unavailable("REPAIR_EXECUTION_TIME_UNAVAILABLE");
+
+        var timeBasis = verifiedTime ? "VERIFIED_EXECUTION" : "SIGNED_CLAIMED_EXECUTION";
+        return await FieldLocationComparison.CompareAsync(db, assignment, captures, timeBasis, token);
     }
     private static GroundTruthMeasurement[] ValidateMeasurements(FieldInspectionTask task, FieldSubmissionInputFact input, Guid session, Guid actor, DateTimeOffset now)
     {
@@ -282,14 +348,15 @@ public sealed partial class FieldInspectionWorkflowRepository
     private async Task<FieldWorkflowResultFact> ReviewAsync(FieldWorkflowCommand c, FieldInspectionTask task, CancellationToken token)
     {
         var input = c.Input as FieldReviewInputFact ?? throw new ArgumentException("Review input required.");
+        var requiresResubmission = input.Decision is "SUPPLEMENT" or "REJECT";
         if (task.Status != FieldInspectionTaskStatus.Submitted) Deny(409, "invalid_state_transition");
         var row = await db.Set<FieldInspectionSubmission>().SingleOrDefaultAsync(x => x.Id == input.SubmissionId && x.TaskId == task.Id, token);
         if (row is null) Deny(404, "not_found");
         if (await db.Set<FieldInspectionSubmission>().AnyAsync(x => x.TaskId == task.Id && x.Revision > row.Revision, token)) Deny(409, "submission_lineage_conflict");
-        var payload = Decode<FieldSubmissionInputFact>(row.PayloadJson);
-        var start = await db.Set<FieldTaskStartOrigin>().SingleAsync(x => x.Id == row.StartOriginId, token);
-        if (input.Decision != "SUPPLEMENT")
+        if (input.Decision is "CONFIRM" or "NO_DEFECT")
         {
+            var payload = Decode<FieldSubmissionInputFact>(row.PayloadJson);
+            var start = await db.Set<FieldTaskStartOrigin>().SingleAsync(x => x.Id == row.StartOriginId, token);
             var retained = new Dictionary<Guid, OfflineEvidenceAdmissionFacts>();
             var links = await db.Set<FieldInspectionEvidenceLink>().AsNoTracking().Where(x => x.SubmissionId == row.Id).ToArrayAsync(token);
             foreach (var link in links)
@@ -306,20 +373,20 @@ public sealed partial class FieldInspectionWorkflowRepository
         }
         var now = clock.GetUtcNow(); var review = FieldInspectionReview.Create(Guid.NewGuid(), c.ProjectId, task.Id, row.Id, c.Admission.CallerId, input.Decision, input.Reason, now);
         db.Set<FieldInspectionReview>().Add(review);
-        if (input.Decision == "SUPPLEMENT")
+        if (requiresResubmission)
         {
             var assigned = await CurrentAssignmentAsync(task.Id, token);
             if (assigned is null) Deny(409, "current_assignment_missing");
             RoadGuardSystem.Repositories.Messaging.BusinessRequestProducer.Supplement(db, c.ProjectId,
                 "FieldReview", review.Id, task.Id, assigned.AssignedToUserId, now);
         }
-        task.Transition(input.Decision == "SUPPLEMENT" ? FieldInspectionTaskStatus.SupplementRequired : FieldInspectionTaskStatus.Completed);
-        if (input.Decision != "SUPPLEMENT")
+        task.Transition(requiresResubmission ? FieldInspectionTaskStatus.SupplementRequired : FieldInspectionTaskStatus.Completed);
+        if (!requiresResubmission)
         {
             var reviewClock = await db.Set<DeadlineClock>().SingleAsync(x => x.ProjectId == c.ProjectId && x.TargetId == task.Id && x.Kind == DeadlineClockKind.ProjectManagerReview, token);
             reviewClock.Complete(now);
         }
-        Emit(c, task, await CurrentAssignmentAsync(task.Id, token), input.Decision == "SUPPLEMENT" ? "SUPPLEMENT" : "REVIEWED", input.Reason, now, row.Id);
+        Emit(c, task, await CurrentAssignmentAsync(task.Id, token), requiresResubmission ? "SUPPLEMENT" : "REVIEWED", input.Reason, now, row.Id);
         return new(201, Value: new FieldReviewViewFact(review.Id, task.Id, row.Id, review.Decision, review.ReceiptActivation));
     }
 }

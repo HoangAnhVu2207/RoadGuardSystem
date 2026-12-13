@@ -16,7 +16,7 @@ public sealed class SafetyResolutionMigrationTests
         await using var sql = new AuthenticationSqlServerFixture();
         await sql.InitializeAtMigrationAsync("20261125053521_ReportMatchingLocationConfirmation");
         await using var db = sql.CreateDbContext();
-        var source = await GenuineProtectedSource.Seed(db, sql);
+        var source = await GenuineProtectedSource.Seed(db, sql, useLegacyUploadSchema: true);
         // Insert a legacy package using its then-current shape: the new column does
         // not exist yet. No business resolution is manufactured by this fixture.
         var package = Guid.NewGuid(); var obligation = Guid.NewGuid();
@@ -29,7 +29,7 @@ public sealed class SafetyResolutionMigrationTests
         Assert.Equal(RepairObligationKind.TemporarySafety, row.Kind); Assert.True(row.Mandatory);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync()); Assert.False(db.Database.HasPendingModelChanges());
         var schema = await SandboxSeedGuard.ReadSchemaAsync(db);
-        Assert.Equal("20261207025648_RepairLateClaims", schema.Migrations[^1]);
+        Assert.Contains("20261125072411_TemporarySafetyResolution", schema.Migrations);
         Assert.Equal(210, schema.Tables.Length);
         Assert.Contains("dbo.CaseRoutingEvents", schema.Tables);
         await migrator.MigrateAsync("20261125053521_ReportMatchingLocationConfirmation"); await migrator.MigrateAsync();

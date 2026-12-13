@@ -82,10 +82,12 @@ public sealed partial class OfflineWorkflowRepository
                         .Select(f => (Guid?)f.Id).SingleOrDefaultAsync(token);
             }
             var file = id is Guid fileId ? await db.Files.AsNoTracking().SingleOrDefaultAsync(f => f.Id == fileId, token) : null;
-            var upload = id is Guid uploadFileId ? await db.UploadSessions.AsNoTracking().SingleOrDefaultAsync(u => u.FileId == uploadFileId, token) : null;
+            var upload = file is not null ? await db.UploadSessions.AsNoTracking()
+                .SingleOrDefaultAsync(u => u.FileId == file.Id && u.SupersededByUploadId == null, token) : null;
             var state = upload?.Status.ToString().ToUpperInvariant() ?? "NOT_CREATED";
             captures.Add(new(declaration.CaptureOriginId, id, upload?.Id, state, declaration.Purpose,
-                declaration.MediaType, declaration.ChecksumSha256, declaration.SizeBytes, file?.SizeBytes));
+                declaration.MediaType, declaration.ChecksumSha256, declaration.SizeBytes, file?.SizeBytes,
+                upload?.IsRestartableMultipartFailure() == true ? upload.FailureCode : null));
         }
         var status = result?.DurableAck == true ? "COMMITTED"
             : result?.State is "REJECTED" or "CONFLICT" or "STALE_SNAPSHOT" ? result.State

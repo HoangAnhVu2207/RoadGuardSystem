@@ -12,7 +12,8 @@ public sealed record FastTrackOfflineReviewDecisionFact(Guid ReviewId, string Ba
     DateTimeOffset OriginalWindowStart, DateTimeOffset OriginalWindowEnd,
     DateTimeOffset StartServerReceivedAt, DateTimeOffset FinishServerReceivedAt,
     bool OriginalTimeVerified, string ExecutionTimeCompliance, NormalOfflineReviewedEvidenceFact[] Evidence,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackTimeReconciliation? TimeReconciliation = null)
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackTimeReconciliation? TimeReconciliation = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FastTrackOfflineAuthorityReviewFact? OfflineAuthority = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public static FastTrackOfflineReviewDecisionFact? Read(string json)
@@ -25,3 +26,7 @@ public sealed record FastTrackOfflineReviewDecisionFact(Guid ReviewId, string Ba
 
 public sealed record FastTrackOfflineReviewAvailabilityFact(bool Eligible, string[] MissingReasons,
     FastTrackOfflineReviewDecisionFact? CurrentDecision = null);
+
+public sealed record FastTrackOfflineAuthorityReviewFact(Guid AuthorityId, DateTimeOffset IssuedAt,
+    DateTimeOffset ExecutionExpiresAt, DateTimeOffset SyncDueAt, DateTimeOffset BatchReceivedAt, DateTimeOffset EvidenceDueAt,
+    NormalOfflineReviewedEvidenceFact[] BeforeEvidence, NormalOfflineReviewedEvidenceFact[] AfterEvidence);

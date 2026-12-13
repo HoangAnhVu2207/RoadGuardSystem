@@ -1,5 +1,7 @@
 # Actor workflows tại source hiện hành
 
+> **TRANSITION · Giai đoạn A, owner 12/12/2026:** Dự án mới dùng tim tuyến + widthProfile theo khoảng → PM trình/SUP xác nhận → SegmentSet PUBLISHED → Drone/FIELD/repair, không yêu cầu tạo Pavement layout/slab/joint/as-built/map. [Contract và gate BE/client](../../deploy/fe-handoff/ROUTE-SEGMENT-WITHOUT-BTXM.md), [bằng chứng triển khai mục 12](../../planning/development/BTXM-REMOVAL-ASSESSMENT.md#12-triển-khai-giai-đoạn-a--owner-giao-tiếp-ngày-12122026). Giữ reader/writer/pin/hash/retention BTXM cũ; B/C chưa được giao. Baseline DOC-AUDIT bên dưới là checkpoint lịch sử, không thay bằng chứng kiểm A hoặc runtime mới.
+
 **ACTIVE · IMPLEMENTED_SOURCE_VERIFIED · DOC-AUDIT-01**, baseline `f0c8762`. Luồng dưới đây mô tả orchestration đã truy source, không chứng nhận E2E ngoài BE. Chi tiết nguồn/test/GAP trong [ma trận](../audit/DOC-AUDIT-01-MATRIX.md); expected behavior theo [requirements](requirements.md).
 
 | Luồng | End-to-end BE path và actor | Recovery/quyền/giới hạn |

@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using RoadGuardSystem.API.Authentication;
 using System.ComponentModel.DataAnnotations;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
@@ -23,6 +25,7 @@ public sealed class ReporterRegistrationsController : ControllerBase
     }
 
     [HttpPost]
+    [EnableRateLimiting(AuthRateLimiting.Email)]
     public async Task<IActionResult> Register(
         RegisterReporterRequestDto request,
         [FromHeader(Name = "Idempotency-Key"), Required] string? idempotencyKey,
@@ -42,6 +45,7 @@ public sealed class ReporterRegistrationsController : ControllerBase
     }
 
     [HttpPost("verify")]
+    [EnableRateLimiting(AuthRateLimiting.Verify)]
     public async Task<IActionResult> Verify(
         VerifyReporterOtpRequestDto request,
         [FromHeader(Name = "Idempotency-Key"), Required] string? idempotencyKey,
@@ -53,6 +57,7 @@ public sealed class ReporterRegistrationsController : ControllerBase
     }
 
     [HttpPost("resend")]
+    [EnableRateLimiting(AuthRateLimiting.Email)]
     public async Task<IActionResult> Resend(
         ResendReporterOtpRequestDto request,
         [FromHeader(Name = "Idempotency-Key"), Required] string? idempotencyKey,

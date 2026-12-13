@@ -1,5 +1,15 @@
 # Nhật ký thay đổi Backend
 
+## 09/12/2026 · Giới hạn yêu cầu xác thực
+
+- Gói bổ sung `429 rate_limited`, `Retry-After` và `retryAfterSeconds` cho đăng nhập và các thao tác OTP/email xác thực. Limiter dùng địa chỉ chuyển tiếp đơn chỉ khi kết nối đến từ đúng proxy cấu hình. Ubuntu cấp cấu hình này qua `RG_AUTH_TRUSTED_PROXY` sau khi đối chiếu IP kết nối thực tế. [Hướng dẫn FE](../../deploy/fe-handoff/AUTH-RATE-LIMIT-20261209.md) · [Bằng chứng kiểm thử](../../planning/development/API-VALIDATION-AUDIT-20261209-plan.md)
+
+## 09/12/2026 · Validation theo audit Mobile
+
+- Thống nhất reason 1–1.000 ký tự sau trim; upload sai role trả 403; Field Discovery kiểm type/dimension/unit, cận số đo, precision và thời gian ảnh; Notifications đọc actor/role an toàn.
+- Time-anchor mới chặn số âm với `400 validation_error`; 0/null, replay hợp lệ và đọc anchor cũ giữ contract. Không thêm trường hoặc migration.
+- Local trên base `a4cc7422`: 1.469 unit, 40 API và 2 integration Fast Track đạt. CI đầu phát hiện source evidence cũ; đã đồng bộ và kiểm local 42/42 Swagger contract test. Release `b8bb9d3117084d92e231eafab9ddf8ec35128c97` đạt CI develop/deploy 23/23 và đã chạy trên Ubuntu; 15 runtime smoke checks đạt, dữ liệu/fingerprint AI trước/sau khớp. Backup HDD `/srv/roadguard/backups/20261208T200959Z` qua SQL VERIFYONLY/SHA-256; không migration/seed. Chưa kiểm APK/UI FE hoặc PUT S3 trong lượt này. [Spec, lệnh kiểm và giới hạn](../../planning/development/BE-VALIDATION-VALI-20261209.md) · [Bàn giao API cho FE/Mobile](../../deploy/fe-handoff/BE-VALIDATION-VALI-20261209.md).
+
 ## 08/12/2026 · GPS trước AI và validation nghiệp vụ
 
 - Kiểm GPS từng clip trước khi tạo job AI. PM dùng luồng bay bổ sung hiện hành đến khi có clip đạt. Web đọc `videoGpsChecks` để hiển thị trạng thái từng clip.

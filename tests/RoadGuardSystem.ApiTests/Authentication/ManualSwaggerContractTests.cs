@@ -11,6 +11,32 @@ namespace RoadGuardSystem.ApiTests.Authentication;
 public sealed class ManualSwaggerContractTests
 {
     [Fact]
+    public async Task FastTrackOfflineAuthorityAndIntakeAreAdditiveAndDocumented()
+    {
+        using var document = await Document();
+        var paths = document.RootElement.GetProperty("paths");
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        const string prefix = "/api/v1/projects/{projectId}/offline";
+        var prepare = paths.GetProperty(prefix + "/snapshots").GetProperty("post");
+        var read = paths.GetProperty(prefix + "/snapshots/{snapshotId}").GetProperty("get");
+        var request = schemas.GetProperty("OfflineSnapshotInput");
+        Assert.True(request.GetProperty("properties").TryGetProperty("prepareFastTrackOffline", out _));
+        if (request.TryGetProperty("required", out var required))
+            Assert.DoesNotContain(required.EnumerateArray(), item => item.GetString() == "prepareFastTrackOffline");
+        foreach (var (operation, status) in new[] { (prepare, "201"), (read, "200") })
+        {
+            var snapshot = operation.GetProperty("responses").GetProperty(status).GetProperty("content")
+                .GetProperty("application/json").GetProperty("schema").GetProperty("properties").GetProperty("snapshot");
+            var authority = snapshot.GetProperty("properties").GetProperty("fastTrackOfflineAuthority").GetProperty("properties");
+            Assert.Equal("uuid", authority.GetProperty("authorityId").GetProperty("format").GetString());
+            foreach (var field in new[] { "issuedAt", "executionExpiresAt", "syncDueAt" })
+                Assert.Equal("date-time", authority.GetProperty(field).GetProperty("format").GetString());
+        }
+        Assert.Contains("OfflineFastTrackIntake", schemas.GetProperty("OfflineBatchResult").GetProperty("properties")
+            .GetProperty("fastTrackOfflineIntake").GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task LateClaimsExposeSeparateResultDispositionStrongVersionAndCookieBoundary()
     {
         using var document = await Document();

@@ -5,6 +5,18 @@ namespace RoadGuardSystem.BusinessObjects.Files;
 public sealed class UploadSession
 {
     public const string CancelledFailureCode = "upload_cancelled";
+    public const string RestartRequiredFailureCode = "multipart_restart_required";
+
+    public static string ReplacementObjectKey(Guid fileId, Guid uploadId) => $"uploads/offline-attempts/{fileId:N}/{uploadId:N}";
+
+    public bool IsRestartableMultipartFailure()
+        => Status == UploadSessionStatus.Failed && MultipartPhase == "TERMINAL" &&
+            FailureCode == RestartRequiredFailureCode;
+
+    public bool IsReplacementAttempt() => ObjectKey == ReplacementObjectKey(FileId, Id);
+
+    public bool HasOwnedMultipartKey() => ObjectKey == $"uploads/{FileId:N}" || IsReplacementAttempt();
+
     private UploadSession()
     {
     }
@@ -22,6 +34,7 @@ public sealed class UploadSession
     public UploadSessionStatus Status { get; private set; }
     public string? StorageUploadId { get; private set; }
     public string? FailureCode { get; private set; }
+    public Guid? SupersededByUploadId { get; private set; }
     public Guid? MultipartFence { get; private set; }
     public string? MultipartPhase { get; private set; }
     public DateTimeOffset? MultipartDeadline { get; private set; }
@@ -67,6 +80,15 @@ public sealed class UploadSession
             ExpiresAt = expiresAt.ToUniversalTime(),
             Status = UploadSessionStatus.Pending
         };
+    }
+
+    public void SupersedeWith(Guid replacementId)
+    {
+        if (replacementId == Guid.Empty || replacementId == Id || SupersededByUploadId.HasValue ||
+            !IsRestartableMultipartFailure())
+            throw new InvalidOperationException("Only the current terminal multipart failure can be superseded.");
+
+        SupersededByUploadId = replacementId;
     }
 
     public void StartUploading(string storageUploadId, DateTimeOffset now)
@@ -116,7 +138,7 @@ public sealed class UploadSession
         if (Status is UploadSessionStatus.Pending or UploadSessionStatus.Uploading)
         {
             Status = UploadSessionStatus.Failed;
-            FailureCode = "multipart_restart_required";
+            FailureCode = RestartRequiredFailureCode;
         }
         MultipartPhase = "TERMINAL";
         MultipartFence = Guid.NewGuid();

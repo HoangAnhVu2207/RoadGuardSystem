@@ -16,7 +16,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         if (!string.Equals(row.ContentHash, query.ExpectedContentHash, StringComparison.Ordinal)) Deny(409, "field_source_version_mismatch");
         if (task.Status != FieldInspectionTaskStatus.Completed || task.LifecycleVersion != 2 || task.TaskMode != "MEASURE_ONLY" ||
             await db.Set<FieldInspectionSubmission>().AnyAsync(x => x.TaskId == task.Id && x.Revision > row.Revision, token)) Deny(409, "field_result_insufficient");
-        var review = await db.Set<FieldInspectionReview>().FromSqlInterpolated($"SELECT * FROM [FieldInspectionReviews] WITH (UPDLOCK,HOLDLOCK) WHERE [SubmissionId]={row.Id}").AsNoTracking().Where(x => x.Decision != "SUPPLEMENT").SingleOrDefaultAsync(token);
+        var review = await db.Set<FieldInspectionReview>().FromSqlInterpolated($"SELECT * FROM [FieldInspectionReviews] WITH (UPDLOCK,HOLDLOCK) WHERE [SubmissionId]={row.Id}").AsNoTracking().Where(x => x.Decision == "CONFIRM" || x.Decision == "NO_DEFECT").SingleOrDefaultAsync(token);
         if (review is null) Deny(409, "field_result_insufficient");
         var payload = Decode<FieldSubmissionInputFact>(row.PayloadJson);
         var start = await db.Set<FieldTaskStartOrigin>().AsNoTracking().SingleAsync(x => x.Id == row.StartOriginId, token);

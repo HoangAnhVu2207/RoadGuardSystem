@@ -39,7 +39,8 @@ public static class ServerDeployment
         services.AddCors(options => options.AddPolicy(CorsPolicy, policy =>
         {
             if (allowLoopbackTestOrigins) DevelopmentCors.Configure(policy, origins, true);
-            else policy.WithOrigins(origins).AllowAnyMethod().AllowAnyHeader().AllowCredentials();
+            else policy.WithOrigins(origins).AllowAnyMethod().AllowAnyHeader().AllowCredentials()
+                .WithExposedHeaders("ETag", "Location", "X-Correlation-ID", "Retry-After");
         }));
         services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keys)).SetApplicationName("RoadGuardSystem.Server");
         services.AddSingleton<ServerDependencyHealthCheck>();

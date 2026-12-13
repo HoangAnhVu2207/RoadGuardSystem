@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.RateLimiting;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Asp.Versioning;
@@ -36,6 +37,8 @@ public sealed class WebAuthController(IAuthService auth, IIdentityRepository ide
 
     [AllowAnonymous]
     [HttpPost("login")]
+    [EnableRateLimiting(AuthRateLimiting.Login)]
+    [ServiceFilter(typeof(LoginAccountRateLimitFilter))]
     public async Task<IActionResult> Login(LoginRequestDto request, CancellationToken token)
     {
         NoStore();

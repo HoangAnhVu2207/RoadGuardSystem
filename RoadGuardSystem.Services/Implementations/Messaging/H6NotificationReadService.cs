@@ -40,6 +40,7 @@ public sealed class H6NotificationReadService(IH6NotificationOperationsRepositor
             TaskProjectId = fact.TaskProjectId,
             DatasetId = fact.DatasetId,
             AssessmentId = fact.AssessmentId,
+            SubmissionId = fact.SubmissionId,
             Priority = fact.Priority?.Value ?? "UNKNOWN",
             PriorityReasonCode = fact.Priority?.ReasonCode,
             PriorityEvaluatedAt = fact.Priority?.EvaluatedAt

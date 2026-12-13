@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using RoadGuardSystem.ApiTests.Infrastructure;
 using RoadGuardSystem.BusinessObjects.Projects;
+using RoadGuardSystem.BusinessObjects.Surveys;
 using RoadGuardSystem.BusinessObjects.Warranties;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using Xunit;
@@ -54,7 +55,8 @@ public sealed class P2SurveyV2ApiTests
                 Status = ProjectMemberStatus.Active
             }));
             db.RoadSegmentSets.Add(RoadSegmentSet.Create(segmentSetId, routeVersionId));
-            db.RoadSegments.Add(RoadSegment.Create(segmentId, segmentSetId, routeVersionId, 1));
+            var route = await db.RoadSectionVersions.SingleAsync(row => row.Id == routeVersionId);
+            db.RoadSegments.Add(CreateMeasuredSegment(segmentId, segmentSetId, route));
             warrantyId = await db.Warranties.Where(row => row.ProjectId == projectId).Select(row => row.Id).SingleAsync();
             db.Warranties.Add(Warranty.Create(Guid.NewGuid(), projectId, road, null, new(2026, 8, 31),
                 new(2026, 9, 1), new(2027, 7, 31), null, WarrantyScope.RoadSection, null, null, WarrantyStatus.Active));
@@ -276,12 +278,24 @@ public sealed class P2SurveyV2ApiTests
 
         var segmentSetId = Guid.NewGuid();
         var segmentId = Guid.NewGuid();
+        var adjacentSegmentId = Guid.NewGuid();
         await using (var context = _sql.CreateDbContext())
         {
             await context.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO ProjectMembers (Id,ProjectId,UserId,RoleCode,IsPrimary,ValidFrom,Status) VALUES ({Guid.NewGuid()},{projectId},{operatorUser.Id},{"DRONE_OPERATOR"},{false},{new DateOnly(2026, 1, 1)},{(byte)ProjectMemberStatus.Active})");
             context.RoadSegmentSets.Add(RoadSegmentSet.Create(segmentSetId, routeVersionId));
-            context.RoadSegments.Add(RoadSegment.Create(segmentId, segmentSetId, routeVersionId, 1));
+            var route = await context.RoadSectionVersions.SingleAsync(row => row.Id == routeVersionId);
+            var measuredLine = new NetTopologySuite.LinearReferencing.LengthIndexedLine(route.Geometry);
+            var middle = route.Geometry.Length / 2;
+            AddPart(segmentId, 1, 0, middle);
+            AddPart(adjacentSegmentId, 2, middle, route.Geometry.Length);
             await context.SaveChangesAsync();
+
+            void AddPart(Guid id, int sequence, double from, double to)
+            {
+                var part = RoadSegment.Create(id, segmentSetId, routeVersionId, sequence);
+                part.SetGeometry(from, to, 0, (NetTopologySuite.Geometries.LineString)measuredLine.ExtractLine(from, to));
+                context.RoadSegments.Add(part);
+            }
         }
         var scope = new[] { new { routeVersionId, segmentSetId, segmentIds = new[] { segmentId }, targetBand = "SURFACE" } };
         using (var invalidRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/projects/{projectId}/survey-plans")
@@ -331,19 +345,29 @@ public sealed class P2SurveyV2ApiTests
         var stale = await PostponeAsync(client, planId, "p2-postpone-api-stale", planVersion);
         stale.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
 
-        using var taskRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/projects/{projectId}/survey-tasks")
+        var taskInput = new
         {
-            Content = JsonContent.Create(new
-            {
-                scope,
-                surveyType = "BASELINE",
-                operatorId = operatorUser.Id,
-                dueAt = "2026-10-04T17:00:00Z",
-                accessPoint = (object?)null
-            })
+            scope,
+            surveyType = "BASELINE",
+            operatorId = operatorUser.Id,
+            dueAt = "2026-10-04T17:00:00Z",
+            accessPoint = (object?)null
+        };
+        var directTaskPath = $"/api/v1/projects/{projectId}/survey-tasks";
+        using var overlappingTask = new HttpRequestMessage(HttpMethod.Post, directTaskPath) { Content = JsonContent.Create(taskInput) };
+        overlappingTask.Headers.Add("Idempotency-Key", "p2-task-api-overlapping");
+        using var blockedTask = await client.SendAsync(overlappingTask);
+        Assert.Equal(HttpStatusCode.Conflict, blockedTask.StatusCode);
+        var overlap = await blockedTask.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("survey_scope_overlap", overlap.GetProperty("code").GetString());
+        Assert.Equal(planId, overlap.GetProperty("existingPlanId").GetGuid());
+
+        using var taskRequest = new HttpRequestMessage(HttpMethod.Post, directTaskPath)
+        {
+            Content = JsonContent.Create(taskInput with { scope = new[] { scope[0] with { segmentIds = new[] { adjacentSegmentId } } } })
         };
         taskRequest.Headers.Add("Idempotency-Key", "p2-task-api-001");
-        var task = await client.SendAsync(taskRequest);
+        using var task = await client.SendAsync(taskRequest);
         task.StatusCode.Should().Be(HttpStatusCode.Created);
         var taskBody = await task.Content.ReadFromJsonAsync<JsonElement>();
         taskBody.GetProperty("status").GetString().Should().Be("NEW_ASSIGNED");
@@ -464,7 +488,8 @@ public sealed class P2SurveyV2ApiTests
                 Status = ProjectMemberStatus.Active
             });
             db.RoadSegmentSets.Add(RoadSegmentSet.Create(segmentSetId, routeVersionId));
-            db.RoadSegments.Add(RoadSegment.Create(segmentId, segmentSetId, routeVersionId, 1));
+            var route = await db.RoadSectionVersions.SingleAsync(row => row.Id == routeVersionId);
+            db.RoadSegments.Add(CreateMeasuredSegment(segmentId, segmentSetId, route));
             await db.SaveChangesAsync();
         }
 
@@ -542,6 +567,285 @@ public sealed class P2SurveyV2ApiTests
         }
     }
 
+    [Fact]
+    public async Task RecurringPlansAllowAdjacentThreeKilometerScopesAndRejectOversizedScope()
+    {
+        var supervisor = await _sql.CreateUserAsync($"survey-scope-s-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Supervisor);
+        var manager = await _sql.CreateUserAsync($"survey-scope-pm-{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
+        var droneOperator = await _sql.CreateUserAsync($"survey-scope-op-{Guid.NewGuid():N}", "Current1!", UserRoleCode.DroneOperator);
+        await using var factory = new AuthenticationWebApplicationFactory(_sql.ConnectionString);
+        using var setup = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        await AuthenticateAsync(setup, supervisor.UserName!);
+        var projectId = await CreateProjectAsync(setup, manager.Id);
+        var routeVersionId = await CreateRoadSectionAsync(setup, projectId, 6002);
+        var segmentSetId = Guid.NewGuid();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var raceLeft = Guid.NewGuid();
+        var raceRight = Guid.NewGuid();
+        var geometry = new NetTopologySuite.Geometries.GeometryFactory(new NetTopologySuite.Geometries.PrecisionModel(), 32648);
+        await using (var db = _sql.CreateDbContext())
+        {
+            db.ProjectMembers.Add(new ProjectMember
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = projectId,
+                UserId = droneOperator.Id,
+                RoleCode = UserRoleCode.DroneOperator,
+                ValidFrom = new DateOnly(2026, 1, 1),
+                Status = ProjectMemberStatus.Active
+            });
+            db.RoadSegmentSets.Add(RoadSegmentSet.Create(segmentSetId, routeVersionId));
+            AddSegment(first, 1, 0, 3000);
+            AddSegment(second, 2, 3000, 6000);
+            AddSegment(raceLeft, 3, 6000, 6001);
+            AddSegment(raceRight, 4, 6001, 6002);
+            await db.SaveChangesAsync();
+
+            void AddSegment(Guid id, int sequence, double from, double to)
+            {
+                var row = RoadSegment.Create(id, segmentSetId, routeVersionId, sequence);
+                row.SetGeometry(from, to, 0, geometry.CreateLineString([new(500000d + from, 1100000d), new(500000d + to, 1100000d)]));
+                db.RoadSegments.Add(row);
+            }
+        }
+
+        using var web = await WebCookieTestClient.Login(factory, manager.Email!);
+        var planPath = $"/api/v1/projects/{projectId}/survey-plans";
+        var taskPath = $"/api/v1/projects/{projectId}/survey-tasks";
+        using var tooLong = await CreatePlan(second, raceLeft);
+        await AssertLengthExceeded(tooLong);
+        using var tooLongDirect = await Post(taskPath, new
+        {
+            scope = Scope([second, raceLeft]),
+            operatorId = droneOperator.Id,
+            surveyType = "BASELINE"
+        });
+        await AssertLengthExceeded(tooLongDirect);
+        foreach (var surveyType in new[] { "BASELINE", "AD_HOC" })
+        {
+            using var oversizedPlan = await Post(planPath, new
+            {
+                scope = Scope([second, raceLeft]),
+                plannedAt = "2026-12-20T08:00:00+07:00",
+                surveyType
+            });
+            await AssertLengthExceeded(oversizedPlan);
+        }
+        var sharedKey = Guid.NewGuid().ToString();
+        var sameKey = await Task.WhenAll(CreatePlanWithKey(sharedKey, first), CreatePlanWithKey(sharedKey, first));
+        JsonElement planA;
+        try
+        {
+            planA = await ReadCreated(sameKey[0]);
+            Assert.Equal(planA.GetRawText(), (await ReadCreated(sameKey[1])).GetRawText());
+            Assert.Equal(sameKey[0].Headers.ETag, sameKey[1].Headers.ETag);
+        }
+        finally
+        {
+            foreach (var response in sameKey)
+                response.Dispose();
+        }
+        using var secondPlan = await CreatePlan(second);
+        var planB = await ReadCreated(secondPlan);
+        Assert.NotEqual(planA.GetProperty("id").GetGuid(), planB.GetProperty("id").GetGuid());
+        using var missingOccurrence = await Post(taskPath, new
+        {
+            scope = Scope([first]),
+            planId = planA.GetProperty("id").GetGuid(),
+            operatorId = droneOperator.Id,
+            surveyType = "PERIODIC"
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, missingOccurrence.StatusCode);
+        var missingOccurrenceProblem = await missingOccurrence.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("survey_recurrence_invalid", missingOccurrenceProblem.GetProperty("code").GetString());
+        Assert.Equal("occurrenceId", missingOccurrenceProblem.GetProperty("field").GetString());
+
+        var taskA = await Assign(planA, first, 0);
+        var taskB = await Assign(planB, second, 0);
+        Assert.NotEqual(taskA.GetProperty("id").GetGuid(), taskB.GetProperty("id").GetGuid());
+        Assert.Equal(droneOperator.Id, taskA.GetProperty("operatorId").GetGuid());
+        Assert.Equal(droneOperator.Id, taskB.GetProperty("operatorId").GetGuid());
+        using var duplicateOccurrence = await PostAssignment(planA, first, 0);
+        Assert.Equal(HttpStatusCode.Conflict, duplicateOccurrence.StatusCode);
+        var duplicateOccurrenceProblem = await duplicateOccurrence.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("survey_plan_state_conflict", duplicateOccurrenceProblem.GetProperty("code").GetString());
+
+        var taskAId = taskA.GetProperty("id").GetGuid();
+        var taskBId = taskB.GetProperty("id").GetGuid();
+        // Model a closed first B occurrence while the corresponding A occurrence still needs a supplement.
+        await using (var db = _sql.CreateDbContext())
+        {
+            var needsSupplement = await db.SurveyRequests.SingleAsync(row => row.Id == taskAId);
+            needsSupplement.MarkSupplementRequired();
+            var completed = await db.SurveyRequests.SingleAsync(row => row.Id == taskBId);
+            completed.Accept();
+            completed.MarkSubmitted();
+            completed.Complete();
+            var completedPlan = await db.SurveyPlans.SingleAsync(row => row.Id == completed.SurveyPlanId);
+            completedPlan.Complete();
+            await db.SaveChangesAsync();
+        }
+        var nextB = await Assign(planB, second, 1);
+        Assert.Equal(droneOperator.Id, nextB.GetProperty("operatorId").GetGuid());
+        Assert.NotEqual(taskB.GetProperty("id").GetGuid(), nextB.GetProperty("id").GetGuid());
+        var stillPending = await web.GetFromJsonAsync<JsonElement>($"/api/v1/survey-tasks/{taskAId}");
+        Assert.Equal("SUPPLEMENT_REQUIRED", stillPending.GetProperty("status").GetString());
+
+        var competing = await Task.WhenAll(CreatePlan(raceLeft), CreatePlan(raceLeft, raceRight));
+        try
+        {
+            Assert.Equal(new[] { 201, 409 }, competing.Select(response => (int)response.StatusCode).Order());
+            var created = await ReadCreated(competing.Single(response => response.StatusCode == HttpStatusCode.Created));
+            var conflict = competing.Single(response => response.StatusCode == HttpStatusCode.Conflict);
+            var problem = await conflict.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("survey_scope_overlap", problem.GetProperty("code").GetString());
+            Assert.Equal(created.GetProperty("id").GetGuid(), problem.GetProperty("existingPlanId").GetGuid());
+            await using var verify = _sql.CreateDbContext();
+            Assert.Equal(4, await verify.SurveyPlans.CountAsync(row => row.ProjectId == projectId));
+            Assert.Equal(3, await verify.SurveyRequests.CountAsync(row => row.ProjectId == projectId));
+        }
+        finally
+        {
+            foreach (var response in competing)
+                response.Dispose();
+        }
+
+        var adHocRace = await Task.WhenAll(
+            Post(planPath, new
+            {
+                scope = Scope([raceLeft]),
+                plannedAt = "2026-12-20T08:00:00+07:00",
+                surveyType = "AD_HOC"
+            }),
+            Post(taskPath, new
+            {
+                scope = Scope([raceLeft]),
+                operatorId = droneOperator.Id,
+                surveyType = "AD_HOC"
+            }));
+        try
+        {
+            Assert.Equal(new[] { 201, 409 }, adHocRace.Select(response => (int)response.StatusCode).Order());
+            var planWon = adHocRace[0].StatusCode == HttpStatusCode.Created;
+            var winner = await ReadCreated(adHocRace[planWon ? 0 : 1]);
+            var problem = await adHocRace[planWon ? 1 : 0].Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("survey_scope_overlap", problem.GetProperty("code").GetString());
+            Assert.Equal(winner.GetProperty("id").GetGuid(),
+                problem.GetProperty(planWon ? "existingPlanId" : "existingTaskId").GetGuid());
+        }
+        finally
+        {
+            foreach (var response in adHocRace)
+                response.Dispose();
+        }
+
+        // Model a plan persisted before the distance limit. A short subset cannot bypass the
+        // limit on new assignments to an oversized periodic plan.
+        var oldPlanId = Guid.NewGuid();
+        Guid oldOccurrenceId;
+        await using (var db = _sql.CreateDbContext())
+        {
+            var roadSectionId = await db.RoadSectionVersions.Where(row => row.Id == routeVersionId)
+                .Select(row => row.RoadSectionId).SingleAsync();
+            var warrantyId = await db.Warranties.Where(row => row.ProjectId == projectId)
+                .Select(row => row.Id).SingleAsync();
+            var plannedStart = new DateTimeOffset(2027, 1, 3, 1, 0, 0, TimeSpan.Zero);
+            var oldPlan = SurveyPlan.Create(oldPlanId, projectId, roadSectionId, plannedStart, plannedStart.AddHours(1),
+                SurveyType.Periodic, SurveyPlanStatus.Planned, JsonSerializer.Serialize(Scope([second, raceLeft])), routeVersionId);
+            oldPlan.SetBandScope();
+            oldPlan.SetWarranty(warrantyId);
+            db.SurveyPlans.Add(oldPlan);
+            var oldOccurrence = SurveyPlanOccurrence.Create(oldPlanId, new SurveyScheduleSlot(plannedStart, plannedStart.AddHours(1)), oldPlanId);
+            oldOccurrenceId = oldOccurrence.Id;
+            db.SurveyPlanOccurrences.Add(oldOccurrence);
+            db.SurveyPlanScopes.Add(SurveyPlanScope.Create(Guid.NewGuid(), oldPlanId, routeVersionId, segmentSetId,
+                JsonSerializer.Serialize(new[] { second, raceLeft }), "SURFACE"));
+            await db.SaveChangesAsync();
+        }
+
+        using var oldAssignment = await Post(taskPath, new
+        {
+            scope = Scope([second]),
+            operatorId = droneOperator.Id,
+            surveyType = "PERIODIC",
+            planId = oldPlanId,
+            occurrenceId = oldOccurrenceId
+        });
+        var assignmentProblem = await AssertLengthExceeded(oldAssignment);
+        Assert.Equal(oldPlanId, assignmentProblem.GetProperty("planId").GetGuid());
+        Assert.Equal(oldOccurrenceId, assignmentProblem.GetProperty("occurrenceId").GetGuid());
+
+        var oldPlanPath = $"/api/v1/survey-plans/{oldPlanId}";
+        using var oldPlanRead = await web.GetAsync(oldPlanPath);
+        oldPlanRead.EnsureSuccessStatusCode();
+        var oldPlanVersion = oldPlanRead.Headers.ETag!.Tag;
+        using var cannotCloseUnassignedPlan = await Post(oldPlanPath + "/complete", new
+        {
+            sources = new[] { new { taskId = taskBId, datasetId = Guid.NewGuid(), assessmentId = Guid.NewGuid() } },
+            reason = "Unassigned legacy plan remains open"
+        }, oldPlanVersion);
+        Assert.Equal(HttpStatusCode.Conflict, cannotCloseUnassignedPlan.StatusCode);
+        var completionProblem = await cannotCloseUnassignedPlan.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("survey_plan_completion_blocked", completionProblem.GetProperty("code").GetString());
+        Assert.Equal("plan_not_in_progress", completionProblem.GetProperty("reasonCode").GetString());
+        using var persistedPlan = await web.GetAsync(oldPlanPath);
+        persistedPlan.EnsureSuccessStatusCode();
+        Assert.Equal(oldPlanVersion, persistedPlan.Headers.ETag!.Tag);
+        Assert.Equal("PLANNED", (await persistedPlan.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+
+        object Scope(Guid[] ids) => new[] { new { routeVersionId, segmentSetId, segmentIds = ids, targetBand = "SURFACE" } };
+
+        Task<HttpResponseMessage> CreatePlan(params Guid[] ids) => CreatePlanWithKey(Guid.NewGuid().ToString(), ids);
+
+        Task<HttpResponseMessage> CreatePlanWithKey(string key, params Guid[] ids) => Post(planPath, new
+        {
+            scope = Scope(ids),
+            plannedAt = "2026-12-20T08:00:00+07:00",
+            surveyType = "PERIODIC",
+            recurrence = new { frequency = "WEEKLY", untilWarrantyEnd = true }
+        }, key: key);
+
+        async Task<JsonElement> Assign(JsonElement plan, Guid segmentId, int occurrenceIndex)
+        {
+            using var response = await PostAssignment(plan, segmentId, occurrenceIndex);
+            return await ReadCreated(response);
+        }
+
+        Task<HttpResponseMessage> PostAssignment(JsonElement plan, Guid segmentId, int occurrenceIndex) => Post(taskPath, new
+        {
+            scope = Scope([segmentId]),
+            planId = plan.GetProperty("id").GetGuid(),
+            occurrenceId = plan.GetProperty("occurrences")[occurrenceIndex].GetProperty("id").GetGuid(),
+            operatorId = droneOperator.Id,
+            surveyType = "PERIODIC"
+        });
+
+        async Task<HttpResponseMessage> Post(string path, object input, string? version = null, string? key = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(input) };
+            request.Headers.Add("Idempotency-Key", key ?? Guid.NewGuid().ToString());
+            if (version is not null) request.Headers.Add("If-Match", version);
+            return await web.SendAsync(request);
+        }
+
+        static async Task<JsonElement> AssertLengthExceeded(HttpResponseMessage response)
+        {
+            Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"Expected 422, received {response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("survey_scope_length_exceeded", problem.GetProperty("code").GetString());
+            Assert.Equal(3001m, problem.GetProperty("selectedLengthMeters").GetDecimal());
+            Assert.Equal(3000, problem.GetProperty("maxLengthMeters").GetInt32());
+            return problem;
+        }
+
+        static async Task<JsonElement> ReadCreated(HttpResponseMessage response)
+        {
+            Assert.True(response.StatusCode == HttpStatusCode.Created, $"Expected 201, received {response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+    }
+
     private static async Task<HttpResponseMessage> PostponeAsync(HttpClient client, Guid planId, string key, string version)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/survey-plans/{planId}/postpone") { Content = JsonContent.Create(new { reason = "Weather delay" }) };
@@ -568,13 +872,20 @@ public sealed class P2SurveyV2ApiTests
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("projectId").GetGuid();
     }
 
-    private static async Task<Guid> CreateRoadSectionAsync(HttpClient client, Guid projectId)
+    private static RoadSegment CreateMeasuredSegment(Guid segmentId, Guid segmentSetId, RoadSectionVersion route)
+    {
+        var segment = RoadSegment.Create(segmentId, segmentSetId, route.Id, 1);
+        segment.SetGeometry(0, route.Geometry.Length, 0, route.Geometry);
+        return segment;
+    }
+
+    private static async Task<Guid> CreateRoadSectionAsync(HttpClient client, Guid projectId, double? lengthMeters = null)
     {
         var response = await client.PostAsJsonAsync($"/api/v1/projects/{projectId}/road-sections", new
         {
             code = $"RS-{Guid.NewGuid():N}",
             srid = 32648,
-            coordinates = new[] { new { x = 500000d, y = 1100000d }, new { x = 500100d, y = 1100100d } },
+            coordinates = new[] { new { x = 500000d, y = 1100000d }, new { x = 500000d + (lengthMeters ?? 100d), y = lengthMeters.HasValue ? 1100000d : 1100100d } },
             effectiveFrom = "2026-09-21T08:00:00+07:00",
             changeReason = "Initial alignment",
             operationId = Guid.NewGuid()

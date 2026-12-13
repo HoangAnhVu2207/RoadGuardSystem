@@ -222,7 +222,12 @@ public sealed partial class H3FieldInspectionWorkflowHttpTests(AuthenticationSql
         var scope = await Seed(sql, pm.Id, crew.Id, other.Id, reporter.Id);
         var storage = new PhotoStorage();
         using var logs = new InMemoryLogProvider();
-        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString, loggerProvider: logs, configureTestServices: services => { services.RemoveAll<IUploadObjectStorage>(); services.AddSingleton<IUploadObjectStorage>(storage); });
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString, loggerProvider: logs, configureTestServices: services =>
+        {
+            services.PostConfigure<RoadGuardSystem.API.Authentication.AuthRateLimitOptions>(options => options.Enabled = false);
+            services.RemoveAll<IUploadObjectStorage>();
+            services.AddSingleton<IUploadObjectStorage>(storage);
+        });
         using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") }); await Login(client, pm.UserName!);
         var root = $"/api/v1/projects/{scope.Project}/field-inspection-tasks";
         var body = new { defectId = scope.Defect, defectVersion = scope.Version, surveyId = (Guid?)null, sourceKind = "REPORTER", routeVersionId = scope.Route, segmentSetId = scope.Set, purpose = "PRE_MEASUREMENT", requiredMeasurementType = 4, measurementScope = "{}", instructions = "measure only", assignedToUserId = crew.Id, dueAt = DateTimeOffset.UtcNow.AddDays(1) };

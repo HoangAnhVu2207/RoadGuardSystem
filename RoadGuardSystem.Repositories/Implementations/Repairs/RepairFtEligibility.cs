@@ -24,7 +24,8 @@ internal static class RepairFtEligibility
 
     internal static async Task<string[]> Missing(RoadGuardDbContext db, TimeProvider clock, RepairItem item,
         RepairFieldTaskBinding binding, RepairMeasurementAssessment? assessment, RepairPolicyRevision? policy,
-        RepairExecutionAuthorization? authorization, RoadCoverageResolution coverage, CancellationToken token)
+        RepairExecutionAuthorization? authorization, RoadCoverageResolution coverage, CancellationToken token,
+        DateTimeOffset? authorizationCheckAt = null, bool conditionalOfflineWindow = false)
     {
         var missing = new List<string>();
         var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
@@ -53,6 +54,8 @@ internal static class RepairFtEligibility
         else
         {
             missing.AddRange(JsonSerializer.Deserialize<string[]>(assessment.MissingReasonsJson, RoadCoverageResolver.Json) ?? []);
+            if (conditionalOfflineWindow && assessment.Readiness != "READY")
+                missing.Add("EXECUTION_CHECKLISTINCOMPLETE");
             if (assessment.ItemId != item.Id || assessment.BindingId != binding.Id || assessment.TaskId != binding.TaskId ||
                 assessment.AssignmentId != binding.AssignmentId || assessment.OriginalActorId != binding.CrewId ||
                 assessment.ProjectId != item.ProjectId || assessment.Stage != "PRE_EXECUTION" || assessment.LocationState != "VERIFIED_CHECKLIST")
@@ -80,11 +83,12 @@ internal static class RepairFtEligibility
                 if (!result.Eligible) missing.Add("POLICY_" + result.Reason.ToString().ToUpperInvariant());
             }
         }
-        if (authorization?.VerifiedStartedAt is null) missing.Add("FIRST_START_NOT_VERIFIED");
-        else if (clock.GetUtcNow() >= authorization.ExpiresAt) missing.Add("EXECUTION_WINDOW_EXPIRED");
-        if (authorization is not null && assessment is not null)
+        var authorizationAt = authorizationCheckAt ?? clock.GetUtcNow();
+        if (!conditionalOfflineWindow && authorization?.VerifiedStartedAt is null) missing.Add("FIRST_START_NOT_VERIFIED");
+        else if (!conditionalOfflineWindow && authorizationAt >= authorization?.ExpiresAt) missing.Add("EXECUTION_WINDOW_EXPIRED");
+        if (!conditionalOfflineWindow && authorization is not null && assessment is not null)
         {
-            var evaluated = authorization.Evaluate(clock.GetUtcNow(), new(item.ProjectId, item.DefectId, binding.TaskId,
+            var evaluated = authorization.Evaluate(authorizationAt, new(item.ProjectId, item.DefectId, binding.TaskId,
                 binding.AssignmentId, binding.CrewId, binding.LocationVersion, binding.PolicyRevisionId ?? Guid.Empty,
                 true, coverage.PermitsExecution, coverage.PermitsExecution ? RepairFactState.Confirmed : RepairFactState.Unknown,
                 policy is not null && !policy.IsRevoked, missing.Count == 0, assessment.LocationState == "VERIFIED_CHECKLIST",

@@ -281,6 +281,28 @@ public sealed class AiVideoWorkRepositoryTests : IAsyncLifetime, IClassFixture<S
     }
 
     [Fact]
+    public async Task SourceCooldownExcludesOnlyItsVideoWithoutChangingDurableGpsOrJobs()
+    {
+        var seed = await SeedAsync(3);
+        await using var db = _fixture.CreateDbContext();
+        var repo = new AiVideoWorkRepository(db);
+        var first = (await repo.NextSourceAsync("config", Ct))!;
+        var excluded = new HashSet<AiVideoSourceIdentity> { new(first.DatasetId, first.FileId) };
+        var eventCount = await db.OutboxMessages.CountAsync(Ct);
+
+        var next = (await repo.NextSourceAsync("config", Ct, excludedSources: excluded))!;
+
+        next.DatasetId.Should().Be(first.DatasetId);
+        next.FileId.Should().NotBe(first.FileId);
+        (await repo.NextSourceAsync("config", Ct))!.FileId.Should().Be(first.FileId);
+        (await repo.NextSourceAsync("config", Ct, excludedSources: new HashSet<AiVideoSourceIdentity> { new(Guid.NewGuid(), first.FileId) }))!
+            .FileId.Should().Be(first.FileId);
+        (await db.OutboxMessages.CountAsync(Ct)).Should().Be(eventCount);
+        (await db.AiVideoWorkItems.CountAsync(Ct)).Should().Be(0);
+        (await db.ProcessingJobs.CountAsync(Ct)).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Quarantine_SkipsOnlyRejectedVideoAndKeepsRemainingVideosEligible()
     {
         var seed = await SeedAsync(3);

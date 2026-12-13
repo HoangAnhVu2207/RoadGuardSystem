@@ -31,6 +31,11 @@ public sealed record FieldReviewInputFact(Guid SubmissionId, string Decision, st
 
 public sealed record FieldReviewViewFact(Guid Id, Guid TaskId, Guid SubmissionId, string Decision, string ReceiptActivation);
 
+public sealed record FieldLocationComparisonFact(string Status, string? Reason, double ThresholdMeters,
+    double? DistanceMeters = null, string? Source = null, string? SampleId = null, Guid? CaptureOriginId = null,
+    DateTimeOffset? CapturedAt = null, DateTimeOffset? GpsAcquiredAt = null, string? GpsSource = null,
+    string? TimeBasis = null);
+
 public sealed record FieldStartInputFact(Guid OriginId, DateTimeOffset ClaimedAt, Guid? DeviceId = null,
     long? MonotonicMilliseconds = null, string? BootId = null, string? OfflineProof = null);
 
@@ -46,7 +51,8 @@ public sealed record FieldSubmissionViewFact(Guid Id, Guid TaskId, Guid RootId, 
     string[] MissingReasons, string ContentHash, FieldMeasurementInputFact[] Measurements,
     FieldEvidenceDeclarationFact[] Evidence, string CaptureType, bool? Repaired, string? UnrepairedReason,
     FieldPositionProofInputFact? LocationProof = null, FieldEvidenceReferenceFact[]? EvidenceReferences = null, FieldSubmissionCurrentRepairFact? CurrentRepair = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldVisitObservationFact? VisitObservation = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldVisitObservationFact? VisitObservation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldLocationComparisonFact? LocationComparison = null);
 
 public sealed record FieldTaskActionInputFact(string Reason, Guid? AssignedToUserId = null, FieldHandoverInputFact? Handover = null);
 

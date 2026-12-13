@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using RoadGuardSystem.API.Authentication;
 using System.ComponentModel.DataAnnotations;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
@@ -21,6 +23,7 @@ public sealed class ReporterPasswordResetController(ReporterPasswordResetService
     [HttpPost("request")]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [EnableRateLimiting(AuthRateLimiting.Email)]
     public async Task<IActionResult> RequestOtp([FromBody, Required] ReporterPasswordResetRequestDto request, CancellationToken token)
     {
         Response.Headers.CacheControl = "no-store";
@@ -32,6 +35,7 @@ public sealed class ReporterPasswordResetController(ReporterPasswordResetService
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    [EnableRateLimiting(AuthRateLimiting.Verify)]
     public async Task<IActionResult> Confirm([FromBody, Required] ReporterPasswordResetConfirmDto request, CancellationToken token)
     {
         Response.Headers.CacheControl = "no-store";

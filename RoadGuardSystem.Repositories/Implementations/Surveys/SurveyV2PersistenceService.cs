@@ -17,20 +17,29 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
 {
     private readonly RoadGuardDbContext _context;
     private readonly IdempotencyOperationService _idempotency;
+    private readonly SurveyScopePolicy _scopePolicy;
 
     public SurveyV2PersistenceService(RoadGuardDbContext context, IdempotencyOperationService idempotency)
     {
         _context = context;
         _idempotency = idempotency;
+        _scopePolicy = new(context);
     }
 
     public async Task<SurveyV2PlanPersistenceResult> CreatePlanAsync(SurveyV2PlanCreationRequest request, CancellationToken cancellationToken = default)
     {
         try
         {
-            var outcome = await _idempotency.ExecuteAsync(request.ActorUserId, request.ProjectId, "SurveyPlanV2Created", request.IdempotencyKey, request.RequestFingerprint, async token =>
+            var outcome = await _idempotency.ExecuteWithWriteLockAsync(request.ActorUserId, request.ProjectId, "SurveyPlanV2Created", request.IdempotencyKey, request.RequestFingerprint,
+                token => LockSurveyScopeAsync(request.ProjectId, request.SurveyType, request.RouteVersionId, request.Scope, token), async token =>
             {
                 var scope = await ResolveScopeAsync(request.ProjectId, request.RouteVersionId, request.Scope, token);
+                var selections = SurveyScopePolicy.ReadScope(request.ScopeJson) ?? throw new ScopeConflictException();
+                var ranges = await _scopePolicy.ReadRangesAsync(selections, token);
+                SurveyScopePolicy.CheckLength(ranges, selections);
+                await _scopePolicy.CheckAvailableAsync(request.ProjectId, request.SurveyType,
+                    scope.Items.Select(item => item.RoadSectionId).Distinct().ToArray(), ranges, token);
+
                 var end = ScheduledEnd(request.PlannedAt, TimeSpan.FromHours(1), "plannedAt");
                 var warranty = await ValidateBandScheduleAsync(request.ProjectId, scope.Items.Select(item => item.RoadSectionId), request.WarrantyId, request.PlannedAt, end, token);
                 var slots = request.RecurrenceFrequency is null ? [] :
@@ -63,6 +72,7 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
             }, cancellationToken);
             return MapPlanOutcome(outcome);
         }
+        catch (SurveyScopeRejected exception) { return new(SurveyV2PersistenceStatus.InvalidInput, ScopeProblem: exception.Problem); }
         catch (ScopeNotFoundException) { return new(SurveyV2PersistenceStatus.NotFound); }
         catch (ScopeConflictException) { return new(SurveyV2PersistenceStatus.SourceScopeConflict); }
         catch (SurveyScheduleException exception) { return new(SurveyV2PersistenceStatus.InvalidInput, ScheduleError: exception.Error); }
@@ -156,8 +166,28 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
     {
         try
         {
-            var outcome = await _idempotency.ExecuteAsync(request.ActorUserId, request.ProjectId, "SurveyTaskV2Created", request.IdempotencyKey, request.RequestFingerprint, async token =>
+            var outcome = await _idempotency.ExecuteWithWriteLockAsync(request.ActorUserId, request.ProjectId, "SurveyTaskV2Created", request.IdempotencyKey, request.RequestFingerprint,
+                token => LockSurveyScopeAsync(request.ProjectId, request.SurveyType, request.RouteVersionId, request.Scope, token), async token =>
             {
+                SurveyPlan? plan = null;
+                if (request.PlanId is Guid planId)
+                {
+                    plan = await _context.SurveyPlans.SingleOrDefaultAsync(
+                        row => row.Id == planId && row.ProjectId == request.ProjectId, token) ?? throw new ScopeNotFoundException();
+                    if (plan.ScopeFormatVersion != "BAND_V1" || plan.SurveyType != request.SurveyType)
+                        throw new PlanMismatchException();
+                    if (plan.SurveyType == SurveyType.Periodic)
+                    {
+                        var plannedScope = SurveyScopePolicy.ReadScope(plan.OutputRequirements) ?? throw new PlanMismatchException();
+                        var plannedRanges = await _scopePolicy.ReadRangesAsync(plannedScope, token);
+                        SurveyScopePolicy.CheckLength(plannedRanges, plannedScope, planId, request.OccurrenceId);
+                        if (!await ScopeContainsAsync(request.ScopeJson, plan.OutputRequirements)) throw new PlanMismatchException();
+                        if (request.OccurrenceId is null && await _context.SurveyPlanOccurrences.AsNoTracking().AnyAsync(
+                                occurrence => occurrence.SeriesPlanId == planId || occurrence.SurveyPlanId == planId, token))
+                            throw new SurveyScheduleException(new("survey_recurrence_invalid", "occurrenceId"));
+                    }
+                }
+
                 var scope = await ResolveScopeAsync(request.ProjectId, request.RouteVersionId, request.Scope, token);
                 var operatorIsEligible = await _context.Users.AsNoTracking().AnyAsync(
                     user => user.Id == request.OperatorId &&
@@ -168,14 +198,29 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
                 var accessPoint = request.AccessPointJson is null ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(request.AccessPointJson);
                 var payload = JsonSerializer.Serialize(new { scope = JsonSerializer.Deserialize<JsonElement>(request.ScopeJson), accessPoint });
                 var now = DateTimeOffset.UtcNow;
+                var selections = SurveyScopePolicy.ReadScope(request.ScopeJson) ?? throw new ScopeConflictException();
+                var ranges = await _scopePolicy.ReadRangesAsync(selections, token);
                 var selectedPlanId = request.PlanId;
-                if (request.PlanId is { } planId)
+                if (selectedPlanId is null)
                 {
-                    var plan = await _context.SurveyPlans.SingleOrDefaultAsync(p => p.Id == planId && p.ProjectId == request.ProjectId, token) ?? throw new ScopeNotFoundException();
-                    if (plan.ScopeFormatVersion != "BAND_V1" || plan.SurveyType != request.SurveyType ||
-                        !await ScopeContainsAsync(plan.OutputRequirements, request.ScopeJson)) throw new PlanMismatchException();
+                    SurveyScopePolicy.CheckLength(ranges, selections);
+                    if (request.SurveyType == SurveyType.Periodic)
+                        throw new SurveyScheduleException(new("survey_recurrence_invalid", "planId"));
+                    await _scopePolicy.CheckAvailableAsync(request.ProjectId, request.SurveyType,
+                        scope.Items.Select(item => item.RoadSectionId).Distinct().ToArray(), ranges, token);
+                }
+                if (plan is not null)
+                {
+                    if (plan.SurveyType != SurveyType.Periodic)
+                        SurveyScopePolicy.CheckLength(ranges, selections, plan.Id, request.OccurrenceId);
+                    if (!await ScopeContainsAsync(plan.OutputRequirements, request.ScopeJson)) throw new PlanMismatchException();
                     if (request.OccurrenceId is { } occurrenceId)
+                    {
                         plan = await ResolveOccurrencePlanAsync(plan, occurrenceId, token);
+                        if (await _context.SurveyRequests.AsNoTracking().AnyAsync(
+                                task => task.SurveyPlanId == plan.Id && task.ParentTaskId == null, token))
+                            throw new PlanStateException();
+                    }
                     if (plan.Status != SurveyPlanStatus.Planned) throw new PlanStateException();
                     await ValidateBandScheduleAsync(plan.ProjectId, scope.Items.Select(item => item.RoadSectionId),
                         plan.WarrantyId, plan.PlannedStartAt, plan.PlannedEndAt, token);
@@ -185,7 +230,9 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
                     plan.MarkTaskCreated();
                     selectedPlanId = plan.Id;
                 }
-                var task = SurveyRequest.Create(Guid.NewGuid(), request.ProjectId, scope.RoadSectionId, selectedPlanId, request.ActorUserId, request.SurveyType, SurveyRequestStatus.NewAssigned, now, request.DueAt, payload, scope.Items[0].RouteVersionId);
+                var task = SurveyRequest.Create(Guid.NewGuid(), request.ProjectId, plan?.RoadSectionId ?? scope.RoadSectionId,
+                    selectedPlanId, request.ActorUserId, request.SurveyType, SurveyRequestStatus.NewAssigned, now, request.DueAt,
+                    payload, plan?.RoadSectionVersionId ?? scope.Items[0].RouteVersionId);
                 task.SetBandScope();
                 var assignment = SurveyAssignment.Create(Guid.NewGuid(), task.Id, request.OperatorId, request.ActorUserId, now, null, null, null, null, null);
                 _context.SurveyRequests.Add(task);
@@ -207,6 +254,7 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
             var view = JsonSerializer.Deserialize<SurveyV2TaskPersistenceView>(outcome.OutcomeJson) ?? throw new InvalidOperationException("Invalid survey task outcome.");
             return new(outcome.Status == IdempotencyOperationStatus.Replayed ? SurveyV2PersistenceStatus.Replayed : SurveyV2PersistenceStatus.Success, view);
         }
+        catch (SurveyScopeRejected exception) { return new(SurveyV2PersistenceStatus.InvalidInput, ScopeProblem: exception.Problem); }
         catch (ScopeNotFoundException) { return new(SurveyV2PersistenceStatus.NotFound); }
         catch (ScopeConflictException) { return new(SurveyV2PersistenceStatus.SourceScopeConflict); }
         catch (SurveyScheduleException exception) { return new(SurveyV2PersistenceStatus.InvalidInput, ScheduleError: exception.Error); }
@@ -433,6 +481,7 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
                         var childScopes = JsonSerializer.Deserialize<DatasetScopeItem[]>(request.ScopeJson, DatasetScopeJsonOptions) ?? [];
                         if (await GpsSupplementConflictAsync(task, surveyId.Value, childScopes, request.DueAt, now, token))
                             return (Guid.NewGuid(), JsonSerializer.Serialize(new StoredTaskOutcome(SurveyV2PersistenceStatus.Conflict, null)));
+                        await CheckSupplementLengthAsync(task.Id, childScopes, token);
                         if (request.DueAt is { } supplementDueAt)
                             await ValidatePinnedTaskInstantAsync(task, supplementDueAt, "dueAt", token);
                         var round = (await _context.SupplementarySurveyRequests.AsNoTracking().Where(item => item.SurveyId == surveyId.Value).MaxAsync(item => (int?)item.RoundNo, token) ?? 0) + 1;
@@ -462,6 +511,7 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
             var stored = JsonSerializer.Deserialize<StoredTaskOutcome>(outcome.OutcomeJson) ?? throw new InvalidOperationException("Invalid survey task outcome.");
             return new(outcome.Status == IdempotencyOperationStatus.Replayed && stored.Status == SurveyV2PersistenceStatus.Success ? SurveyV2PersistenceStatus.Replayed : stored.Status, stored.Task);
         }
+        catch (SurveyScopeRejected exception) { return new(SurveyV2PersistenceStatus.InvalidInput, ScopeProblem: exception.Problem); }
         catch (TaskGpsCompletionBlocked exception) { return new(SurveyV2PersistenceStatus.Conflict, ReasonCode: exception.Message); }
         catch (JsonException) when (request.Operation == "complete") { return new(SurveyV2PersistenceStatus.Conflict); }
         catch (SurveyScheduleException exception) { return new(SurveyV2PersistenceStatus.InvalidInput, ScheduleError: exception.Error); }
@@ -487,6 +537,11 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
             Occurrences = await ReadOccurrencesAsync(plan.Id, token)
         };
     }
+
+    private Task LockSurveyScopeAsync(Guid projectId, SurveyType surveyType, Guid routeVersionId,
+        IReadOnlyList<SurveyV2ScopeRequest>? scope, CancellationToken token)
+        => _scopePolicy.LockRouteVersionsAsync(projectId, surveyType,
+            scope?.Select(item => item.RouteVersionId).Distinct().ToArray() ?? [routeVersionId], token);
 
     private async Task<ScopeResolution> ResolveScopeAsync(Guid projectId, Guid routeVersionId, IReadOnlyList<SurveyV2ScopeRequest>? requestedScope, CancellationToken cancellationToken)
     {

@@ -170,7 +170,7 @@ public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
         var duplicatePlan = await Command(pmWeb, $"/api/v1/projects/{project}/survey-plans", new { scope = scopes, plannedAt = "2026-10-03T08:00:00Z", surveyType = "BASELINE" });
         duplicatePlan.StatusCode.Should().Be(HttpStatusCode.Conflict);
         var duplicateProblem = await Body(duplicatePlan);
-        duplicateProblem.GetProperty("code").GetString().Should().Be("survey_active_plan_conflict");
+        duplicateProblem.GetProperty("code").GetString().Should().Be("survey_scope_overlap");
         duplicateProblem.GetProperty("existingPlanId").GetGuid().Should().Be(planId);
         duplicateProblem.GetProperty("existingPlanStatus").GetString().Should().Be("PLANNED");
         var racePlanBody = new { scope = scopes, plannedAt = "2026-10-03T08:00:00Z", surveyType = "AD_HOC" };
@@ -448,6 +448,31 @@ public sealed class Anh01SurveyFlowTests(AuthenticationSqlServerFixture sql)
             (await Body(rejectedReview)).GetProperty("code").GetString().Should().Be("survey_gps_supplement_required");
             var parentId = task;
             var due = new DateTimeOffset(2027, 8, 31, 10, 0, 0, TimeSpan.Zero);
+            // Model an oversized assignment persisted before the cap, with the GPS-failed
+            // dataset still requiring both of its original bands.
+            await using (var legacyDb = sql.CreateDbContext())
+            {
+                var oldSegment = await legacyDb.RoadSegments.SingleAsync(row => row.Id == segment);
+                var originalGeometry = oldSegment.Geometry!;
+                var legacyGeometry = originalGeometry.Factory.CreateLineString(
+                    [new(500000, 1100000), new(503001, 1100000)]);
+                oldSegment.SetGeometry(0, 3001, 0, legacyGeometry);
+                await legacyDb.SaveChangesAsync();
+                using var legacyParent = await pmActions.GetAsync($"/api/v1/survey-tasks/{parentId}");
+                using var oldSupplement = await Command(pmActions, $"/api/v1/survey-tasks/{parentId}/supplements",
+                    new { scope = scopes, operatorId = second.Id, reason = "Legacy oversized GPS supplement", dueAt = due },
+                    legacyParent.Headers.ETag!.Tag);
+                oldSupplement.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+                var oldScope = await Body(oldSupplement);
+                oldScope.GetProperty("code").GetString().Should().Be("survey_scope_length_exceeded");
+                oldScope.GetProperty("selectedLengthMeters").GetDecimal().Should().Be(3001m);
+                oldScope.GetProperty("maxLengthMeters").GetInt32().Should().Be(3000);
+                oldScope.GetProperty("taskId").GetGuid().Should().Be(parentId);
+                oldScope.GetProperty("scope").GetArrayLength().Should().Be(2);
+                (await legacyDb.SurveyRequests.CountAsync(row => row.ParentTaskId == parentId)).Should().Be(0);
+                oldSegment.SetGeometry(0, 100, 0, originalGeometry);
+                await legacyDb.SaveChangesAsync();
+            }
             for (var round = 1; round <= 2; round++)
             {
                 using var before = await pmActions.GetAsync($"/api/v1/survey-tasks/{parentId}");

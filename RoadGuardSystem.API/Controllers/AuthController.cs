@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using RoadGuardSystem.API.Authentication;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.ComponentModel.DataAnnotations;
@@ -31,6 +33,8 @@ public sealed class AuthController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, "application/problem+json")]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
+    [EnableRateLimiting(AuthRateLimiting.Login)]
+    [ServiceFilter(typeof(LoginAccountRateLimitFilter))]
     public async Task<IActionResult> Login(LoginRequestDto request, CancellationToken cancellationToken)
     {
         var result = await _authService.LoginAsync(
@@ -43,6 +47,8 @@ public sealed class AuthController : ControllerBase
 
     [AllowAnonymous]
     [HttpPost("android/login")]
+    [EnableRateLimiting(AuthRateLimiting.Login)]
+    [ServiceFilter(typeof(LoginAccountRateLimitFilter))]
     public async Task<IActionResult> AndroidLogin(LoginRequestDto request, CancellationToken cancellationToken)
         => MapResult(await _authService.LoginAsync(
             new LoginCommand(request.Email!, request.Password!, SessionTransport.Android), cancellationToken));
@@ -135,6 +141,7 @@ public sealed class AuthController : ControllerBase
     [HttpPost("password-recovery-requests")]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+    [EnableRateLimiting(AuthRateLimiting.Email)]
     public async Task<IActionResult> RequestPasswordRecovery(
         PasswordRecoveryRequestDto request,
         CancellationToken cancellationToken)

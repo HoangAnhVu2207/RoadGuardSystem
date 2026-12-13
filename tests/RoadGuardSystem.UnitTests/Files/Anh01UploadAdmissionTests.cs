@@ -15,6 +15,23 @@ namespace RoadGuardSystem.UnitTests.Files;
 public sealed class Anh01UploadAdmissionTests
 {
     [Theory]
+    [InlineData("DOCUMENT")]
+    [InlineData("invalid-purpose")]
+    public async Task UnsupportedRoleIsForbiddenBeforePayloadScopeOrRepository(string purpose)
+    {
+        var repo = DispatchProxy.Create<IUploadRepository, RepositoryProxy>();
+        var guard = DispatchProxy.Create<IProjectScopeGuard, GuardProxy>();
+        var service = new UploadService(repo, guard, TimeProvider.System, Options.Create(new UploadSessionOptions()));
+
+        var result = await service.CreateAsync(Guid.NewGuid(), UserRoleCode.Reporter,
+            new(purpose, Guid.NewGuid(), null, "fixture.pdf", "application/pdf", 100, new string('a', 64)), "key", null);
+
+        result.Status.Should().Be(UploadServiceStatus.Forbidden);
+        ((RepositoryProxy)(object)repo).Calls.Should().Be(0);
+        ((GuardProxy)(object)guard).Calls.Should().Be(0);
+    }
+
+    [Theory]
     [InlineData("SURVEY_VIDEO", "video/mp4", 8589934592L, true)]
     [InlineData("SURVEY_VIDEO", "video/mp4", 8589934591L, true)]
     [InlineData("SURVEY_VIDEO", "video/mp4", 8589934593L, false)]
@@ -41,14 +58,20 @@ public sealed class Anh01UploadAdmissionTests
 
     public class GuardProxy : DispatchProxy
     {
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            Task.FromResult<ProjectAccessScope?>(new((Guid)args![2]!, UserRoleCode.ProjectManager, Guid.NewGuid()));
+        public int Calls { get; private set; }
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            Calls++;
+            return Task.FromResult<ProjectAccessScope?>(new((Guid)args![2]!, UserRoleCode.ProjectManager, Guid.NewGuid()));
+        }
     }
     public class RepositoryProxy : DispatchProxy
     {
+        public int Calls { get; private set; }
         public int Writes { get; private set; }
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
+            Calls++;
             if (targetMethod!.Name is "IsCurrentSurveyOperatorAsync" or "IsCurrentFieldActorAsync") return Task.FromResult(true);
             Writes++;
             return Task.FromResult(new UploadMutationPersistenceResult(UploadPersistenceStatus.Success,

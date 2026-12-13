@@ -6855,7 +6855,7 @@
         "FT_SIGNED_EVIDENCE_REVIEW_V1",
         "FT_RECONCILED_EVIDENCE_REVIEW_V2"
       ],
-      "description": "V1 requires both signed events admitted in-window. V2 reconciles mixed sources or delayed signed finish, requires timingExceptionAcknowledged=true, and never attests physical time.",
+      "description": "V1 requires both signed events admitted in-window. V2 includes mixed sources, delayed signed finish and an admitted conditional offline authority batch. V2 requires timingExceptionAcknowledged=true. Original physical time remains unverified.",
       "required": true
     },
     {
@@ -6936,7 +6936,8 @@
         "DECLARATION_OUTSIDE_WINDOW_OR_ORDER",
         "SERVER_EVENTS_IN_WINDOW",
         "FINISH_RECEIVED_AFTER_WINDOW",
-        "ADMISSIONS_IN_WINDOW"
+        "ADMISSIONS_IN_WINDOW",
+        "OFFLINE_AUTHORITY_BATCH_ADMITTED"
       ]
     },
     {

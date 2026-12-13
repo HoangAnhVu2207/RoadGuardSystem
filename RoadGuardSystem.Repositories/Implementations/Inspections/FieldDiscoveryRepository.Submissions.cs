@@ -29,7 +29,7 @@ public sealed partial class FieldDiscoveryRepository
                 if (row.State is not ("DRAFT" or "SUPPLEMENT_REQUIRED")) Deny(409, "invalid_state_transition");
                 var (parent, assignment) = await CrewParentAsync(actor, project, row.ParentTaskId, row.ParentAssignmentId, ct);
                 var now = clock.GetUtcNow();
-                ValidateSubmission(input);
+                ValidateSubmission(input, now);
                 if (input.ObservedAt < assignment.AssignedAt || input.ObservedAt > now)
                     Deny(400, "field_observed_at_invalid");
                 if (!await db.DefectTypes.AnyAsync(x => x.Code == input.DefectTypeCode && x.IsActive, ct))
@@ -128,7 +128,7 @@ public sealed partial class FieldDiscoveryRepository
         return outcome;
     }
 
-    private static void ValidateSubmission(FieldDiscoverySubmitInput input)
+    private static void ValidateSubmission(FieldDiscoverySubmitInput input, DateTimeOffset now)
     {
         if (!HasText(input.Description, 2000) || !HasText(input.DefectTypeCode, 80) ||
             !Enum.IsDefined(input.Severity) || input.Severity == DefectSeverity.Unknown ||
@@ -146,16 +146,30 @@ public sealed partial class FieldDiscoveryRepository
         var evidence = input.Evidence ?? [];
         if (evidence.Any(x => x is null || x.FileId == Guid.Empty || x.ChecksumSha256 is not { Length: 64 } ||
             !x.ChecksumSha256.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f') ||
-            !CoordinatesValid(x.Longitude, x.Latitude)) || evidence.Select(x => x.FileId).Distinct().Count() != evidence.Length)
+            !CoordinatesValid(x.Longitude, x.Latitude) || x.CapturedAt > now) ||
+            evidence.Select(x => x.FileId).Distinct().Count() != evidence.Length)
             Deny(400, "validation_error");
         var measurements = input.Measurements ?? [];
         if (measurements.Any(x => x is null || !HasText(x.SampleId, 120) || !HasText(x.Type, 200) ||
             !HasText(x.Dimension, 120) || !HasText(x.Unit, 120) || !HasText(x.Instrument, 260) || !HasText(x.Method, 260) ||
-            !CoordinatesValid(x.Longitude, x.Latitude) || x.State is not ("KNOWN" or "UNKNOWN") ||
-            (x.State == "KNOWN" ? x.Value is null || x.Value < 0 || x.UnknownReason is not null :
+            !CoordinatesValid(x.Longitude, x.Latitude) || !MeasurementTypeAndUnitValid(x) ||
+            x.State is not ("KNOWN" or "UNKNOWN") ||
+            (x.State == "KNOWN" ? x.Value is not decimal value || value is < 0 or > 9999999999999.999999m ||
+                decimal.Round(value, 6) != value || x.UnknownReason is not null :
                 x.Value is not null || !HasText(x.UnknownReason, 500))) ||
             measurements.Select(x => x.SampleId).Distinct(StringComparer.Ordinal).Count() != measurements.Length)
             Deny(400, "validation_error");
+    }
+
+    private static bool MeasurementTypeAndUnitValid(RepairFieldMeasurementData measurement)
+    {
+        if (!Enum.TryParse<MeasurementType>(measurement.Type, ignoreCase: true, out var type) ||
+            !Enum.IsDefined(type) || type == MeasurementType.Unknown)
+            return false;
+        var unit = measurement.Unit.Trim().ToLowerInvariant();
+        return type == MeasurementType.Area
+            ? measurement.Dimension == "AREA" && unit == "m²"
+            : measurement.Dimension == "LENGTH" && unit is "mm" or "cm" or "m";
     }
 
     private static bool CoordinatesValid(double? longitude, double? latitude)

@@ -1,3 +1,5 @@
+using RoadGuardSystem.BusinessObjects.Offline;
+
 namespace RoadGuardSystem.BusinessObjects.Repairs;
 
 // Digital source reconciliation only. Even server-observed button presses do not attest physical work.
@@ -7,6 +9,22 @@ public sealed record FastTrackTimeReconciliation(string EventPattern, string Sta
 
 public static class FastTrackTimeReconciler
 {
+    public static FastTrackTimeReconciliation EvaluateOfflineAuthority(DateTimeOffset issuedAt, DateTimeOffset executionExpiresAt,
+        DateTimeOffset syncDueAt, DateTimeOffset batchReceivedAt, RepairExecutionStart start, RepairExecutionFinish finish,
+        OfflineTimeAssessment? startEstimate, OfflineTimeAssessment? finishEstimate)
+    {
+        if (start.TimeProvenance != RepairTimeProvenance.Uncertain || finish.TimeProvenance != RepairTimeProvenance.Uncertain ||
+            start.VerifiedOriginalAt is not null || finish.VerifiedOriginalAt is not null || finish.ExecutionStartId != start.Id ||
+            start.ServerReceivedAt < batchReceivedAt || finish.ServerReceivedAt < start.ServerReceivedAt)
+            return new("FULL_SIGNED", "SOURCE_CONTRADICTORY", "RESOLVE_SOURCE_CONFLICT", "SIGNED_CLAIM", "SIGNED_CLAIM");
+        var code = FastTrackOfflineWindow.Evaluate(issuedAt, executionExpiresAt, syncDueAt, batchReceivedAt,
+            start.ClaimedAt, finish.ClaimedAt, startEstimate, finishEstimate);
+        return code is null
+            ? new("FULL_SIGNED", "OFFLINE_AUTHORITY_BATCH_ADMITTED", "EXPLICIT_RECONCILED_RESULT_REVIEW",
+                "SIGNED_CLAIM", "SIGNED_CLAIM", TimingExceptionRequired: true)
+            : new("FULL_SIGNED", code, "RESOLVE_SOURCE_CONFLICT", "SIGNED_CLAIM", "SIGNED_CLAIM");
+    }
+
     public static FastTrackTimeReconciliation Evaluate(DateTimeOffset? windowStart, DateTimeOffset? windowEnd,
         RepairExecutionStart? start, RepairExecutionFinish? finish, bool timeMetadataConflict = false)
     {

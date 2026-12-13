@@ -30,7 +30,7 @@
       "expectedNames": [
         "P2-22: SQL Server prevents postponement mutation and deletion",
         "P2-22: SQL Server rejects cross-project road and source-plan scope",
-        "P2-22: SQL Server rejects invalid plan dates, status, and active duplicates",
+        "P2-22: SQL Server rejects invalid plan dates and status and permits parallel plan rows",
         "P2-22: a plan and append-only postponement persist",
         "P2-22: request requires a valid source plan and one active request per plan",
         "P2-30: SQL Server prevents a Flight Survey change after it is referenced by SurveyFile",
@@ -200,6 +200,7 @@
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Global_origin_same_hash_different_keys_has_one_effect_and_cross_kind_reclassification_is_denied",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Immutable_submission_SQL_denies_second_root_reused_session_and_wrong_original_inspector",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.In_progress_reassignment_still_validates_supplied_performed_facts",
+        "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Location_warning_survives_goal_edit_and_allows_pm_reject_and_resubmit",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Measure_only_reassignment_advances_version_before_acceptance",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Measure_only_reassignment_preserves_committed_facts_and_reaches_both_crews",
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldInspectionWorkflowSqlTests.Lost_commit_ACK_recovers_only_one_intake_under_current_authority(revoke: False)",
@@ -433,6 +434,7 @@
         "RoadGuardSystem.IntegrationTests.Files.Anh01StorageRecoveryTests.CompletedObject_TransientReadFailuresRemainStorageUnavailable(fallback: False)",
         "RoadGuardSystem.IntegrationTests.Files.Anh01StorageRecoveryTests.CompletedObject_TransientReadFailuresRemainStorageUnavailable(fallback: True)",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.CatalogComparisonRejectsChangedDefaultCheckAndForeignKeyDeleteAction",
+        "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.InstalledReaderRewrite_TracksExactMigrationAndRejectsUnknownShapeOrMissingSource",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.MigratedSchema_MatchesModelAndSnapshot_AndWritesInventory",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.SchemaShapeComparison_DetectsMissingTableColumnAndChangedForeignKey",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.TriggerEvidenceVerifier_ReportsMissingDefinitionAlteredDefinitionAndUnresolvedSource",
@@ -694,6 +696,7 @@
         "RoadGuardSystem.IntegrationTests.Files.MultipartRecoveryStateSqlTests",
         "RoadGuardSystem.IntegrationTests.Identity.P111PasswordResetPersistenceTests",
         "RoadGuardSystem.IntegrationTests.Identity.WebSessionAtomicityAcceptanceTests",
+        "RoadGuardSystem.IntegrationTests.Offline.FastTrackOfflineLateClaimSqlTests",
         "RoadGuardSystem.IntegrationTests.Offline.H5OfflineMigrationTests",
         "RoadGuardSystem.IntegrationTests.Offline.ND01OriginalWindowSqlTests",
         "RoadGuardSystem.IntegrationTests.Persistence.ReceiptAccessGuardSqlTests",
@@ -754,6 +757,8 @@
         "RoadGuardSystem.IntegrationTests.Identity.WebSessionAtomicityAcceptanceTests.CommitFailureRollsBackTouchOrRetryCommitsOnlyExistingSession(renew: False, retry: True)",
         "RoadGuardSystem.IntegrationTests.Identity.WebSessionAtomicityAcceptanceTests.CommitFailureRollsBackTouchOrRetryCommitsOnlyExistingSession(renew: True, retry: False)",
         "RoadGuardSystem.IntegrationTests.Identity.WebSessionAtomicityAcceptanceTests.CommitFailureRollsBackTouchOrRetryCommitsOnlyExistingSession(renew: True, retry: True)",
+        "RoadGuardSystem.IntegrationTests.Offline.FastTrackOfflineLateClaimSqlTests.FastTrackOfflineLateClaimRequiresRetainedExpiryOnlyOutcome(expiryOnly: False)",
+        "RoadGuardSystem.IntegrationTests.Offline.FastTrackOfflineLateClaimSqlTests.FastTrackOfflineLateClaimRequiresRetainedExpiryOnlyOutcome(expiryOnly: True)",
         "RoadGuardSystem.IntegrationTests.Offline.H5OfflineMigrationTests.ActualSchemaHasAllDeclaredGuardsAndEmptyDownPreservesPriorSchema",
         "RoadGuardSystem.IntegrationTests.Offline.H5OfflineMigrationTests.RetainedRegistrationCannotBeRewrittenDeletedOrErasedByDowngrade",
         "RoadGuardSystem.IntegrationTests.Offline.ND01OriginalWindowSqlTests.ConcurrentSignedRetriesProduceOneStartAndOneAcknowledgment",
@@ -982,6 +987,7 @@
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldMigrationTests",
         "RoadGuardSystem.IntegrationTests.Inspections.P240FieldInspectionMeasurementSchemaTests",
         "RoadGuardSystem.IntegrationTests.Migrations.CurrentSchemaRiskTests",
+        "RoadGuardSystem.IntegrationTests.Migrations.SurveyActiveScopeMigrationTests",
         "RoadGuardSystem.IntegrationTests.Migrations.SurveyWarrantyScheduleMigrationTests",
         "RoadGuardSystem.IntegrationTests.Notifications.P207NotificationPersistenceTests",
         "RoadGuardSystem.IntegrationTests.Offline.H5OfflineCanonicalRegistrySqlTests",
@@ -989,13 +995,16 @@
         "RoadGuardSystem.IntegrationTests.Projects.H6ProjectLifecycleSourceSqlTests",
         "RoadGuardSystem.IntegrationTests.Projects.LD06EscalationSqlTests",
         "RoadGuardSystem.IntegrationTests.Repairs.H4RepairExecutionSqlTests",
-        "RoadGuardSystem.IntegrationTests.Seeding.PostmanDisposableGuardTests"
+        "RoadGuardSystem.IntegrationTests.Seeding.PostmanDisposableGuardTests",
+        "RoadGuardSystem.IntegrationTests.Migrations.RouteGeometryRevisionMigrationTests",
+        "RoadGuardSystem.IntegrationTests.Migrations.LegacySlabSnapshotMigrationTests"
       ],
       "methods": [
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoTelemetryRepositoryTests.AppendRechecksCurrentAuthorityAttemptSourceAndEmbeddedEvidence",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.Discovery_RequiresSubmissionIntentAndPreparesEveryVideoExactlyOnce",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.FailureProjectsDurableLedgerToPublicJobState",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.GpsGatePersistsMixedChecksAndRejectsStalePreparation",
+        "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.SourceCooldownExcludesOnlyItsVideoWithoutChangingDurableGpsOrJobs",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.LegacyRetryQueuesOnlyItsSourceWithoutCreatingAnUnverifiedAttempt",
         "RoadGuardSystem.IntegrationTests.Retention.Anh02RetentionPersistenceTests.Basis_and_release_deny_replay_or_conflict_after_preflight",
         "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused"
@@ -1035,6 +1044,7 @@
         "RoadGuardSystem.IntegrationTests.Inspections.H3FieldMigrationTests.UpgradePreservesKnownZeroAndLegacyGpsWithoutInventingUnknown",
         "RoadGuardSystem.IntegrationTests.Migrations.CurrentSchemaRiskTests.BaselinePreservesEveryLifecycleCatalogAssertion",
         "RoadGuardSystem.IntegrationTests.Migrations.CurrentSchemaRiskTests.FreshBaselineKeepsSharedDomainTablesEmpty",
+        "RoadGuardSystem.IntegrationTests.Migrations.SurveyActiveScopeMigrationTests.UpgradeAllowsParallelActivePlansAndRollbackPreservesThemWhenUniquenessWouldFail",
         "RoadGuardSystem.IntegrationTests.Migrations.SurveyWarrantyScheduleMigrationTests.UpgradePreservesExistingSurveyPlanWithoutCreatingOccurrences",
         "RoadGuardSystem.IntegrationTests.Offline.H5OfflineCanonicalRegistrySqlTests.ActualDeviceRegistrationHasOneDurableEffectAndRechecksCallerBeforeReceipt(endMembershipBeforeReplay: False)",
         "RoadGuardSystem.IntegrationTests.Offline.H5OfflineCanonicalRegistrySqlTests.ActualDeviceRegistrationHasOneDurableEffectAndRechecksCallerBeforeReceipt(endMembershipBeforeReplay: True)",
@@ -1072,6 +1082,7 @@
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.Discovery_RequiresSubmissionIntentAndPreparesEveryVideoExactlyOnce",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.FailureProjectsDurableLedgerToPublicJobState",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.GpsGatePersistsMixedChecksAndRejectsStalePreparation",
+        "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.SourceCooldownExcludesOnlyItsVideoWithoutChangingDurableGpsOrJobs",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.LegacyRetryQueuesOnlyItsSourceWithoutCreatingAnUnverifiedAttempt(gpsValid: False)",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoWorkRepositoryTests.LegacyRetryQueuesOnlyItsSourceWithoutCreatingAnUnverifiedAttempt(gpsValid: True)",
         "RoadGuardSystem.IntegrationTests.Projects.H2NativeMigrationTests.Fresh_and_populated_upgrade_preserve_legacy_geometry_receipts_and_model",
@@ -1125,7 +1136,11 @@
         "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: \"partial-role\", expected: \"NonPristine\")",
         "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: \"row\", expected: \"NonPristine\")",
         "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: \"schema\", expected: \"SchemaMismatch\")",
-        "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: \"version\", expected: \"VersionMismatch\")"
+        "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: \"version\", expected: \"VersionMismatch\")",
+        "RoadGuardSystem.IntegrationTests.Migrations.RouteGeometryRevisionMigrationTests.SafeRoundTripPreservesPopulatedSingleDossier",
+        "RoadGuardSystem.IntegrationTests.Migrations.RouteGeometryRevisionMigrationTests.UpgradePreservesConfirmedHistoryAndBlocksUnsafeDowngrade",
+        "RoadGuardSystem.IntegrationTests.Migrations.LegacySlabSnapshotMigrationTests.HistoricalCamelSnapshotKeepsOriginalBytesAndSupportsSafeTriggerRoundTrip",
+        "RoadGuardSystem.IntegrationTests.Migrations.LegacySlabSnapshotMigrationTests.UpgradeAdmitsActualWriterSnapshotWithoutRehashingAndBlocksUnsafeDowngrade"
       ]
     },
     {

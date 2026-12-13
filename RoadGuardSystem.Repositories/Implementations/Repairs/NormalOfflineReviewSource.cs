@@ -17,7 +17,7 @@ internal static class NormalOfflineReviewSource
         FieldInspectionSubmission? Submission = null, RepairAttempt? Attempt = null, RepairExecutionStart? Start = null,
         RepairExecutionFinish? Finish = null, NormalOfflineSignedSource.Admission? StartAdmission = null,
         NormalOfflineSignedSource.Admission? FinishAdmission = null, RepairEvidenceReference[]? Evidence = null,
-        NormalOfflineReviewedEvidenceFact[]? EvidenceFacts = null);
+        NormalOfflineReviewedEvidenceFact[]? EvidenceFacts = null, RepairMeasurementAssessment? Assessment = null);
 
     internal static Task<Sources> ReadAsync(RoadGuardDbContext db, TimeProvider clock, RepairItem item, CancellationToken token)
         => ReadCoreAsync(db, clock, item, false, token);
@@ -66,8 +66,8 @@ internal static class NormalOfflineReviewSource
                     start.TimeProvenance != RepairTimeProvenance.Uncertain || finish.TimeProvenance != RepairTimeProvenance.Uncertain ||
                     start.VerifiedOriginalAt is not null || finish.VerifiedOriginalAt is not null))
             return new(fastTrack ? "fast_track_offline_execution_source_required" : "normal_offline_execution_source_required");
-        var startProof = await NormalOfflineSignedSource.ReadAsync(db, binding, start.Id, start.OriginId, start.OperationOriginId, start.ContentHash, "REPAIR_EXECUTION_START", token);
-        var finishProof = await NormalOfflineSignedSource.ReadAsync(db, binding, finish.Id, finish.OriginId, finish.OperationOriginId, finish.ContentHash, "REPAIR_EXECUTION_FINISH", token);
+        var startProof = await NormalOfflineSignedSource.ReadAsync(db, binding, start.Id, start.OriginId, start.OperationOriginId, start.ContentHash, "REPAIR_EXECUTION_START", token, fastTrack);
+        var finishProof = await NormalOfflineSignedSource.ReadAsync(db, binding, finish.Id, finish.OriginId, finish.OperationOriginId, finish.ContentHash, "REPAIR_EXECUTION_FINISH", token, fastTrack);
         var onlineStart = reconciled && await FastTrackOnlineExecutionSource.ExistsAsync(db, binding, start.Id, start.OriginId,
             start.OperationOriginId, start.ContentHash, "REPAIR_EXECUTION_START", start.TimeProvenance, start.VerifiedOriginalAt, start.ServerReceivedAt, token);
         var onlineFinish = reconciled && await FastTrackOnlineExecutionSource.ExistsAsync(db, binding, finish.Id, finish.OriginId,
@@ -83,7 +83,12 @@ internal static class NormalOfflineReviewSource
             return new(fastTrack ? "fast_track_offline_time_declaration_conflict" : "normal_offline_time_declaration_conflict");
         var reasons = JsonSerializer.Deserialize<string[]>(submission.MissingReasonsJson, Json);
         var payload = JsonSerializer.Deserialize<RepairFieldSubmissionData>(submission.PayloadJson, Json);
-        if (reasons is not { Length: 1 } || reasons[0] != "AFTER_ATTEMPT_BINDING_UNAVAILABLE" || payload is null ||
+        var standardReadiness = reasons is ["AFTER_ATTEMPT_BINDING_UNAVAILABLE"];
+        var fastTrackOfflineBatch = fastTrack && reconciled && startProof?.FastTrackAuthorityId is { } authorityId &&
+            finishProof?.FastTrackAuthorityId == authorityId && startProof.BatchId == finishProof.BatchId;
+        var fastTrackOfflineReadiness = fastTrackOfflineBatch && reasons is { Length: 2 } &&
+            reasons.Contains("AFTER_ATTEMPT_BINDING_UNAVAILABLE") && reasons.Contains("AFTER_CAPTURE_PROVENANCE_INSUFFICIENT");
+        if ((!standardReadiness && !fastTrackOfflineReadiness) || payload is null ||
             payload.CaptureType != "REPAIR_CLAIM" || payload.Repaired != true || payload.StartOriginId != submission.StartOriginId || payload.OriginId != submission.OriginId)
             return new("repair_review_source_insufficient");
         var assessment = await db.Set<RepairMeasurementAssessment>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == start.AssessmentId && x.ItemId == item.Id &&
@@ -98,12 +103,14 @@ internal static class NormalOfflineReviewSource
         foreach (var declared in payload.Evidence)
         {
             var source = links.SingleOrDefault(x => x.CaptureOriginId == declared.CaptureOriginId);
+            // P1 signs the capture before upload. The scoped FIELD link records the subsequently assigned file.
+            var resolved = fastTrackOfflineBatch && declared.FileId is null ? declared with { FileId = source?.FileId } : declared;
             if (source is null || source.ProjectId != item.ProjectId || source.TaskId != binding.TaskId || source.AssignmentId != binding.AssignmentId ||
-                source.FileId is null || source.FileId != declared.FileId || source.Purpose != declared.Purpose ||
+                source.FileId is null || source.FileId != resolved.FileId || source.Purpose != declared.Purpose ||
                 !string.Equals(source.DeclaredChecksum, declared.ChecksumSha256, StringComparison.OrdinalIgnoreCase)) return new("repair_review_evidence_source_conflict");
             try
             {
-                var file = await field.ValidateRepairEvidenceInTransactionAsync(binding.TaskId, declared, binding.CrewId, token);
+                var file = await field.ValidateRepairEvidenceInTransactionAsync(binding.TaskId, resolved, binding.CrewId, token);
                 using var capture = JsonDocument.Parse(source.CaptureFactsJson);
                 var capturedVersion = capture.RootElement.TryGetProperty("fileVersion", out var v) ? v.GetString() : null;
                 if (file.FileId != source.FileId || file.Checksum != source.DeclaredChecksum || file.MediaType != source.MediaType || file.FileVersion != capturedVersion ||
@@ -121,6 +128,6 @@ internal static class NormalOfflineReviewSource
             catch (RepairFieldCoreRejectedException error) { return new(error.Code ?? "repair_review_evidence_not_ready"); }
         }
         if (!evidence.Any(x => x.Purpose == RepairEvidencePurpose.After)) return new("repair_review_after_evidence_required");
-        return new(null, binding, link, submission, attempt, start, finish, startProof, finishProof, evidence.ToArray(), facts.ToArray());
+        return new(null, binding, link, submission, attempt, start, finish, startProof, finishProof, evidence.ToArray(), facts.ToArray(), assessment);
     }
 }

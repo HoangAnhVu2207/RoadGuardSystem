@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)][ValidateSet('Start', 'AddCases', 'Smoke', 'Journey', 'Status', 'Cleanup')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Start', 'AddCases', 'Smoke', 'Journey', 'RouteSegment', 'Status', 'Cleanup')][string]$Action,
     [Parameter(Mandatory)][string]$StateDirectory,
     [ValidateRange(1024,65535)][int]$ApiPort = 18194,
     [ValidateRange(1024,65535)][int]$StoragePort = 19194,
@@ -87,7 +87,7 @@ try {
     $sha = (& git -C $repository rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Cannot determine source revision.' }
     $files = @(& git -C $repository ls-files --cached --others --exclude-standard) | Sort-Object -Unique | Where-Object {
-        $_ -match '^(RoadGuardSystem\.(API|BusinessObjects|DTOs|Repositories|Services)/|tools/RoadGuardSystem.MobileFixture/|deploy/mobile-signed/(Dockerfile|compose.yaml|init.py)$|sandbox/seeds/v1/|Directory.Build.props|global.json|\.dockerignore)' -and $_ -notmatch '/(bin|obj)/'
+        $_ -match '^(RoadGuardSystem\.(API|BusinessObjects|DTOs|Repositories|Services)/|tools/RoadGuardSystem.MobileFixture/|contracts/ai/fixtures/anh02/synthetic-road-v1.mp4$|deploy/mobile-signed/(Dockerfile|compose.yaml|init.py)$|sandbox/seeds/v1/|Directory.Build.props|global.json|\.dockerignore)' -and $_ -notmatch '/(bin|obj)/'
     }
     $hashes = foreach ($file in $files) { $file + ':' + (Get-FileHash -LiteralPath (Join-Path $repository $file) -Algorithm SHA256).Hash }
     $tree = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($hashes -join "`n")))).ToLowerInvariant()
@@ -111,6 +111,11 @@ try {
     for ($attempt=0; $attempt -lt 90; $attempt++) {
         try { $response=Invoke-WebRequest -Uri ('http://127.0.0.1:' + $record.apiPort + '/ready') -TimeoutSec 5; $ready=$response.StatusCode -eq 200 } catch { $ready=$false }
         if ($ready) { break }
+        $apiState = @(& docker ps -a --filter ('label=com.docker.compose.project='+$record.project) --filter 'label=com.docker.compose.service=api' --format '{{.State}}')
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect owned API startup.' }
+        if ($apiState -contains 'exited' -or $apiState -contains 'dead') {
+            throw 'Owned API exited during startup. Inspect its private logs; no reset or seed-marker modification performed.'
+        }
         Start-Sleep -Seconds 2
     }
     if (-not $ready) { throw 'Owned API dependencies not ready; no reset/cleanup performed.' }
@@ -128,7 +133,7 @@ try {
         if ($info[0].Config.Labels.'roadguard.mobile-signed.owner' -cne $record.owner -or $info[0].State.Running) { throw 'Fixture helper is unowned or already running; no competing writer.' }
         InvokeOwnedDocker -Arguments @('container','rm',$id)
     }
-    $command = if ($Action -eq 'Smoke') {'smoke'} elseif ($Action -eq 'Journey') {'journey'} elseif ($Action -eq 'Status') {'status'} else {'prepare'}
+    $command = if ($Action -eq 'Smoke') {'smoke'} elseif ($Action -eq 'Journey') {'journey'} elseif ($Action -eq 'RouteSegment') {'route-segment'} elseif ($Action -eq 'Status') {'status'} else {'prepare'}
     if (-not $CaseSet) { $CaseSet = if ($Action -eq 'Start' -or $Action -eq 'Status') {'initial'} else { $Action.ToLowerInvariant() + '-' + [guid]::NewGuid().ToString('N') } }
     InvokeOwnedDocker ($prefix + @('run','--no-deps','--name',$toolName,'fixture',$command,$CaseSet))
     InvokeOwnedDocker -Arguments @('cp',($toolName + ':/progress/manifest.json'),(Join-Path $state 'manifest.json'))

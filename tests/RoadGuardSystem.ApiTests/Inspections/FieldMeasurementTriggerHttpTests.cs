@@ -30,7 +30,7 @@ public sealed class FieldMeasurementTriggerHttpTests
         await using var sql = new AuthenticationSqlServerFixture();
         await sql.InitializeAtMigrationAsync("20261117183505_WebPmCoordinationMetadata");
         await using var setup = sql.CreateDbContext();
-        var source = await GenuineProtectedSource.Seed(setup, sql);
+        var source = await GenuineProtectedSource.Seed(setup, sql, useLegacyUploadSchema: true);
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
         using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
         var email = await setup.Users.Where(x => x.Id == source.Pm).Select(x => x.Email).SingleAsync();

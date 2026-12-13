@@ -10,6 +10,12 @@ START mới được server nhận sau hạn vẫn bị từ chối `fast_track_
 
 Chữ ký chứng minh nguồn khai báo và tính toàn vẹn, không chứng minh giờ thi công vật lý. Hồ sơ cũ không còn nguồn chữ ký/admission hoặc không có cửa sổ quyền gốc đã xác lập sẽ không được nhận. Mixed online/offline đã có START hợp lệ dùng luồng reconciliation trước đó, không dùng late-claim để đổi outcome. Delegated Field Discovery vẫn yêu cầu START online.
 
+### P0 — Batch đến trước hạn, ảnh BEFORE được xác minh sau hạn
+
+Nếu assessment chờ ảnh, `POST /api/v1/projects/{projectId}/offline/sync` trả `PENDING_DEPENDENCY`. Hoàn tất upload ảnh BEFORE, chờ `VERIFIED`, rồi gửi lại đúng batch đã ký. BE giữ thời điểm nhận và admission ban đầu. Nếu START được áp dụng sau hạn và hết hạn là lý do duy nhất ngăn thực thi, START vẫn trả `CONFLICT`, code `fast_track_offline_authority_not_activated`, `durableAcknowledgment=false`. FINISH phụ thuộc START tiếp tục chờ. Crew có thể dùng chính `startOriginId` để tạo hồ sơ khai báo muộn theo API dưới đây.
+
+Nếu BE trả mã về eligibility, binding hoặc quyền, hiển thị nguyên nhân và giữ hồ sơ nguồn. Nếu tạo hồ sơ trả `late_claim_source_invalid`, giữ dữ liệu, hiển thị lỗi và ghi correlation ID. Bản ghi lỗi trước bản vá có thể replay đúng batch để BE kiểm lại. Thay đổi P0 dùng route, payload, header và bảng hiện có. Khi nhận cùng code hết hạn, kết quả POST tạo hồ sơ là căn cứ xác nhận nguồn đủ điều kiện mở hồ sơ.
+
 ## Routes và actor
 
 Tiền tố `P=/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/tasks/{taskId}/late-claims`.
@@ -30,7 +36,7 @@ Mọi POST bắt buộc `Idempotency-Key` (1–150 ký tự ASCII hiển thị, 
 
 ## Request và flow Crew → PM
 
-1. Sync giữ nguyên signed batch/operation. Nếu START bị từ chối do đến sau hạn, Crew tạo:
+1. Sync giữ nguyên signed batch/operation. Nếu START bị từ chối do hết hạn lúc áp dụng, Crew gửi yêu cầu tạo hồ sơ:
 
 ```json
 {"startOriginId":"<retained-start-origin-id>","explanation":"Lý do đồng bộ muộn và nội dung đề nghị đối soát"}

@@ -1,6 +1,7 @@
 using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.Repositories.Offline;
 using Microsoft.EntityFrameworkCore;
+using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Offline;
 using RoadGuardSystem.BusinessObjects.Repairs;
@@ -349,10 +350,11 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
         var scope = await _context.FileScopes.FromSqlInterpolated(
             $"SELECT * FROM [FileScopes] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={fileId.Value}")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (file is null || scope is null) throw new OfflineAdmissionRejectedException(404, "not_found");
         var upload = await _context.UploadSessions.FromSqlInterpolated(
-            $"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={fileId.Value}")
-            .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        if (file is null || scope is null || upload is null) throw new OfflineAdmissionRejectedException(404, "not_found");
+            $"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={file.Id} AND [SupersededByUploadId] IS NULL")
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken)
+            ?? throw new OfflineAdmissionRejectedException(404, "not_found");
         var approvedBeforeReuse = false;
         if (declaration.Purpose == "BEFORE")
         {
@@ -461,10 +463,11 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
         var scope = await _context.FileScopes.FromSqlInterpolated(
             $"SELECT * FROM [FileScopes] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={fileId}")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (file is null) throw new OfflineAdmissionRejectedException(409, "evidence_version_mismatch");
         var session = await _context.UploadSessions.FromSqlInterpolated(
-            $"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={capture.UploadSessionId} AND [FileId]={fileId}")
+            $"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={fileId} AND [SupersededByUploadId] IS NULL")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        if (file is null || scope is null || session is null || scope.ProjectId != capture.ProjectId ||
+        if (scope is null || session is null || scope.ProjectId != capture.ProjectId ||
             scope.TargetId != capture.TaskId || scope.OwnerUserId != currentActorId ||
             scope.Purpose != capture.Purpose || file.UploadedByUserId != currentActorId ||
             file.Checksum != capture.Checksum || file.MimeType != capture.MediaType ||
@@ -560,7 +563,7 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         if (capture is null || capture.AdmissionId != admission.Id ||
             capture.ActualUploaderId != request.CurrentActorId || capture.GrantId != admission.GrantId ||
-            capture.FileId != fileId || capture.UploadSessionId != uploadSessionId)
+            capture.FileId != fileId)
             throw new OfflineAdmissionRejectedException(409, "origin_content_conflict");
         var file = await _context.Files.FromSqlInterpolated(
             $"SELECT * FROM [Files] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={fileId}")
@@ -577,6 +580,8 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
             file.UploadedByUserId != request.CurrentActorId || file.Checksum != request.Upload.ChecksumSha256 ||
             file.MimeType != request.Upload.MediaType || file.SizeBytes != request.Upload.SizeBytes ||
             session.OwnerUserId != request.CurrentActorId || session.Purpose != request.Upload.Purpose ||
+            (session.Id != capture.UploadSessionId &&
+                session.ObjectKey != UploadSession.ReplacementObjectKey(file.Id, session.Id)) ||
             session.MediaType != request.Upload.MediaType ||
             session.ExpectedChecksumSha256 != request.Upload.ChecksumSha256 ||
             session.ExpectedSizeBytes != request.Upload.SizeBytes)

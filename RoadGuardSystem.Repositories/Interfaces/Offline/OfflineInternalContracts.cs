@@ -7,7 +7,9 @@ namespace RoadGuardSystem.Repositories.Offline;
 
 public sealed record OfflineDeviceRegisterData(Guid DeviceId, string EncryptionPublicKey, string SigningPublicKey);
 public sealed record OfflineDeviceRevokeData(string Reason);
-public sealed record OfflineSnapshotData(Guid DeviceRegistrationId, Guid TaskId);
+public sealed record OfflineSnapshotData(Guid DeviceRegistrationId, Guid TaskId,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool PrepareFastTrackOffline = false);
 public sealed record OfflineGrantItemData(Guid OriginId, string Kind, string CorePayloadHash, string EnvelopeHash,
     Guid TaskId, Guid AssignmentId, Guid SnapshotId, Guid? RepairResourceId = null);
 public sealed record OfflineHandoverGrantData(Guid PackageId, Guid RecipientDeviceRegistrationId,
@@ -49,6 +51,9 @@ public sealed record OfflineAdmissionReadbackFact(Guid Id, Guid ProjectId, Guid 
     Guid OriginalActorId, Guid CurrentImporterId, Guid? GrantId, string Status, OfflineCaptureReadbackFact[] Captures,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OfflineTimeAssessment? TimeAssessment = null);
 public sealed record OfflineCaptureReadbackFact(Guid CaptureOriginId, Guid? FileId, Guid? UploadId,
-    string UploadStatus, string Purpose, string MediaType, string ChecksumSha256, long? DeclaredSizeBytes, long? SizeBytes);
+    string UploadStatus, string Purpose, string MediaType, string ChecksumSha256, long? DeclaredSizeBytes, long? SizeBytes, string? UploadFailureCode = null);
 public sealed record OfflineBatchFact(Guid BatchId, OfflineItemFact[] Items,
-    string LocalQueueInstruction = "KEEP_UNACKNOWLEDGED_OR_CONFLICTED_ITEMS");
+    string LocalQueueInstruction = "KEEP_UNACKNOWLEDGED_OR_CONFLICTED_ITEMS",
+    OfflineFastTrackIntakeFact? FastTrackOfflineIntake = null);
+public sealed record OfflineFastTrackIntakeFact(Guid AuthorityId, DateTimeOffset AdmittedAt,
+    DateTimeOffset SyncDueAt, DateTimeOffset EvidenceDueAt);

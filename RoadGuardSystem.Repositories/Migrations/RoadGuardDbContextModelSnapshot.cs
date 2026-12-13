@@ -1568,6 +1568,9 @@ namespace RoadGuardSystem.cRepositories.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(1024)");
 
+                    b.Property<Guid?>("SupersededByUploadId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("FileId");
@@ -1580,6 +1583,10 @@ namespace RoadGuardSystem.cRepositories.Migrations
                         .HasDatabaseName("UX_UploadSessions_ObjectKey");
 
                     b.HasIndex("OwnerUserId");
+
+                    b.HasIndex("SupersededByUploadId")
+                        .IsUnique()
+                        .HasFilter("[SupersededByUploadId] IS NOT NULL");
 
                     b.HasIndex("Status", "ExpiresAt")
                         .HasDatabaseName("IX_UploadSessions_Status_ExpiresAt");
@@ -2500,6 +2507,12 @@ namespace RoadGuardSystem.cRepositories.Migrations
                     b.Property<byte>("Status")
                         .HasColumnType("tinyint");
 
+                    b.Property<double?>("TargetLatitude")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("TargetLongitude")
+                        .HasColumnType("float");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AssignedByUserId");
@@ -2904,6 +2917,9 @@ namespace RoadGuardSystem.cRepositories.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("LocationComparisonJson")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("MissingReasonsJson")
                         .IsRequired()
@@ -7388,7 +7404,7 @@ namespace RoadGuardSystem.cRepositories.Migrations
 
                     b.HasIndex(new[] { "ProjectId" }, "UX_RoadGeometryDrafts_ProjectSubmission")
                         .IsUnique()
-                        .HasFilter("[SubmittedAt] IS NOT NULL");
+                        .HasFilter("[Status] IN (N'SUBMITTED', N'REJECTED')");
 
                     b.ToTable("RoadGeometryDrafts", null, t =>
                         {
@@ -10974,8 +10990,7 @@ namespace RoadGuardSystem.cRepositories.Migrations
                         .HasDatabaseName("IX_SurveyPlans_ProjectRoadStart");
 
                     b.HasIndex("ProjectId", "RoadSectionId", "SurveyType")
-                        .IsUnique()
-                        .HasDatabaseName("UX_SurveyPlans_ActiveScope")
+                        .HasDatabaseName("IX_SurveyPlans_ActiveScope")
                         .HasFilter("[Status] IN (1, 2, 3)");
 
                     b.ToTable("SurveyPlans", null, t =>
@@ -12315,6 +12330,11 @@ namespace RoadGuardSystem.cRepositories.Migrations
                         .HasForeignKey("OwnerUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("RoadGuardSystem.BusinessObjects.Files.UploadSession", null)
+                        .WithMany()
+                        .HasForeignKey("SupersededByUploadId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("RoadGuardSystem.BusinessObjects.Identity.AccountStatusChangeLog", b =>

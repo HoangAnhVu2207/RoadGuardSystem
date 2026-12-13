@@ -21,7 +21,7 @@ public sealed class AnhHuyFactsRepository(RoadGuardDbContext db) : IAnhHuyFactsR
         var row = await (from f in db.Files.AsNoTracking()
                          join scope in db.FileScopes.AsNoTracking() on f.Id equals scope.FileId
                          join upload in db.UploadSessions.AsNoTracking() on f.Id equals upload.FileId
-                         where f.Id == fileId
+                         where f.Id == fileId && upload.SupersededByUploadId == null
                          select new { f, scope, upload }).SingleOrDefaultAsync(ct);
         return row is null ? null : new(row.f.Id, row.scope.OwnerUserId, row.scope.ProjectId, row.scope.Purpose,
             row.upload.Status.ToString().ToUpperInvariant(), Convert.ToBase64String(row.upload.RowVersion), row.f.Checksum,

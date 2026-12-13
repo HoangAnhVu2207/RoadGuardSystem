@@ -61,7 +61,8 @@ public sealed partial class FieldInspectionWorkflowRepository
             {
                 var recipient = input.AssignedToUserId.GetValueOrDefault(); if (recipient == Guid.Empty) Deny(400, "validation_error");
                 await GuardCrewAsync(c.ProjectId, recipient, token); assignment?.End(now, input.Reason); task.Reassign();
-                assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, recipient, c.Admission.CallerId, now, null, FieldInspectionAssignmentStatus.Active, null);
+                assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, recipient, c.Admission.CallerId, now,
+                    null, FieldInspectionAssignmentStatus.Active, null, assignment?.TargetLongitude, assignment?.TargetLatitude);
                 db.FieldInspectionAssignments.Add(assignment);
             }
         }

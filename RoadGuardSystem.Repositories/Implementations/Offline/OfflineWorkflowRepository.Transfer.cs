@@ -419,9 +419,10 @@ public sealed partial class OfflineWorkflowRepository
             var canonical = await db.Set<RoadGuardSystem.BusinessObjects.Inspections.FieldInspectionOperationOrigin>()
                 .AsNoTracking().Where(row => row.ProjectId == command.ProjectId && originIds.Contains(row.OriginId))
                 .ToDictionaryAsync(row => row.OriginId, row => row.Id, token);
+            var authority = await FastTrackOfflineAuthority.ReadAsync(db, batch.ProjectId, signed.Operations[0].SnapshotId, token);
             var items = signed.Operations.Select(operation => current.TryGetValue(operation.OriginId, out var result)
                 ? ItemView(result, operation.Kind, result.DurableAck
-                    ? canonical.GetValueOrDefault(operation.OriginId) : Guid.Empty)
+                    ? canonical.GetValueOrDefault(operation.OriginId) : Guid.Empty, authority, batch.ReceivedAt)
                 : new OfflineItemFact(operation.OriginId, operation.Kind, "PENDING_DEPENDENCY", "not_processed",
                     null, null, false, batch.ReceivedAt, "UNCERTAIN", "UNKNOWN",
                     operation.ClaimedFinishedAt, null, null, null)).ToArray();
@@ -434,7 +435,8 @@ public sealed partial class OfflineWorkflowRepository
                 var admission = admissions.Single(a => a.BindingId == bound.Id && a.CurrentImporterId == command.ActorId && a.ImporterRole == command.Role);
                 items[index] = items[index] with { Admission = await AdmissionViewAsync(batch, admission, operation, current.GetValueOrDefault(operation.OriginId), token) };
             }
-            return new(200, Value: new OfflineBatchFact(batch.Id, items));
+            return new(200, Value: new OfflineBatchFact(batch.Id, items,
+                FastTrackOfflineIntake: FastTrackIntake(authority, batch)));
         }
         if (command.Action == "origin-get")
         {
@@ -458,10 +460,12 @@ public sealed partial class OfflineWorkflowRepository
                     .AsNoTracking().Where(row => row.ProjectId == command.ProjectId && row.OriginId == id)
                     .Select(row => row.Id).SingleOrDefaultAsync(token)
                 : Guid.Empty;
+            var authority = result is not null && IsFastTrackExpiryResult(result, binding.Kind)
+                ? await FastTrackOfflineAuthority.ReadAsync(db, batch.ProjectId, binding.SnapshotId, token) : null;
             var view = result is null
                 ? new OfflineItemFact(id, binding.Kind, "PENDING_DEPENDENCY", "not_processed", null,
                     null, false, batch.ReceivedAt, "UNCERTAIN", "UNKNOWN", null, null, null, null)
-                : ItemView(result, binding.Kind, canonical);
+                : ItemView(result, binding.Kind, canonical, authority, batch.ReceivedAt);
             var operation = JsonSerializer.Deserialize<OfflineOperationData>(binding.EnvelopeJson, Json)
                 ?? throw new OfflineAdmissionRejectedException(409, "offline_admission_proof_unavailable");
             return new(200, Value: view with { Admission = await AdmissionViewAsync(batch, admission, operation, result, token) });

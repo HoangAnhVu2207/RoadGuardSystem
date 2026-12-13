@@ -9,6 +9,7 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.ApiTests.Infrastructure;
 using RoadGuardSystem.BusinessObjects.Offline;
 using RoadGuardSystem.BusinessObjects.Repairs;
+using RoadGuardSystem.DTOs.Repairs;
 using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.Repositories.Offline;
 using RoadGuardSystem.Repositories.Repairs;
@@ -38,6 +39,12 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
     public Task HybridAcceptsButFullSignedExecutionRetainsUnverifiedTime(bool fullSigned) => Run(false, fullSigned);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task LocationWarningAllowsFastTrackReworkAndCrewResubmission(bool signedExecution)
+        => Run(false, signedExecution, locationRework: true);
+
+    [Theory]
     [InlineData("ONLINE_SIGNED")]
     [InlineData("SIGNED_ONLINE")]
     [InlineData("SIGNED_SIGNED_LATE_FINISH")]
@@ -47,10 +54,20 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
     [Theory]
     [InlineData("ACCEPT_RESULT")]
     [InlineData("REJECT")]
+    [InlineData("PENDING_BEFORE")]
+    [InlineData("PENDING_BEFORE_RESTART_WRONG_BYTES")]
+    [InlineData("PENDING_BEFORE_RESTART_REVOKED")]
+    [InlineData("PENDING_BEFORE_INELIGIBLE")]
+    [InlineData("PENDING_BEFORE_POLICY_REVOKED")]
+    [InlineData("PENDING_BEFORE_DEVICE_REVOKED")]
     public Task LateSignedStartClaimHasSeparateAuditedResultDispositionWithoutRetroactiveExecution(string decision)
         => Run(false, scenario: "LATE_CLAIM_" + decision);
 
-    private async Task Run(bool recreateHost, bool? fullSigned = null, string? scenario = null)
+    [Fact]
+    public Task RestartedBeforeUploadCommitsTheUnchangedSignedBatchWithinTheOriginalWindow()
+        => Run(false, scenario: "LATE_CLAIM_PENDING_BEFORE_RESTART_WITHIN_WINDOW");
+
+    private async Task Run(bool recreateHost, bool? fullSigned = null, string? scenario = null, bool locationRework = false)
     {
         var pm = await fixture.CreateUserAsync("nd01-pm-" + Guid.NewGuid(), "Current1!", UserRoleCode.ProjectManager);
         var crew = await fixture.CreateUserAsync("nd01-crew-" + Guid.NewGuid(), "Current1!", UserRoleCode.RepairCrew);
@@ -59,10 +76,13 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
         var source = await new H5OfflinePositiveHttpTests(fixture).SeedAsync(pm.Id, crew.Id, supervisor.Id, reporter.Id);
         await using var minio = await OwnedWebMinio.StartAsync(createBucket: true);
         var workClock = new ExecutionTestClock();
+        using var logs = new InMemoryLogProvider();
         var factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString,
-            allowExternalStorage: true, configureTestServices: services =>
+            loggerProvider: logs, allowExternalStorage: true, configureTestServices: services =>
             {
                 minio.Configure(services);
+                services.PostConfigure<RoadGuardSystem.Repositories.Options.UploadSessionOptions>(
+                    options => options.OfflineMultipartRestartEnabled = true);
                 if (scenario?.EndsWith("LATE_FINISH", StringComparison.Ordinal) != true && scenario?.StartsWith("LATE_CLAIM_", StringComparison.Ordinal) != true) return;
                 services.RemoveAll<IRepairLateClaimRepository>();
                 services.AddScoped<IRepairLateClaimRepository>(p => ActivatorUtilities.CreateInstance<RoadGuardSystem.Repositories.Implementations.Repairs.RepairLateClaimRepository>(p, workClock));
@@ -79,6 +99,12 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
             });
         using var producer = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
         await using var db = fixture.CreateDbContext();
+        if (locationRework)
+        {
+            var defect = await db.Defects.SingleAsync(row => row.Id == source.Defect);
+            db.Entry(defect).Property(row => row.Geometry).CurrentValue = new NetTopologySuite.Geometries.Point(500000, 0) { SRID = 32648 };
+            await db.SaveChangesAsync();
+        }
         var road = await db.RoadSectionVersions.Where(row => row.Id == source.Route).Select(row => row.RoadSectionId).SingleAsync();
         ND01OriginalWindowFixture.State state;
         try
@@ -100,13 +126,23 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
         {
             if (scenario?.StartsWith("LATE_CLAIM_", StringComparison.Ordinal) == true)
             {
-                await LateClaimJourney(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, UploadVerified,
-                    workClock, scenario["LATE_CLAIM_".Length..]);
+                try
+                {
+                    await LateClaimJourney(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, reporter.UserName!, UploadVerified,
+                        workClock, scenario["LATE_CLAIM_".Length..]);
+                }
+                catch
+                {
+                    foreach (var entry in logs.CombinedEntries.Split(Environment.NewLine)
+                        .Where(line => line.Contains("Exception", StringComparison.Ordinal)))
+                        output.WriteLine(entry);
+                    throw;
+                }
                 return;
             }
             if (fullSigned is { } signed)
             {
-                await Journey(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, signed, UploadVerified, scenario, workClock);
+                await Journey(factory, db, state, crew.UserName!, pm.UserName!, supervisor.UserName!, signed, UploadVerified, scenario, workClock, locationRework);
                 return;
             }
             for (var attempt = 0; attempt < 2; attempt++)
@@ -145,6 +181,11 @@ public sealed partial class ND01OriginalWindowHttpTests(ITestOutputHelper output
                 Assert.True(result.GetProperty("durableAcknowledgment").GetBoolean(), result.GetRawText());
                 Assert.Equal(state.Operation.EffectId, result.GetProperty("effectId").GetGuid());
                 Assert.Equal("UNCERTAIN", result.GetProperty("timeProvenance").GetString());
+                var claimRoute = $"/api/v1/projects/{source.Project}/repair-packages/{state.Package}/items/{state.Item}/tasks/{state.First.TaskId}/late-claims";
+                using var claim = await H5OfflinePositiveHttpTests.PostAsync(client, claimRoute,
+                    new RepairLateClaimCreateInput(state.Operation.OriginId, "Already committed"));
+                Assert.Equal(HttpStatusCode.Conflict, claim.StatusCode);
+                Assert.Equal("late_claim_binding_not_current", (await claim.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
                 using var receiptResponse = await client.GetAsync($"/api/v1/projects/{source.Project}/offline/origins/{state.Operation.OriginId}");
                 Assert.Equal(HttpStatusCode.OK, receiptResponse.StatusCode);
                 var receipt = await receiptResponse.Content.ReadFromJsonAsync<JsonElement>();

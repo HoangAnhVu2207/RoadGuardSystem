@@ -9,7 +9,7 @@ using RoadGuardSystem.Repositories.Options;
 
 namespace RoadGuardSystem.Repositories.Storage;
 
-public sealed class MinioUploadObjectStorage : IUploadObjectStorage, IStagingCleanupStorage, IRangedUploadObjectStorage
+public sealed class MinioUploadObjectStorage : IUploadObjectStorage, IStagingCleanupStorage, IRangedUploadObjectStorage, IOfflineUploadPublicationStorage
 {
     private const int PrefixLength = 512;
     private const int BufferSize = 81920;
@@ -248,6 +248,25 @@ public sealed class MinioUploadObjectStorage : IUploadObjectStorage, IStagingCle
             totalBytes,
             Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(),
             DetectMimeType(prefix.AsSpan(0, prefixLength)));
+    }
+
+    public async Task PublishVerifiedImageAsync(string attemptKey, string fileKey, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var client = CreateClient();
+            await client.CopyObjectAsync(new CopyObjectRequest
+            {
+                SourceBucket = _options.BucketName,
+                SourceKey = attemptKey,
+                DestinationBucket = _options.BucketName,
+                DestinationKey = fileKey
+            }, cancellationToken);
+        }
+        catch (Exception exception) when (exception is AmazonS3Exception or HttpRequestException or IOException)
+        {
+            throw new FileStorageException(FileStorageErrorCodes.StorageUnavailable, "Verified image publication is unavailable.", exception);
+        }
     }
 
     public async Task<Stream> OpenReadAsync(string objectKey, CancellationToken cancellationToken = default)

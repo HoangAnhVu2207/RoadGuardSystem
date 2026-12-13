@@ -15,7 +15,8 @@ namespace RoadGuardSystem.Repositories.Implementations.Processing;
 public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVideoWorkRepository
 {
     public async Task<AiVideoSource?> NextSourceAsync(string logicalConfigurationIdentity, CancellationToken ct,
-        IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null, DateTimeOffset? now = null)
+        IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null, DateTimeOffset? now = null,
+        IReadOnlySet<AiVideoSourceIdentity>? excludedSources = null)
     {
         // Only explicit post-submission intents are eligible; enabling this worker never sweeps historical data.
         var intents = db.OutboxMessages.AsNoTracking().Where(x => x.MessageType == SurveyVideoGpsChecks.IntentType || x.MessageType == SurveyVideoGpsChecks.RecheckIntentType);
@@ -46,6 +47,7 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
             var checks = await SurveyVideoGpsChecks.ReadAsync(db, datasetId, ct);
             foreach (var fileId in VideoIds(row.SourceManifest))
             {
+                if (excludedSources?.Contains(new(datasetId, fileId)) == true) continue;
                 var recheck = rechecks.Contains(fileId);
                 if (!automatic && !recheck) continue;
                 var check = checks.GetValueOrDefault(fileId);

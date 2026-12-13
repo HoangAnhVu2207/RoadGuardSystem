@@ -31,6 +31,7 @@ public static class AiRealWorkerExtensions
         if (!Path.IsPathFullyQualified(options.ServiceTokenFile)) throw new InvalidOperationException("AI worker requires an absolute secret file.");
         var token = File.ReadAllText(options.ServiceTokenFile).TrimEnd('\r', '\n');
         services.AddSingleton(options);
+        services.AddSingleton<AiVideoSourceCooldowns>();
         services.AddSingleton<WorkerTransport>();
         services.AddSingleton(provider => new AiWorkerClient(provider.GetRequiredService<WorkerTransport>().Client,
             new Uri(options.WorkerEndpoint), token, options.TransportTimeout));

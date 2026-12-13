@@ -45,7 +45,7 @@ public static class NotificationFieldSourceProof
             // the original submitter after a real handover; the intake lineage stays unchanged.
             return review is not null && review.ProjectId == task.ProjectId && review.TaskId == task.Id &&
                 review.SubmissionId == submission.Id && review.ActorId == sourceEvent.ActorId && review.OccurredAt == sourceEvent.OccurredAt &&
-                (claim.Action == "SUPPLEMENT" ? review.Decision == "SUPPLEMENT" : review.Decision is "CONFIRM" or "NO_DEFECT");
+                (claim.Action == "SUPPLEMENT" ? review.Decision is "SUPPLEMENT" or "REJECT" : review.Decision is "CONFIRM" or "NO_DEFECT");
         }
         return claim.RevisionId is null && claim.Action is "ACCEPTED" or "REJECTED" or "STARTED" or "CANCELLED" or "IMPACT_CONTINUE" or "IMPACT_VERIFY";
     }

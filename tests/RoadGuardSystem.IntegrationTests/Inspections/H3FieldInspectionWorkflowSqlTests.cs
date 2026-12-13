@@ -599,6 +599,75 @@ public sealed class H3FieldInspectionWorkflowSqlTests(IdentitySqlServerFixture s
         Assert.Empty(await db.GroundTruthMeasurements.Where(x => x.DefectId == s.Defect).ToArrayAsync());
     }
     [Fact]
+    public async Task Location_warning_survives_goal_edit_and_allows_pm_reject_and_resubmit()
+    {
+        var s = await Seed();
+        await using var db = sql.CreateDbContext();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE [Defects] SET [Geometry]=geometry::Point(500000,0,32648) WHERE [Id]={s.Defect}");
+        var task = (await Create(db, s, 4)).GetProperty("id").GetGuid();
+        var pinned = await db.FieldInspectionAssignments.AsNoTracking().SingleAsync(x => x.FieldInspectionTaskId == task);
+        Assert.Equal(105d, pinned.TargetLongitude);
+        Assert.Equal(0d, pinned.TargetLatitude);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE [Defects] SET [Geometry]=geometry::Point(500100,0,32648) WHERE [Id]={s.Defect}");
+
+        await Accept(db, s, task);
+        var start = (await Start(db, s, task)).GetProperty("id").GetGuid();
+        var input = Input(start, null, true, null) with { LocationProof = new("GPS_CAPTURE", null, 105.0012, 0) };
+        var version = await Version(db, task);
+        var key = Guid.NewGuid().ToString();
+        var created = await Cmd(db, s, s.Crew, UserRoleCode.RepairCrew, task, "submit", input, key, version);
+        Assert.Equal(201, created.Status);
+        var original = AsJson(created);
+        Assert.False(original.TryGetProperty("locationComparison", out _));
+        var submission = original.GetProperty("id").GetGuid();
+        var replay = await Cmd(db, s, s.Crew, UserRoleCode.RepairCrew, task, "submit", input, key, version);
+        Assert.Equal(200, replay.Status);
+        Assert.Equal(submission, AsJson(replay).GetProperty("id").GetGuid());
+
+        var read = await Cmd(db, s, s.Pm, UserRoleCode.ProjectManager, task, "submission", submission);
+        Assert.Equal(200, read.Status);
+        var location = AsJson(read).GetProperty("locationComparison");
+        Assert.Equal("OUTSIDE_THRESHOLD", location.GetProperty("status").GetString());
+        Assert.Equal("GPS_CAPTURE", location.GetProperty("source").GetString());
+        Assert.Equal(100, location.GetProperty("thresholdMeters").GetDouble());
+        Assert.InRange(location.GetProperty("distanceMeters").GetDouble(), 132, 135);
+
+        var dispatcher = new H6NotificationDispatchService(new H6NotificationDispatchRepository(db, TimeProvider.System));
+        for (var index = 0; index < 200; index++)
+        {
+            if ((await dispatcher.ProcessOneAsync()).Status == "IDLE") break;
+        }
+        var inbox = new H6ProtectedNotificationRepository(db, new IdempotencyOperationService(db), TimeProvider.System,
+            [new H6FieldNotificationSourceAdapter(db)]);
+        var notice = Assert.Single((await inbox.ListAsync(s.Pm, null, null, 100)).Items, x => x.ResourceId == task);
+        Assert.Contains("GPS ghi tại hiện trường", notice.Message, StringComparison.Ordinal);
+        var scope = await inbox.ScopeAsync(s.Pm, UserRoleCode.ProjectManager, notice.Id, CancellationToken.None);
+        Assert.Equal(submission, JsonSerializer.SerializeToElement(scope, Json).GetProperty("submissionId").GetGuid());
+
+        var rejection = new FieldReviewInput(submission, "REJECT", "The crew measured a different location");
+        Assert.Equal(403, (await Cmd(db, s, s.OtherCrew, UserRoleCode.RepairCrew, task, "review", rejection)).Status);
+        var rejected = await Cmd(db, s, s.Pm, UserRoleCode.ProjectManager, task, "review", rejection);
+        Assert.Equal(201, rejected.Status);
+        Assert.Equal("REJECT", AsJson(rejected).GetProperty("decision").GetString());
+        var saved = await db.Set<FieldInspectionReview>().AsNoTracking().SingleAsync(x => x.SubmissionId == submission);
+        Assert.Equal(rejection.Reason, saved.Reason);
+        Assert.Equal(FieldInspectionTaskStatus.SupplementRequired,
+            (await db.FieldInspectionTasks.AsNoTracking().SingleAsync(x => x.Id == task)).Status);
+        Assert.True(await db.Set<BusinessReceivingRequest>().AnyAsync(x => x.ScopeId == task && x.SourceId == saved.Id));
+
+        var file = await File(db, s, task);
+        var replacement = await Submit(db, s, task, Input(start, submission, false, file));
+        var replacementId = replacement.GetProperty("id").GetGuid();
+        var replacementRead = await Cmd(db, s, s.Pm, UserRoleCode.ProjectManager, task, "submission", replacementId);
+        var missing = AsJson(replacementRead).GetProperty("locationComparison");
+        Assert.Equal("NOT_COMPARABLE", missing.GetProperty("status").GetString());
+        Assert.Equal("FIELD_GPS_UNAVAILABLE", missing.GetProperty("reason").GetString());
+        Assert.Equal(201, (await Cmd(db, s, s.Pm, UserRoleCode.ProjectManager, task, "review",
+            new FieldReviewInput(replacementId, "CONFIRM", "Measured again at the assigned location"))).Status);
+    }
+    [Fact]
     public async Task Reporter_noSurvey_unknown_intake_supplement_zero_AREA_and_real_FIELD_consumer_preserve_original_clock()
     {
         var s = await Seed(); await using var db = sql.CreateDbContext(); var task = await Create(db, s, 4);

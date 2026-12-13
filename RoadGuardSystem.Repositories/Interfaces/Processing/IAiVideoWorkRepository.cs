@@ -5,6 +5,7 @@ namespace RoadGuardSystem.Repositories.Processing;
 public sealed record AiVideoSource(Guid DatasetId, Guid ProjectId, Guid FileId, Guid OwnerId,
     string ObjectKey, string Sha256, long Bytes, string? ScopeManifest = null, string? SourceVideoVersion = null,
     int GpsCheckAttempt = 0, bool ExplicitGpsRecheck = false);
+public readonly record struct AiVideoSourceIdentity(Guid DatasetId, Guid FileId);
 public static class AiVideoGpsRecheckIdentity
 {
     public static string For(string configuration) => "gps-recheck:" + configuration;
@@ -20,7 +21,8 @@ public sealed record AiProposedDetection(Guid Id, Guid FrameArtifactId, string S
 public interface IAiVideoWorkRepository
 {
     Task<AiVideoSource?> NextSourceAsync(string logicalConfigurationIdentity, CancellationToken ct,
-        IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null, DateTimeOffset? now = null);
+        IReadOnlySet<Guid>? excludedDatasetIds = null, string? expandedFrameIdentity = null, DateTimeOffset? now = null,
+        IReadOnlySet<AiVideoSourceIdentity>? excludedSources = null);
     Task RecordSourceFailureAsync(AiVideoSource source, string logicalConfigurationIdentity, string errorCode, CancellationToken ct);
     Task RecordGpsFailureAsync(AiVideoSource source, string reason, bool supplementRequired, DateTimeOffset now,
         TimeSpan retryDelay, CancellationToken ct);

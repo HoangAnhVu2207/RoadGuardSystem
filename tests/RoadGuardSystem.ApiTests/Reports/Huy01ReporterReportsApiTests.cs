@@ -241,6 +241,8 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         }
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString, configureTestServices: services =>
         {
+            // This journey repeatedly signs in the same actors to check changing authorization.
+            services.PostConfigure<RoadGuardSystem.API.Authentication.AuthRateLimitOptions>(options => options.Enabled = false);
             services.RemoveAll<IUploadObjectStorage>(); services.AddSingleton<IUploadObjectStorage>(new VerifiedPhotoStorage());
         });
         using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });

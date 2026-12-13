@@ -324,7 +324,7 @@ public sealed class H5OfflineRepairSqlTests(IdentitySqlServerFixture sql) : ICla
             createdUpload.Session.FileId));
     }
 
-    private sealed class VerifiedStorage(string checksum) : IUploadObjectStorage
+    internal sealed class VerifiedStorage(string checksum) : IUploadObjectStorage
     {
         public Task<string> InitiateAsync(string objectKey, string mediaType, CancellationToken cancellationToken = default)
             => Task.FromResult("controlled-repair-multipart");

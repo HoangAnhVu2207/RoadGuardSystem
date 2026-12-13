@@ -28,6 +28,8 @@ public sealed record H6NotificationScopeDto(Guid NotificationId, Guid? ProjectId
     public Guid? TaskProjectId { get; init; }
     public Guid? DatasetId { get; init; }
     public Guid? AssessmentId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SubmissionId { get; init; }
     public string Priority { get; init; } = "UNKNOWN";
     public string? PriorityReasonCode { get; init; }
     public DateTimeOffset? PriorityEvaluatedAt { get; init; }

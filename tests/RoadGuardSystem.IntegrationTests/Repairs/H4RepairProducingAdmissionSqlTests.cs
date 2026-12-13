@@ -27,6 +27,12 @@ public sealed class H4RepairProducingAdmissionSqlTests(IdentitySqlServerFixture 
         Assert.Equal(DefectStatus.Open, package.DefectStatusAtAnchor); Assert.False(package.IsComplete);
         Assert.Equal(source.Road, Assert.Single(package.Obligations).Scope.PhysicalRoadId);
         Assert.False(string.IsNullOrWhiteSpace(package.Obligations[0].Scope.LocationVersion));
+        // The v1 frame includes explicit null pins. Omitting them would invalidate existing
+        // obligations, coverage and signed snapshots even for a route-only project.
+        var canonical = System.Text.Encoding.UTF8.GetBytes(
+            $$"""{"routeVersionId":"{{source.Route}}","segmentSetId":"{{source.Set}}","layoutRevisionId":null,"slabId":null,"crsProfileRevisionId":null}""");
+        var expectedFrame = "h4-frame-v1:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(canonical)).ToLowerInvariant();
+        Assert.Equal(expectedFrame, package.Obligations[0].Scope.LocationVersion);
         Assert.Equal(input.Obligations[0].Scope.FromMeters, package.Obligations[0].Scope.From);
     }
 

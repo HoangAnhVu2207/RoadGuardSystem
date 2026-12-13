@@ -1,3 +1,4 @@
+using System.Text.Json;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Messaging;
 using Microsoft.EntityFrameworkCore;
@@ -73,6 +74,22 @@ public sealed partial class H6ProtectedNotificationRepository
                                     select new { DatasetId = dataset.Id, AssessmentId = review.Id }).SingleOrDefaultAsync(token);
                 datasetId = source?.DatasetId; assessmentId = source?.AssessmentId;
             }
+            Guid? submissionId = null;
+            if (role == UserRoleCode.ProjectManager && occurrence is { EventType: "field.task.submitted.v1", SourceKind: "FieldTask" } &&
+                navigationTask == occurrence.SourceId && navigationProject == occurrence.ProjectId)
+            {
+                var source = await db.FieldInspectionTaskEvents.AsNoTracking().SingleOrDefaultAsync(row =>
+                    row.Id == occurrence.OriginEventId && row.TaskId == navigationTask && row.ProjectId == navigationProject &&
+                    row.Kind == "SUBMITTED" && row.OccurredAt == occurrence.OccurredAtUtc, token);
+                if (source is not null)
+                {
+                    using var facts = JsonDocument.Parse(source.FactsJson);
+                    if (facts.RootElement.TryGetProperty("submissionId", out var value) && value.ValueKind == JsonValueKind.String &&
+                        value.TryGetGuid(out var id) && await db.FieldInspectionSubmissions.AnyAsync(row => row.Id == id &&
+                            row.TaskId == source.TaskId && row.ProjectId == source.ProjectId && row.OriginalActorId == source.ActorId, token))
+                        submissionId = id;
+                }
+            }
             return new(notificationId, scope?.ProjectId, scope?.OccurrenceId, scope?.Classification ?? "UNRESOLVED",
                 scope?.SourceKind ?? notification.SourceEntityType, scope?.SourceId ?? notification.SourceEntityId,
                 notification.EventType, scope?.ResolverVersion ?? "legacy-visible.v1", notification.Title,
@@ -81,6 +98,7 @@ public sealed partial class H6ProtectedNotificationRepository
             {
                 DatasetId = datasetId,
                 AssessmentId = assessmentId,
+                SubmissionId = submissionId,
                 TaskId = navigationTask,
                 TaskProjectId = navigationProject,
                 EventCode = metadata.EventCode

@@ -32,6 +32,7 @@
         "RoadGuardSystem.ApiTests.Notifications.Huy02NotificationApiTests",
         "RoadGuardSystem.ApiTests.Notifications.RemainingSourceInboxHttpTests",
         "RoadGuardSystem.ApiTests.Platform.ApiPlatformPositiveTests",
+        "RoadGuardSystem.ApiTests.Startup.UploadVerificationWorkerTests",
         "RoadGuardSystem.ApiTests.Startup.UploadWorkerCompositionTests"
       ],
       "expectedNames": [
@@ -246,6 +247,9 @@
         "RoadGuardSystem.ApiTests.Notifications.RemainingSourceInboxHttpTests.SourceSpecificInboxRechecksCurrentAuthorityBeforeReadAndReplay(kind: \"TemporarySafetyMeasure:Crew\")",
         "RoadGuardSystem.ApiTests.Notifications.RemainingSourceInboxHttpTests.SourceSpecificInboxRechecksCurrentAuthorityBeforeReadAndReplay(kind: \"TemporarySafetyMeasure:ScopeDrone\")",
         "RoadGuardSystem.ApiTests.Notifications.RemainingSourceInboxHttpTests.SourceSpecificInboxRechecksCurrentAuthorityBeforeReadAndReplay(kind: \"TemporarySafetyMeasure:ScopePM\")",
+        "RoadGuardSystem.ApiTests.Startup.UploadVerificationWorkerTests.FailedDiscoveryBacksOffAndACommittedHintCanWakeIt",
+        "RoadGuardSystem.ApiTests.Startup.UploadVerificationWorkerTests.HostComposesSignalAndExistingOfflineAdmissionInTheSameRepository",
+        "RoadGuardSystem.ApiTests.Startup.UploadVerificationWorkerTests.MoreThanOneBatchOfPoisonCandidatesCannotStarveAHealthyFollower",
         "RoadGuardSystem.ApiTests.Startup.UploadWorkerCompositionTests.ConfiguredStorageRegistersVerifierAcrossEnvironments(environment: \"Development\", endpoint: \"127.0.0.1:1\", expected: True)",
         "RoadGuardSystem.ApiTests.Startup.UploadWorkerCompositionTests.ConfiguredStorageRegistersVerifierAcrossEnvironments(environment: \"Production\", endpoint: \"\", expected: False)",
         "RoadGuardSystem.ApiTests.Startup.UploadWorkerCompositionTests.ConfiguredStorageRegistersVerifierAcrossEnvironments(environment: \"Production\", endpoint: \"127.0.0.1:1\", expected: True)",
@@ -1009,6 +1013,7 @@
         "RoadGuardSystem.ApiTests.Files.Anh01UploadContractTests",
         "RoadGuardSystem.ApiTests.Files.ReporterEvidenceApiTests",
         "RoadGuardSystem.ApiTests.Files.UploadApiTests",
+        "RoadGuardSystem.ApiTests.Files.UploadVerificationTcpTests",
         "RoadGuardSystem.ApiTests.Files.UploadRoleValidationHttpTests",
         "RoadGuardSystem.ApiTests.Files.VideoPreviewStoreTests",
         "RoadGuardSystem.ApiTests.Files.WebPmVideoRangeHttpTests",
@@ -1075,6 +1080,7 @@
         "RoadGuardSystem.ApiTests.Files.UploadApiTests.UploadEndpoints_CompleteMultipartUploadAgainstConfiguredMinio",
         "RoadGuardSystem.ApiTests.Files.UploadApiTests.UploadEndpoints_EnforceScopeIdempotencyAndIfMatchBeforeVerifiedDownload",
         "RoadGuardSystem.ApiTests.Files.UploadApiTests.UploadEndpoints_OwnedMinioPreservesBytesAndRejectsPrivateFileOutsider",
+        "RoadGuardSystem.ApiTests.Files.UploadVerificationTcpTests.KestrelSqlMinioMeasuresIdleQueueFailureVideoAndDurableRestart",
         "RoadGuardSystem.ApiTests.Files.UploadRoleValidationHttpTests.ReporterBearerIsForbiddenWithoutInitiatingMultipartOrWritingRows",
         "RoadGuardSystem.ApiTests.Files.VideoPreviewStoreTests.FailedEncodeRequiresExplicitRetryAndNeverExposesItsOutput",
         "RoadGuardSystem.ApiTests.Files.VideoPreviewStoreTests.InterruptedEncodeCanRestartButConcurrentWritersCannotPublish",

@@ -1,5 +1,9 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Options;
+using RoadGuardSystem.BusinessObjects.Auditing;
+using RoadGuardSystem.Repositories.Options;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.BusinessObjects.Identity;
@@ -50,7 +54,17 @@ public sealed class UploadPersistenceSqlTests : IClassFixture<IdentitySqlServerF
         var project = await AddProjectAsync(context, user);
         var checksum = new string('a', 64);
         var storage = new DeterministicUploadStorage(new(16, checksum, "application/pdf"));
-        var repository = new UploadPersistenceService(context, new IdempotencyOperationService(context), storage);
+        var signal = new ObservedSignal(() =>
+        {
+            context.Database.CurrentTransaction.Should().BeNull();
+            using var committed = _fixture.CreateDbContext();
+            committed.UploadSessions.Count(x => x.OwnerUserId == user.Id && x.Status == UploadSessionStatus.Verifying).Should().Be(1);
+            committed.IdempotencyRecords.Count(x => x.ActorUserId == user.Id && x.Operation == "UploadSessionCompleted").Should().Be(1);
+            committed.AuditLogs.Count(x => x.ActorUserId == user.Id && x.EventType == "upload_verification_requested").Should().Be(1);
+        });
+        var repository = new UploadPersistenceService(context, new IdempotencyOperationService(context), storage,
+            Options.Create(new UploadSessionOptions()), TimeProvider.System,
+            new RoadGuardSystem.Repositories.Implementations.Offline.OfflineAdmissionValidator(context, TimeProvider.System), signal);
         var request = new UploadCreatePersistenceRequest(
             user.Id,
             project.Id,
@@ -101,8 +115,9 @@ public sealed class UploadPersistenceSqlTests : IClassFixture<IdentitySqlServerF
             new string('d', 64),
             Guid.NewGuid()));
         stale.Status.Should().Be(UploadPersistenceStatus.ConcurrencyConflict);
+        signal.Count.Should().Be(0);
 
-        var completed = await repository.CompleteAsync(new(
+        var completion = new UploadCompletePersistenceRequest(
             user.Id,
             project.Id,
             created.Session.Id,
@@ -111,9 +126,15 @@ public sealed class UploadPersistenceSqlTests : IClassFixture<IdentitySqlServerF
             checksum,
             $"complete-{Guid.NewGuid():N}",
             new string('e', 64),
-            Guid.NewGuid()));
+            Guid.NewGuid());
+        var completed = await repository.CompleteAsync(completion);
         completed.Status.Should().Be(UploadPersistenceStatus.Success);
         completed.Session!.Status.Should().Be("VERIFYING");
+        signal.Count.Should().Be(1);
+        (await repository.CompleteAsync(completion)).Status.Should().Be(UploadPersistenceStatus.Replayed);
+        signal.Count.Should().Be(2);
+        (await repository.CompleteAsync(completion with { RequestFingerprint = new string('f', 64) })).Status.Should().Be(UploadPersistenceStatus.Conflict);
+        signal.Count.Should().Be(2);
 
         storage.FailReadOnce = true;
         (await repository.VerifyNextAsync()).Should().Be(UploadPersistenceStatus.StorageUnavailable);
@@ -123,6 +144,100 @@ public sealed class UploadPersistenceSqlTests : IClassFixture<IdentitySqlServerF
         file.Should().NotBeNull();
         file!.Status.Should().Be("VERIFIED");
         storage.CompleteCalls.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task CompletionRollbackDoesNotPublishSignalOrReceiptOrVerificationState()
+    {
+        var interceptor = new FailVerificationSave();
+        await using var context = _fixture.CreateDbContext(interceptor);
+        var user = await AddUserAsync(context);
+        var project = await AddProjectAsync(context, user);
+        var checksum = new string('a', 64);
+        var storage = new DeterministicUploadStorage(new(16, checksum, "application/pdf"));
+        var signal = new ObservedSignal(() => { });
+        var repository = new UploadPersistenceService(context, new IdempotencyOperationService(context), storage,
+            Options.Create(new UploadSessionOptions()), TimeProvider.System,
+            new RoadGuardSystem.Repositories.Implementations.Offline.OfflineAdmissionValidator(context, TimeProvider.System), signal);
+        var created = await repository.CreateAsync(new(user.Id, project.Id, null, "DOCUMENT", "rollback.pdf",
+            "application/pdf", 16, checksum, 8388608, DateTimeOffset.UtcNow.AddHours(1), Guid.NewGuid().ToString(), new string('b', 64), null));
+        created.Status.Should().Be(UploadPersistenceStatus.Success);
+        var upload = created.Session!;
+        (await repository.GetPartUrlsAsync(user.Id, project.Id, upload.Id, [1], Guid.NewGuid().ToString(),
+            new string('c', 64), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(15))).Status.Should().Be(UploadPersistenceStatus.Success);
+        var version = (await repository.GetSessionAsync(upload.Id))!.Version;
+        var request = new UploadCompletePersistenceRequest(user.Id, project.Id, upload.Id, version,
+            [new CompletedStoragePart(1, "etag-1")], checksum, Guid.NewGuid().ToString(), new string('d', 64), null);
+        interceptor.Armed = true;
+        (await repository.CompleteAsync(request)).Status.Should().Be(UploadPersistenceStatus.Conflict);
+        signal.Count.Should().Be(0);
+        await using var durable = _fixture.CreateDbContext();
+        (await durable.UploadSessions.SingleAsync(x => x.Id == upload.Id)).Status.Should().NotBe(UploadSessionStatus.Verifying);
+        (await durable.UploadParts.SingleAsync(x => x.UploadSessionId == upload.Id)).ETag.Should().BeNull();
+        (await durable.IdempotencyRecords.CountAsync(x => x.IdempotencyKey == request.IdempotencyKey)).Should().Be(0);
+        (await durable.AuditLogs.CountAsync(x => x.EntityId == upload.Id && x.EventType == "upload_verification_requested")).Should().Be(0);
+    }
+
+    private sealed class FailVerificationSave : SaveChangesInterceptor
+    {
+        public bool Armed { get; set; }
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Armed && eventData.Context!.ChangeTracker.Entries<AuditLog>().Any(x => x.Entity.EventType == "upload_verification_requested"))
+                throw new InvalidOperationException("Owned verification save failure.");
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    [Fact]
+    public async Task CompetingVerifierScopesKeepOneTerminalOutcomeAndOneCompletionReceipt()
+    {
+        await using var context = _fixture.CreateDbContext();
+        var user = await AddUserAsync(context);
+        var project = await AddProjectAsync(context, user);
+        var checksum = new string('a', 64);
+        var bothEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var arrivals = 0;
+        var storage = new DeterministicUploadStorage(new(16, checksum, "application/pdf"))
+        {
+            BeforeVerify = async token =>
+            {
+                if (Interlocked.Increment(ref arrivals) == 2) bothEntered.TrySetResult();
+                await release.Task.WaitAsync(token);
+            }
+        };
+        var repository = new UploadPersistenceService(context, new IdempotencyOperationService(context), storage);
+        var created = await repository.CreateAsync(new(user.Id, project.Id, null, "DOCUMENT", "competing.pdf", "application/pdf",
+            16, checksum, 8388608, DateTimeOffset.UtcNow.AddHours(1), Guid.NewGuid().ToString(), new string('b', 64), null));
+        created.Status.Should().Be(UploadPersistenceStatus.Success);
+        var upload = created.Session!;
+        (await repository.GetPartUrlsAsync(user.Id, project.Id, upload.Id, [1], Guid.NewGuid().ToString(),
+            new string('c', 64), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(15))).Status.Should().Be(UploadPersistenceStatus.Success);
+        var version = (await repository.GetSessionAsync(upload.Id))!.Version;
+        var key = Guid.NewGuid().ToString();
+        (await repository.CompleteAsync(new(user.Id, project.Id, upload.Id, version,
+            [new CompletedStoragePart(1, "etag-1")], checksum, key, new string('d', 64), null))).Status.Should().Be(UploadPersistenceStatus.Success);
+        await using var other = _fixture.CreateDbContext();
+        var contender = new UploadPersistenceService(other, new IdempotencyOperationService(other), storage);
+        var first = repository.VerifyAsync(upload.Id);
+        var second = contender.VerifyAsync(upload.Id);
+        try { await bothEntered.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
+        finally { release.TrySetResult(); }
+        var outcomes = await Task.WhenAll(first, second);
+        outcomes.Should().BeEquivalentTo([UploadPersistenceStatus.Success, UploadPersistenceStatus.Conflict]);
+        await using var durable = _fixture.CreateDbContext();
+        (await durable.UploadSessions.SingleAsync(x => x.Id == upload.Id)).Status.Should().Be(UploadSessionStatus.Verified);
+        (await durable.IdempotencyRecords.CountAsync(x => x.IdempotencyKey == key)).Should().Be(1);
+        (await durable.AuditLogs.CountAsync(x => x.EntityId == upload.Id && x.EventType == "upload_verification_requested")).Should().Be(1);
+    }
+
+    private sealed class ObservedSignal(Action observe) : IUploadVerificationSignal
+    {
+        public int Count { get; private set; }
+        public void Notify() { observe(); Count++; }
+        public Task WaitAsync(TimeSpan fallback, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     [Fact]
@@ -343,6 +458,7 @@ public sealed class UploadPersistenceSqlTests : IClassFixture<IdentitySqlServerF
         public int CompleteCalls { get; private set; }
         public int InitiateCalls { get; private set; }
         public bool FailReadOnce { get; set; }
+        public Func<CancellationToken, Task>? BeforeVerify { get; init; }
         public HashSet<string> FailingObjectKeys { get; } = [];
 
         public Task<string> InitiateAsync(string objectKey, string mediaType, CancellationToken cancellationToken = default)
@@ -360,13 +476,14 @@ public sealed class UploadPersistenceSqlTests : IClassFixture<IdentitySqlServerF
             => Task.FromResult<IReadOnlyList<PresignedUploadPart>>(
                 partNumbers.Select(partNumber => new PresignedUploadPart(partNumber, $"https://storage.test/{uploadId}/{partNumber}", expiresAt)).ToArray());
 
-        public Task<UploadObjectVerification> CompleteAndVerifyAsync(
+        public async Task<UploadObjectVerification> CompleteAndVerifyAsync(
             string objectKey,
             string uploadId,
             IReadOnlyList<CompletedStoragePart> parts,
             CancellationToken cancellationToken = default)
         {
             CompleteCalls++;
+            if (BeforeVerify is not null) await BeforeVerify(cancellationToken);
             if (FailingObjectKeys.Contains(objectKey))
                 throw new FileStorageException(FileStorageErrorCodes.StorageUnavailable, "Transient verification read outage");
             if (FailReadOnce)
@@ -374,7 +491,7 @@ public sealed class UploadPersistenceSqlTests : IClassFixture<IdentitySqlServerF
                 FailReadOnce = false;
                 throw new FileStorageException(FileStorageErrorCodes.StorageUnavailable, "Transient verification read outage");
             }
-            return Task.FromResult(_verification);
+            return _verification;
         }
 
         public Task<Stream> OpenReadAsync(string objectKey, CancellationToken cancellationToken = default)

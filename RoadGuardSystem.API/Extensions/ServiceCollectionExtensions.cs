@@ -134,6 +134,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISurveyAssessmentService, SurveyAssessmentService>();
         services.AddScoped<IProcessingV2Service, ProcessingV2Service>();
         services.AddScoped<IUploadService, UploadService>();
+        services.AddSingleton<RoadGuardSystem.Repositories.Files.IUploadVerificationSignal, UploadVerificationSignal>();
         services.AddScoped<IReporterEvidenceService, ReporterEvidenceService>();
         services.AddHuy01ReporterServices();
         services.AddOptions<RoadGuardSystem.Services.Options.ReportPossibleMatchesOptions>()

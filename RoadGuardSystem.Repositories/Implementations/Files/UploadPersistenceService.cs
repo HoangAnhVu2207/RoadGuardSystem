@@ -509,6 +509,9 @@ public sealed partial class UploadPersistenceService : IUploadRepository
 
             var view = JsonSerializer.Deserialize<UploadSessionPersistenceView>(outcome.OutcomeJson)
                 ?? throw new InvalidOperationException("Upload completion replay payload is invalid.");
+            // ExecuteAsync has committed mutation, audit and receipt (or authorized the replay).
+            // A lost hint is harmless: startup/fallback discovers durable VERIFYING rows.
+            if (view.Status == "VERIFYING") _verificationSignal?.Notify();
             return new(outcome.Status == IdempotencyOperationStatus.Replayed ? UploadPersistenceStatus.Replayed : UploadPersistenceStatus.Success, view);
         }
         catch (UploadNotFoundException)

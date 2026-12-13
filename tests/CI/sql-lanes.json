@@ -927,6 +927,8 @@
         "RoadGuardSystem.IntegrationTests.Files.UploadPersistenceSqlTests.UploadMigration_CreatesScopedTablesAndConcurrencyToken",
         "RoadGuardSystem.IntegrationTests.Files.UploadPersistenceSqlTests.VerificationRound_DrainingSuccessesAndNewArrivalsDoesNotSkipOlderSessions",
         "RoadGuardSystem.IntegrationTests.Files.UploadPersistenceSqlTests.VerificationRound_SkipsMoreThanOneBatchOfRetryableFailures_ThenRetriesAfterRecovery",
+        "RoadGuardSystem.IntegrationTests.Files.UploadPersistenceSqlTests.CompetingVerifierScopesKeepOneTerminalOutcomeAndOneCompletionReceipt",
+        "RoadGuardSystem.IntegrationTests.Files.UploadPersistenceSqlTests.CompletionRollbackDoesNotPublishSignalOrReceiptOrVerificationState",
         "RoadGuardSystem.IntegrationTests.Identity.Huy01IdentityBoundaryTests.Otp_59And60Seconds_ThreeResendsAndFourthDenial_UseControlledTime",
         "RoadGuardSystem.IntegrationTests.Identity.Huy01IdentityBoundaryTests.Otp_ConcurrentCorrectVerification_CommitsOneSessionAndOneConsumption",
         "RoadGuardSystem.IntegrationTests.Identity.Huy01IdentityBoundaryTests.Otp_FifthFailedAttemptBlocksSixth_AndExactExpiryRejectsWithoutSession",

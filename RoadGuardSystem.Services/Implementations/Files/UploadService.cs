@@ -317,9 +317,9 @@ public sealed class UploadService : IUploadService
         await _repository.VerifyNextAsync(cancellationToken);
     }
 
-    public async Task ProcessOneVerificationInRoundAsync(UploadVerificationRound round, CancellationToken cancellationToken = default)
+    public async Task<UploadPersistenceStatus> ProcessOneVerificationInRoundAsync(UploadVerificationRound round, CancellationToken cancellationToken = default)
     {
-        await round.ProcessOneAsync(_repository, cancellationToken);
+        return await round.ProcessOneAsync(_repository, cancellationToken);
     }
 
     private async Task<bool> CanReadWebFileAsync(UserRoleCode role, FileMetadataPersistenceView file, CancellationToken token)

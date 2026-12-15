@@ -111,32 +111,30 @@ public static class ServerDeployment
         await new IdentityRoleSeedStep().SeedAsync(db);
         if (!await db.Users.AnyAsync())
         {
-            var email = config["ServerDeployment:InitialSupervisor:Email"] ?? "";
-            var password = config["ServerDeployment:InitialSupervisor:Password"] ?? "";
-            var displayName = config["ServerDeployment:InitialSupervisor:DisplayName"] ?? "";
-            if (!System.Net.Mail.MailAddress.TryCreate(email, out var parsed) || parsed.Address != email ||
-                password.Length < 16 || !password.Any(char.IsUpper) || !password.Any(char.IsLower) ||
-                !password.Any(char.IsDigit) || password.All(char.IsLetterOrDigit) || string.IsNullOrWhiteSpace(displayName))
-                throw new InvalidOperationException("Initial Supervisor input rejected.");
+            var roster = ReadInitialAccounts(config);
             await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             if (await db.Users.AnyAsync()) throw new InvalidOperationException("Concurrent bootstrap refused.");
-            var user = new ApplicationUser
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<ApplicationUser>>();
+            foreach (var account in roster)
             {
-                Id = Guid.NewGuid(),
-                Email = email,
-                NormalizedEmail = email.ToUpperInvariant(),
-                UserName = email,
-                NormalizedUserName = email.ToUpperInvariant(),
-                EmailConfirmed = true,
-                DisplayName = displayName,
-                RoleCode = UserRoleCode.Supervisor,
-                Status = UserStatus.Active,
-                MustChangePassword = true,
-                SecurityStamp = Guid.NewGuid().ToString("N"),
-                CreatedAt = DateTimeOffset.UtcNow
-            };
-            user.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordHasher<ApplicationUser>>().HashPassword(user, password);
-            db.Users.Add(user);
+                var user = new ApplicationUser
+                {
+                    Id = Guid.NewGuid(),
+                    Email = account.Email,
+                    NormalizedEmail = account.Email.ToUpperInvariant(),
+                    UserName = account.Email,
+                    NormalizedUserName = account.Email.ToUpperInvariant(),
+                    EmailConfirmed = true,
+                    DisplayName = account.DisplayName,
+                    RoleCode = account.Role,
+                    Status = UserStatus.Active,
+                    MustChangePassword = true,
+                    SecurityStamp = Guid.NewGuid().ToString("N"),
+                    CreatedAt = DateTimeOffset.UtcNow
+                };
+                user.PasswordHash = hasher.HashPassword(user, account.Password);
+                db.Users.Add(user);
+            }
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
         }
@@ -174,6 +172,39 @@ public static class ServerDeployment
         }
         catch (AmazonS3Exception error) when (error.ErrorCode == "NoSuchBucketPolicy") { }
     }
+    private sealed record InitialAccount(string Email, string DisplayName, string Password, UserRoleCode Role);
+
+    private static InitialAccount[] ReadInitialAccounts(IConfiguration config)
+    {
+        var sections = config.GetSection("ServerDeployment:InitialRoster").GetChildren().ToArray();
+        var accounts = sections.Length == 0
+            ? [ReadAccount(config.GetSection("ServerDeployment:InitialSupervisor"), UserRoleCode.Supervisor)]
+            : sections.Select(section => ReadAccount(section, UserRoleCodeExtensions.FromDbCode(section["Role"] ?? ""))).ToArray();
+
+        if (sections.Length != 0)
+        {
+            var roleGroups = accounts.GroupBy(account => account.Role).ToDictionary(group => group.Key, group => group.Count());
+            if (accounts.Length != 10 ||
+                IdentityRoleSeedStep.CanonicalRoles.Any(role => roleGroups.GetValueOrDefault(UserRoleCodeExtensions.FromDbCode(role.Code)) != 2) ||
+                accounts.Select(account => account.Email).Distinct(StringComparer.OrdinalIgnoreCase).Count() != accounts.Length ||
+                accounts.Select(account => account.Password).Distinct(StringComparer.Ordinal).Count() != accounts.Length)
+                throw new InvalidOperationException("Initial roster rejected.");
+        }
+        return accounts;
+    }
+
+    private static InitialAccount ReadAccount(IConfiguration section, UserRoleCode role)
+    {
+        var email = section["Email"] ?? "";
+        var password = section["Password"] ?? "";
+        var displayName = section["DisplayName"] ?? "";
+        if (!System.Net.Mail.MailAddress.TryCreate(email, out var parsed) || parsed.Address != email ||
+            email.Length > 100 || password.Length < 16 || !password.Any(char.IsUpper) || !password.Any(char.IsLower) ||
+            !password.Any(char.IsDigit) || password.All(char.IsLetterOrDigit) || string.IsNullOrWhiteSpace(displayName))
+            throw new InvalidOperationException("Initial account input rejected.");
+        return new(email, displayName, password, role);
+    }
+
 }
 
 public sealed class ServerDependencyHealthCheck(IServiceScopeFactory scopes, IOptions<MinioStorageOptions> options,

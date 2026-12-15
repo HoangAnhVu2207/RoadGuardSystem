@@ -18,7 +18,7 @@ public sealed class Rc4FreshDatabaseRestoreTests
     [Fact]
     public async Task FreshEfDatabaseAcceptsRc4ScriptsAndCanBeRestoredFromChecksummedBackup()
     {
-        await using var fixture = new SqlServerTestFixture(createSpatialProbeSchema: false);
+        await using var fixture = SqlServerTestFixture.CreateForSandboxSeed();
         await fixture.InitializeAsync();
         var (_, _, database) = fixture.GetOwnedSeedDatabaseIdentity();
         var options = new DbContextOptionsBuilder<RoadGuardDbContext>()

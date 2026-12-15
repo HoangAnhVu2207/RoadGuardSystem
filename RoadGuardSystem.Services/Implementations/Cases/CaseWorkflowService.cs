@@ -35,7 +35,7 @@ public sealed class CaseWorkflowService(ICaseWorkflowRepository repository, IPro
                         GeometryVersion = command.GeometryVersion
                     }
                 };
-            if (!ValidVersion(command.ExpectedVersion)) return Invalid("If-Match");
+            if (!ValidVersion(command.ExpectedVersion, command.Action == "conclude")) return Invalid("If-Match");
             if (key is null || key.Any(c => c is < ' ' or > '~') || key.Trim(' ').Length is < 1 or > 200) return Invalid("Idempotency-Key");
             command = command with { Reason = command.Reason.Trim(), SourceCaseVersions = command.SourceCaseVersions?.OrderBy(k => k.Key).ToDictionary(k => k.Key, k => k.Value) };
             bool ValidIds(IReadOnlyList<Guid>? ids, bool required = false) => (!required || ids is { Count: > 0 }) && (ids is null || ids.All(id => id != Guid.Empty) && ids.Distinct().Count() == ids.Count);
@@ -76,7 +76,7 @@ public sealed class CaseWorkflowService(ICaseWorkflowRepository repository, IPro
                 await repository.GuardCommandAsync(actor, role, normalized, ProjectAccess, token);
                 if (normalized.Action == "triage") await routing.ValidateTriageAsync(actor, role, normalized, token);
             }
-            var result = await Huy01CommandExecution.ExecuteAsync(handler => normalized.RepairProgressStatus is null && normalized.Action != "triage"
+            var result = await Huy01CommandExecution.ExecuteAsync(handler => normalized.RepairProgressStatus is null && normalized.Action is not ("triage" or "conclude")
                 ? idempotency.ExecuteAsync(actor, null, operation, key.Trim(' '), fingerprint, handler, ct, ReceiptGuard)
                 : idempotency.ExecuteSerializableAsync(actor, null, operation, key.Trim(' '), fingerprint, handler, ct, ReceiptGuard), async token =>
                 {
@@ -87,10 +87,15 @@ public sealed class CaseWorkflowService(ICaseWorkflowRepository repository, IPro
             return new(command.Action is "publish" or "split" ? 201 : 200, Write: JsonSerializer.Deserialize<CaseWriteResult>(result.OutcomeJson));
         });
 
-    private static bool ValidVersion(string? value)
+    private static bool ValidVersion(string? value, bool verification = false)
     {
         if (value is null) return false;
-        try { return Convert.FromBase64String(value).Length == 8; } catch (FormatException) { return false; }
+        try
+        {
+            var length = Convert.FromBase64String(value).Length;
+            return length == 8 || verification && length == 32;
+        }
+        catch (FormatException) { return false; }
     }
     private static CaseWorkflowResult Invalid(string field) => new(400, "validation_error", Errors: new Dictionary<string, string[]> { [field] = ["Invalid command field."] });
     private static async Task<CaseWorkflowResult> Run(Func<Task<CaseWorkflowResult>> action)

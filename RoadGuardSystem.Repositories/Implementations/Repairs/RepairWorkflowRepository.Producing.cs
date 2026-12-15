@@ -503,6 +503,8 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                         _ => (RepairObligationKind)0
                     };
                     if (kind == 0) Deny(400, "validation_error");
+                    if (kind == RepairObligationKind.FormalRepair)
+                        await GuardLegacyNormalMutationAsync(command.ProjectId, defect.Id, null, ct);
                     var existing = await db.Set<RepairObligation>().AsNoTracking().Include(row => row.Scope)
                         .Where(row => row.DefectId == defect.Id && row.Kind == kind && (kind == RepairObligationKind.FormalRepair || row.EffectiveResolutionDecisionId == null && row.SafetyResolutionId == null)).ToArrayAsync(ct);
                     if (kind == RepairObligationKind.FormalRepair)
@@ -531,6 +533,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 if (VersionOf(package) != command.ExpectedPackageVersion) Deny(409, "concurrency_conflict");
                 var obligation = package.Obligations.SingleOrDefault(row => row.Id == command.Input.ObligationId);
                 if (obligation is null) Deny(404, "not_found");
+                await GuardLegacyNormalMutationAsync(command.ProjectId, package.DefectId, obligation.Id, ct);
                 if (obligation.IsResolved || obligation.CurrentRepairItemId is not null ||
                     package.Items.Any(row => row.ObligationId == obligation.Id)) Deny(409, "explicit_successor_required");
                 var mode = command.Input.Mode switch { "NORMAL" => RepairMode.Normal, "FAST_TRACK" => RepairMode.FastTrack, _ => (RepairMode)0 };
@@ -794,7 +797,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
             db.Set<RepairObligation>().Any(obligation => obligation.Id == owner.ObligationId && EF.Property<Guid?>(obligation, "PackageId") == package), token)) Deny(403, "obligation_responsibility_transferred");
     }
     private async Task GuardItemResource(Guid project, Guid package, Guid item, CancellationToken token,
-        bool originalCrew = false)
+        bool originalCrew = false, bool allowSafety = false)
     {
         var source = await db.Set<RepairItem>().FromSqlInterpolated($"SELECT * FROM [RepairItems] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={item}")
             .AsNoTracking().SingleOrDefaultAsync(token);
@@ -805,6 +808,8 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
         var effective = await ObligationResponsibilityScope.ResolveAsync(db, source.ObligationId, source.ProjectId, token);
         if (project != (originalCrew ? source.ProjectId : effective)) Deny(404, "not_found");
         await GuardDefectResource(source.ProjectId, source.DefectId, token);
+        if (!allowSafety)
+            await GuardLegacyNormalMutationAsync(source.ProjectId, source.DefectId, source.ObligationId, token);
     }
     private async Task GuardReviewResource(Guid actor, Guid project, Guid package, Guid item, Guid task, CancellationToken token)
     {

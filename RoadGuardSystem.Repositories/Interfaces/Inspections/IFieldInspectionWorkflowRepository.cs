@@ -9,6 +9,7 @@ public sealed record FieldWorkflowCommand(Guid ProjectId, Guid? TaskId, string A
     string? Key, string? ExpectedVersion, FieldAdmissionContext Admission);
 public interface IFieldInspectionWorkflowRepository
 {
+    Task<CrewTaskResponse> ExecuteCrewTaskAsync(CrewTaskCommand command, CancellationToken cancellationToken);
     Task<FieldWorkflowResultFact> ExecuteAsync(FieldWorkflowCommand command,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken);
     // Caller already owns the atomic transaction; this is the same finite business core used by direct admission.

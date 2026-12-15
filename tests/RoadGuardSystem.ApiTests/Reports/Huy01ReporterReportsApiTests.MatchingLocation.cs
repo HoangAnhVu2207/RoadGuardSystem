@@ -45,25 +45,23 @@ public sealed partial class Huy01ReporterReportsApiTests
         await LoginAsync(client, reporter.UserName!);
         var file = await UploadVerifiedAsync(client, factory);
         var secondFile = await UploadVerifiedAsync(client, factory);
-        var created = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new
-        {
-            description = "Multiple original positions; PM must select explicitly",
-            evidence = new[]
-            {
-                new { fileId = file.FileId, fileVersion = file.Version, locationSource = includeGps ? "CAPTURE" : "UNKNOWN", location = includeGps ? new { latitude = metricSrid == 0 ? 0m : 10m, longitude = metricSrid == 0 ? 0m : metricSrid == 32648 ? 105m : 111m, accuracyMeters = (decimal?)null } : null },
-                new { fileId = secondFile.FileId, fileVersion = secondFile.Version, locationSource = includeGps ? "MANUAL" : "UNKNOWN", location = includeGps ? new { latitude = 20m, longitude = 20m, accuracyMeters = (decimal?)4m } : null }
-            }
-        }, Guid.NewGuid().ToString());
-        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
-        var report = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        var incident = (await db.Set<HuyCaseReportLink>().SingleAsync(row => row.ReportId == report)).CaseId;
+        // Historical reports may have no GPS or multiple positions. New M11 accepts one pin only.
+        var now = DateTimeOffset.UtcNow;
+        var report = Guid.NewGuid();
+        var incident = Guid.NewGuid();
+        var legacy = Report.Create(report, reporter.Id, "Legacy locations", now,
+            [VerifiedEvidenceReference.Create(Guid.NewGuid(), file.FileId, file.Version, reporter.Id,
+                includeGps ? EvidenceCaptureMetadata.Create(null, EvidenceLocationSource.Capture,
+                    metricSrid == 0 ? 0m : 10m, metricSrid == 0 ? 0m : metricSrid == 32648 ? 105m : 111m) : null),
+             VerifiedEvidenceReference.Create(Guid.NewGuid(), secondFile.FileId, secondFile.Version, reporter.Id,
+                includeGps ? EvidenceCaptureMetadata.Create(null, EvidenceLocationSource.Manual, 20m, 20m, 4m) : null)]);
+        db.AddRange(legacy, IncidentCase.CreateUnassigned(incident, report, now),
+            new HuyCaseReportLink { Id = Guid.NewGuid(), ReportId = report, CaseId = incident, StartedAt = now });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
         var geometry = await CreatePublishedGeometryAsync(client, pm.UserName!, sup.UserName!, project, metricSrid == 0 ? 32648 : metricSrid);
         await LoginAsync(client, sup.UserName!);
-        using var caseRead = await client.GetAsync($"/api/v1/cases/{incident}");
-        using var triaged = await SendAsync(client, HttpMethod.Post, $"/api/v1/cases/{incident}/triage", new
-        { projectId = project, verificationMethod = "EXISTING_EVIDENCE", reason = "Matching pins", routeVersionId = geometry.Route, segmentSetId = geometry.Set, geometryVersion = geometry.Version },
-            Guid.NewGuid().ToString(), caseRead.Headers.ETag!.Tag);
-        Assert.Equal(HttpStatusCode.OK, triaged.StatusCode);
+        await AssignedCaseFixture.SeedAsync(sql, incident, project, geometry.Route, geometry.Set);
         var segments = await db.RoadSegments.Where(row => row.SegmentSetId == geometry.Set).OrderBy(row => row.Sequence).Select(row => row.Id).ToArrayAsync();
         Assert.Equal(3, segments.Length);
         var targetIds = new List<Guid>();

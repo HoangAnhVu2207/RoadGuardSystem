@@ -4,13 +4,15 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.DTOs.Cases;
 using RoadGuardSystem.DTOs.Reports;
 using RoadGuardSystem.Repositories.Cases;
+using RoadGuardSystem.Repositories.Files;
 using RoadGuardSystem.Repositories.Storage;
 using RoadGuardSystem.Services.Cases;
 using RoadGuardSystem.Services.Authorization;
 
 namespace RoadGuardSystem.Services.Implementations.Cases;
 
-public sealed class CaseReportDetailsService(ICaseReportDetailsRepository repository, IProjectScopeGuard scope) : ICaseReportDetailsService
+public sealed class CaseReportDetailsService(ICaseReportDetailsRepository repository, IProjectScopeGuard scope,
+    IUploadRepository files, TimeProvider clock) : ICaseReportDetailsService
 {
     public async Task<CaseReportDetailResult> ReadAsync(Guid actor, UserRoleCode role, Guid caseId, int limit,
         string? cursor, CancellationToken token)
@@ -53,6 +55,27 @@ public sealed class CaseReportDetailsService(ICaseReportDetailsRepository reposi
             return new(200, Page: new(items, next));
         }
         catch (CaseWorkflowException exception) { return new(exception.Status, exception.Code); }
+    }
+
+    public async Task<CasePreviewResult> PreviewAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId,
+        Guid fileId, CasePreviewGrant? grant, CancellationToken token)
+    {
+        if (role != UserRoleCode.Supervisor) return new(403, "access_forbidden");
+        if (caseId == Guid.Empty || reportId == Guid.Empty || fileId == Guid.Empty) return new(400, "bad_request");
+        try
+        {
+            var file = await repository.PreviewAsync(actor, role, caseId, reportId, fileId,
+                async (project, ct) => await scope.AuthorizeAsync(actor, role, project, ct) is not null, token);
+            if (grant is null) return new(200, MediaType: file.MediaType, Version: file.Version);
+            if (grant.Version != file.Version || clock.GetUtcNow() >= grant.ExpiresAt) return new(404, "not_found");
+
+            // The scope check commits before the object store is contacted.
+            var stream = await files.OpenFileAsync(file.ObjectKey, token);
+            return new(200, MediaType: file.MediaType, Stream: stream);
+        }
+        catch (CaseWorkflowException exception) when (exception.Status == 412) { return new(404, "not_found"); }
+        catch (CaseWorkflowException exception) { return new(exception.Status, exception.Code); }
+        catch (FileStorageException) { return new(503, "service_unavailable"); }
     }
 
     public async Task<CaseReportDetailResult> DownloadAsync(Guid actor, UserRoleCode role, Guid caseId,

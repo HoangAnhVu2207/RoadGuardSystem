@@ -270,20 +270,13 @@ public sealed class CaseContractWireAcceptanceTests(AuthenticationSqlServerFixtu
     private async Task<Graph> Prepare()
     {
         var pm = await sql.CreateUserAsync("CASE-WIRE-PM-" + Guid.NewGuid().ToString("N"), "Current1!", UserRoleCode.ProjectManager);
-        var supervisor = await sql.CreateUserAsync("CASE-WIRE-SUP-" + Guid.NewGuid().ToString("N"), "Current1!", UserRoleCode.Supervisor);
         var reporter = await sql.CreateUserAsync("CASE-WIRE-REPORTER-" + Guid.NewGuid().ToString("N"), "Current1!", UserRoleCode.Reporter);
         var project = Guid.NewGuid(); await using var db = sql.CreateDbContext();
         db.Projects.Add(Project.Create(project, "CW-" + Guid.NewGuid().ToString("N"), "Case contract", null, 32648, new(2026, 1, 1), new(2027, 1, 1), DateTimeOffset.UtcNow));
         db.ProjectMembers.Add(ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), project, pm.Id, new(2026, 1, 1))); await db.SaveChangesAsync();
         var a = await Intake(reporter.Id); var b = await Intake(reporter.Id);
-        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString); using var sup = await Client(factory, supervisor.Email!, false);
         foreach (var id in new[] { a.Case, b.Case })
-        {
-            using var read = await sup.GetAsync($"/api/v1/cases/{id}"); Assert.Equal(HttpStatusCode.OK, read.StatusCode);
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/cases/{id}/triage") { Content = JsonContent.Create(new { projectId = project, verificationMethod = "EXISTING_EVIDENCE", reason = "Source-backed setup" }) };
-            request.Headers.Add("If-Match", read.Headers.ETag!.Tag); request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
-            using var triage = await sup.SendAsync(request); Assert.Equal(HttpStatusCode.OK, triage.StatusCode);
-        }
+            await AssignedCaseFixture.SeedAsync(sql, id, project);
         return new(pm.Id, pm.Email!, project, a.Report, b.Report, a.Case, b.Case, a.Evidence);
     }
 

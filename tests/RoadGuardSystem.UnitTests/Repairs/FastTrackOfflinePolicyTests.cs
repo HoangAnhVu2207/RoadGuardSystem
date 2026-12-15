@@ -6,6 +6,21 @@ namespace RoadGuardSystem.UnitTests.Repairs;
 public sealed class FastTrackOfflinePolicyTests
 {
     [Theory]
+    [InlineData(48, 40, null, 40)]
+    [InlineData(31, 40, null, 31)]
+    [InlineData(48, 18, null, 18)]
+    [InlineData(48, 40, 27, 27)]
+    [InlineData(48, 40, 49, 40)]
+    public void NewlyIssuedAuthorityUsesEarliestExpiryWithoutTwentyFourHourCap(
+        int taskHours, int warrantyHours, int? policyHours, int expectedHours)
+    {
+        var issuedAt = new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.Zero);
+        var policyValidUntil = policyHours is int hours ? issuedAt.AddHours(hours) : (DateTimeOffset?)null;
+        Assert.Equal(issuedAt.AddHours(expectedHours),
+            FastTrackPolicyTime.ExecutionDeadline(issuedAt.AddHours(taskHours), issuedAt.AddHours(warrantyHours), policyValidUntil));
+    }
+
+    [Theory]
     [InlineData(0, 0, 0, 0, true)]
     [InlineData(10, 59, 1, 50, true)]
     [InlineData(-1, 10, 0, 1, false)]

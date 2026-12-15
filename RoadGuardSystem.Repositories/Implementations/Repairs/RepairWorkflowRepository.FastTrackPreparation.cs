@@ -35,14 +35,13 @@ public sealed partial class RepairWorkflowRepository
             row.Permission == RepairTaskMode.ConditionalFastTrack, token);
         if (authorization is null || authorization.IssuedAt > request.IssuedAt)
             throw new OfflineAdmissionRejectedException(409, "fast_track_offline_authority_not_activated");
-        var entitlementEndsAt = authorization.ExpiresAt is { } currentExpiry && currentExpiry < mapping.ApplicableToUtc
-            ? currentExpiry : mapping.ApplicableToUtc;
-        var executionExpiresAt = FastTrackOfflineAuthority.ExecutionDeadline(request.IssuedAt, task.DueAt, entitlementEndsAt);
+        // Legacy first-start expiry belongs to the original authorization path. The new snapshot pins its own deadline.
+        var executionExpiresAt = FastTrackPolicyTime.ExecutionDeadline(task.DueAt, mapping.ApplicableToUtc);
         if (executionExpiresAt <= request.IssuedAt)
             throw new OfflineAdmissionRejectedException(409, "fast_track_offline_execution_expired");
         return new(authorization.Id, item.ProjectId, request.SnapshotId, binding.TaskId, item.Id, binding.Id,
             binding.AssignmentId, binding.CrewId, request.DeviceRegistrationId, policy.Id, policyHash, binding.ChecklistVersion,
             binding.LocationVersion, mapping.Id, RoadCoverageResolver.Hash(mapping), request.IssuedAt, executionExpiresAt,
-            FastTrackOfflineAuthority.SyncDeadline(executionExpiresAt));
+            SyncDueAt: null, TaskDueAt: task.DueAt);
     }
 }

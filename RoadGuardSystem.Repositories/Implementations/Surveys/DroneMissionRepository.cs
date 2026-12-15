@@ -1,0 +1,281 @@
+using System.Data;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.BusinessObjects.Cases;
+using RoadGuardSystem.BusinessObjects.Surveys;
+using RoadGuardSystem.DTOs.Surveys;
+using RoadGuardSystem.Repositories.Implementations.Inspections;
+using RoadGuardSystem.Repositories.Models.Huy01;
+using RoadGuardSystem.Repositories.Surveys;
+
+namespace RoadGuardSystem.Repositories.Implementations.Surveys;
+
+public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimeProvider clock) : IDroneMissionRepository
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private const int MaxRows = 200;
+
+    private sealed record Leg(Guid LegId, decimal FromM, decimal ToM, string StripId, Guid? ParentLegId = null)
+    {
+        public DroneLegPlan Plan() => new(LegId, StripId, new(FromM, ToM));
+    }
+
+    private sealed record Snapshot(CrewTaskRouteSnapshot Route, Leg[] Legs, DroneRequiredCell[] Cells,
+        MeasuredPoint[] MeasurePoints, int? ProjectionSrid, ProjectionLimits? ProjectionLimits);
+    private sealed record MeasuredPoint(decimal MeasureM, decimal Longitude, decimal Latitude);
+    private sealed record ProjectionLimits(double MaxCrossTrackM, double MaxSampleDistanceM, double MaxMeasureStepM, double BranchAmbiguityM);
+    private sealed record Mission(Guid Id, Guid ProjectId, Guid RouteId, Guid OperatorId, Guid? DroneId, string State,
+        string? DeclineReason, string Snapshot, byte[] RowVersion);
+
+    private sealed record Receipt(string RequestHash, string Response, string Version);
+    private sealed record DroneItem(Guid DroneId, string DisplayName);
+
+    public Task<DroneMissionResult> OfferAsync(DroneMissionActor actor, Guid project, DroneMissionOffer input,
+        DroneMissionCommand command, CancellationToken ct) => Write(actor, project, Guid.Empty, "W32", input, command,
+        async (_, token) =>
+        {
+            if (input.RouteId == Guid.Empty || input.OperatorId == Guid.Empty || string.IsNullOrWhiteSpace(input.GeometryVersion) ||
+                input.GeometryVersion.Length > 128 || input.Legs is not { Length: > 0 and <= MaxRows } ||
+                input.VerificationTargets is not { Length: <= MaxRows } ||
+                input.Legs.Any(l => l is null || !ValidRange(l.FromM, l.ToM) || string.IsNullOrWhiteSpace(l.StripId) || l.StripId.Length > 64) ||
+                input.VerificationTargets.Any(v => v is null || v.PointId == Guid.Empty || v.CaseId == Guid.Empty || v.ReportId == Guid.Empty) ||
+                input.VerificationTargets.Select(v => v.PointId).Distinct().Count() != input.VerificationTargets.Length)
+                throw new DroneMissionException(422, "invalid_scope");
+
+            var route = await CrewTaskRouteResolver.ReadAsync(db, project, input.RouteId, token)
+                ?? throw new DroneMissionException(404, "not_found");
+            if (!string.Equals(route.GeometryVersion, input.GeometryVersion, StringComparison.Ordinal))
+                throw new DroneMissionException(409, "geometry_changed");
+            if (!await CrewTaskRouteResolver.EligibleAssignees(db, project, UserRoleCode.DroneOperator, clock.GetUtcNow())
+                    .AnyAsync(op => op.Id == input.OperatorId, token))
+                throw new DroneMissionException(422, "operator_not_eligible");
+
+            var strips = await ReadStripsAsync(db, project, route.RouteId, route.GeometryVersion, token);
+            var cells = await Cells(route, strips, token);
+            var legs = input.Legs.Select(l => new Leg(l.LegId, l.FromM, l.ToM, l.StripId)).OrderBy(l => l.FromM).ThenBy(l => l.LegId).ToArray();
+            var sections = route.Sections.Select(s => new DronePlanSection(s.SectionId, s.RoadSectionVersionId,
+                new((decimal)s.FromM, (decimal)s.ToM))).ToArray();
+            if (!DroneMissionPlan.ValidatePlan(sections, cells, legs.Select(l => l.Plan()).ToArray()).IsValid)
+                throw new DroneMissionException(422, "invalid_scope");
+
+            var points = await db.Database.SqlQuery<MeasuredPoint>($"""
+                SELECT MeasureM, Longitude, Latitude FROM dbo.DroneRouteMeasurePoints
+                WHERE ProjectId={project} AND RouteId={route.RouteId} AND GeometryVersion={route.GeometryVersion}
+                """).OrderBy(p => p.MeasureM).ToArrayAsync(token);
+            var limits = await db.Database.SqlQuery<ProjectionLimits>($"""
+                SELECT MaxCrossTrackM, MaxSampleDistanceM, MaxMeasureStepM, BranchAmbiguityM FROM dbo.DroneRouteProjectionProfiles
+                WHERE ProjectId={project} AND RouteId={route.RouteId} AND GeometryVersion={route.GeometryVersion}
+                """).SingleOrDefaultAsync(token);
+            var srid = await db.Projects.Where(p => p.Id == project).Select(p => p.EngineeringUtmSrid).SingleAsync(token);
+
+            // The worker deserializes the measure step as a positive decimal.
+            if (srid is not int projectionSrid || limits is null ||
+                limits.MaxMeasureStepM is < 1e-28 or >= (double)decimal.MaxValue ||
+                !HasRouteProjection(points, projectionSrid, sections[^1].Range.ToM))
+                throw new DroneMissionException(422, "route_projection_unavailable");
+
+            var id = Guid.NewGuid();
+            var json = JsonSerializer.Serialize(new Snapshot(route, legs, cells, points, srid, limits), Json);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT dbo.DroneMissions(Id,ProjectId,RouteId,OperatorId,State,Snapshot)
+                VALUES({id},{project},{route.RouteId},{input.OperatorId},N'OFFERED',{json})
+                """, token);
+            foreach (var target in input.VerificationTargets.OrderBy(t => t.PointId))
+                await BindPoint(project, id, target, route, token);
+            var row = await RequiredMission(project, id, token);
+            return new(201, Basic(row, legs), Version(row));
+        }, ct);
+
+    public Task<DroneMissionResult> RespondAsync(DroneMissionActor actor, Guid project, Guid mission,
+        DroneMissionResponse input, DroneMissionCommand command, CancellationToken ct)
+        => Write(actor, project, mission, "M17", input, command, async (locked, token) =>
+        {
+            var row = locked!;
+            if (row.State != "OFFERED") throw new DroneMissionException(409, "invalid_state");
+            var reason = input.Reason?.Trim();
+            string next;
+            switch (input.Decision)
+            {
+                case "ACCEPT" when input.DroneId is Guid id && id != Guid.Empty && input.Reason is null:
+                    if (!await db.DroneDevices.FromSqlInterpolated($"SELECT * FROM dbo.DroneDevices WITH (HOLDLOCK) WHERE Id={id}")
+                            .AnyAsync(d => d.Status == DroneDeviceStatus.Active, token))
+                        throw new DroneMissionException(422, "drone_not_eligible");
+                    next = "ACCEPTED";
+                    break;
+                case "DECLINE" when input.DroneId is null && reason is { Length: > 0 and <= 1000 }:
+                    next = "DECLINED";
+                    break;
+                default:
+                    throw new DroneMissionException(422, "invalid_response");
+            }
+
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE dbo.DroneMissions SET State={next},DroneId={input.DroneId},DeclineReason={reason} WHERE Id={mission}
+                """, token);
+            if (next == "DECLINED")
+                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.DroneMissionTargets SET IsCurrent=0 WHERE MissionId={mission}", token);
+            var saved = await RequiredMission(project, mission, token);
+            return new(200, Basic(saved, ReadSnapshot(saved).Legs), Version(saved));
+        }, ct);
+
+    public Task<DroneMissionResult> ListAsync(DroneMissionActor actor, Guid? project, Guid? after, int limit, CancellationToken ct)
+        => Transaction(async token =>
+        {
+            if (project is Guid id) await GuardProject(actor, id, token);
+            else await GuardActor(actor, token);
+            var missions = project is Guid projectId
+                ? db.Database.SqlQuery<Mission>($"SELECT * FROM dbo.DroneMissions WHERE ProjectId={projectId}")
+                : db.Database.SqlQuery<Mission>($"""
+                    SELECT m.* FROM dbo.DroneMissions m
+                    WHERE m.OperatorId={actor.Id} AND EXISTS
+                    (SELECT 1 FROM dbo.ProjectMembers p WHERE p.UserId={actor.Id} AND p.ProjectId=m.ProjectId
+                     AND p.RoleCode={actor.Role.ToDbCode()} AND p.Status={(byte)ProjectMemberStatus.Active}
+                     AND p.ValidFrom<={Today} AND (p.ValidTo IS NULL OR p.ValidTo>={Today}))
+                    """);
+            if (after is Guid cursor) missions = missions.Where(m => m.Id.CompareTo(cursor) > 0);
+            var rows = await missions.OrderBy(m => m.Id).Take(limit + 1).ToArrayAsync(token);
+            return Page(rows, limit, row => row.Id, row => new
+            {
+                missionId = row.Id, row.ProjectId, row.RouteId, row.State, row.OperatorId, row.DeclineReason,
+                legs = ReadSnapshot(row).Legs, version = Version(row)
+            });
+        }, ct);
+
+    public Task<DroneMissionResult> DronesAsync(DroneMissionActor actor, Guid project, Guid mission, Guid? after, int limit,
+        CancellationToken ct) => Transaction(async token =>
+    {
+        var row = await AuthorizedMission(actor, project, mission, token);
+        var query = db.DroneDevices.AsNoTracking().Where(d => d.Status == DroneDeviceStatus.Active && row.State == "OFFERED");
+        if (after is Guid cursor) query = query.Where(d => d.Id.CompareTo(cursor) > 0);
+        var result = await query.OrderBy(d => d.Id).Select(d => new { d.Id, d.Model, d.SerialNo }).Take(limit + 1).ToArrayAsync(token);
+        return Page(result, limit, d => d.Id, d =>
+        {
+            var suffix = d.SerialNo.Length > 6 ? d.SerialNo[^6..] : d.SerialNo;
+            return new DroneItem(d.Id, $"{d.Model ?? "Drone"} · {suffix} · {d.Id.ToString("N")[..8]}");
+        });
+    }, ct);
+
+    private Task<DroneMissionResult> Write<T>(DroneMissionActor actor, Guid project, Guid mission, string operation, T input,
+        DroneMissionCommand command, Func<Mission?, CancellationToken, Task<DroneMissionResult>> change, CancellationToken ct)
+        => Transaction(async token =>
+        {
+            Mission? row = null;
+            if (mission != Guid.Empty) row = await AuthorizedMission(actor, project, mission, token);
+            else await GuardProject(actor, project, token);
+            var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(input, Json)));
+            var receipt = await db.Database.SqlQuery<Receipt>($"""
+                SELECT RequestHash,Response,Version FROM dbo.DroneMissionReceipts WITH(UPDLOCK,HOLDLOCK)
+                WHERE ActorId={actor.Id} AND ProjectId={project} AND Operation={operation} AND ResourceId={mission}
+                AND RequestKey={command.Key}
+                """).SingleOrDefaultAsync(token);
+            if (receipt is not null)
+            {
+                if (receipt.RequestHash != hash) throw new DroneMissionException(409, "idempotency_conflict");
+                return new(operation == "W32" ? 201 : operation == "M18" ? 202 : 200,
+                    JsonSerializer.Deserialize<JsonElement>(receipt.Response, Json), receipt.Version);
+            }
+            if (row is not null && command.Version != Version(row)) throw new DroneMissionException(412, "stale_version");
+            var result = await change(row, token);
+            var payload = JsonSerializer.Serialize(result.Payload, Json);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT dbo.DroneMissionReceipts(ActorId,ProjectId,Operation,ResourceId,RequestKey,RequestHash,Response,Version)
+                VALUES({actor.Id},{project},{operation},{mission},{command.Key},{hash},{payload},{result.Version})
+                """, token);
+            return result;
+        }, ct);
+
+    private Task<DroneMissionResult> Transaction(Func<CancellationToken, Task<DroneMissionResult>> action, CancellationToken ct)
+        => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            if (!await IsAvailableAsync(db, ct)) throw new DroneMissionException(503, "service_unavailable");
+            var result = await action(ct);
+            await transaction.CommitAsync(ct);
+            return result;
+        });
+
+    private async Task<Mission> AuthorizedMission(DroneMissionActor actor, Guid project, Guid mission, CancellationToken ct)
+    {
+        await GuardProject(actor, project, ct);
+        var row = await RequiredMission(project, mission, ct);
+        if (actor.Role == UserRoleCode.DroneOperator && row.OperatorId != actor.Id)
+            throw new DroneMissionException(404, "not_found");
+        return row;
+    }
+
+    private async Task GuardProject(DroneMissionActor actor, Guid project, CancellationToken ct)
+    {
+        if (!await CrewTaskRouteResolver.EligibleAssignees(db, project, actor.Role, clock.GetUtcNow()).AnyAsync(p => p.Id == actor.Id, ct))
+            throw new DroneMissionException(403, "access_forbidden");
+    }
+
+    private async Task GuardActor(DroneMissionActor actor, CancellationToken ct)
+    {
+        if (!await db.Users.AnyAsync(u => u.Id == actor.Id && u.RoleCode == actor.Role && u.Status == UserStatus.Active
+                && !u.MustChangePassword && db.Roles.Any(r => r.Code == actor.Role && r.IsActive), ct))
+            throw new DroneMissionException(403, "access_forbidden");
+    }
+
+    private async Task<Mission> RequiredMission(Guid project, Guid mission, CancellationToken ct)
+        => await db.Database.SqlQuery<Mission>($"SELECT * FROM dbo.DroneMissions WITH(UPDLOCK,HOLDLOCK) WHERE ProjectId={project} AND Id={mission}")
+            .SingleOrDefaultAsync(ct) ?? throw new DroneMissionException(404, "not_found");
+
+    private async Task BindPoint(Guid project, Guid mission, DroneVerificationTarget target, CrewTaskRouteSnapshot route, CancellationToken ct)
+    {
+        if (!await ReporterVerificationPoint.IsAvailableAsync(db, ct)) throw new DroneMissionException(503, "service_unavailable");
+        var routeSections = route.Sections.Select(s => s.RoadSectionVersionId).ToArray();
+        var valid = await (from p in db.Set<ReporterVerificationPoint>()
+                           join report in db.Set<HuyCaseReportLink>() on new { p.CaseId, p.ReportId } equals new { report.CaseId, report.ReportId }
+                           join incident in db.IncidentCases on p.CaseId equals incident.Id
+                           where p.Id == target.PointId && p.ProjectId == project && p.CaseId == target.CaseId && p.ReportId == target.ReportId
+                               && report.EndedAt == null && incident.ProjectId == project && routeSections.Contains(p.RoadSectionVersionId)
+                               && (incident.Status == IncidentCaseStatus.Open || incident.Status == IncidentCaseStatus.AwaitingEvidence)
+                           select p.Id).AnyAsync(ct);
+        if (!valid) throw new DroneMissionException(422, "invalid_scope");
+        if (await db.Database.SqlQuery<int>($"""
+                SELECT 1 AS [Value] FROM dbo.DroneMissionTargets WITH(UPDLOCK,HOLDLOCK)
+                WHERE ProjectId={project} AND PointId={target.PointId} AND IsCurrent=1
+                """).AnyAsync(ct))
+            throw new DroneMissionException(409, "source_conflict");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT dbo.DroneMissionTargets(MissionId,ProjectId,CaseId,ReportId,PointId)
+            VALUES({mission},{project},{target.CaseId},{target.ReportId},{target.PointId})
+            """, ct);
+    }
+
+    private static async Task<bool> IsAvailableAsync(RoadGuardDbContext db, CancellationToken ct)
+        => await db.Database.SqlQueryRaw<int>("""
+            SELECT CASE WHEN OBJECT_ID(N'dbo.DroneMissions',N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.DroneRouteMeasurePoints',N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.DroneRouteProjectionProfiles',N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.DroneMissionTargets',N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.DroneMissionReceipts',N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.DroneMissionClips',N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.DroneMissionUploadFiles',N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.DroneStripConfirmations',N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.DroneSupplementRequests',N'U') IS NOT NULL
+                THEN 1 ELSE 0 END AS [Value]
+            """).SingleAsync(ct) == 1;
+
+    public static async Task<DroneRouteStrip[]> ReadStripsAsync(RoadGuardDbContext db, Guid project, Guid route, string version, CancellationToken ct)
+        => await db.Database.SqlQueryRaw<int>("SELECT CASE WHEN OBJECT_ID(N'dbo.DroneRouteStrips',N'U') IS NULL THEN 0 ELSE 1 END AS [Value]")
+            .SingleAsync(ct) == 0 ? [] : await db.Database.SqlQuery<DroneRouteStrip>($"""
+                SELECT SectionId,StripId,FromM,ToM,ReverseSection FROM dbo.DroneRouteStrips
+                WHERE ProjectId={project} AND RouteId={route} AND GeometryVersion={version}
+                """).OrderBy(s => s.FromM).ThenBy(s => s.StripId).ToArrayAsync(ct);
+
+    private static Snapshot ReadSnapshot(Mission row) => JsonSerializer.Deserialize<Snapshot>(row.Snapshot, Json)
+        ?? throw new DroneMissionException(503, "service_unavailable");
+    private DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+    private static string Version(Mission row) => Convert.ToBase64String(row.RowVersion);
+    private static bool ValidRange(decimal from, decimal to) => from >= 0 && to > from &&
+        to <= 999_999_999_999_999m && decimal.Round(from, 3) == from && decimal.Round(to, 3) == to;
+    private static object Basic(Mission row, Leg[] legs) => new
+    {
+        missionId = row.Id, row.RouteId, legs, row.State, version = Version(row)
+    };
+    private static DroneMissionResult Page<T, TItem>(T[] rows, int limit, Func<T, Guid> id, Func<T, TItem> select) =>
+        new(200, new { items = rows.Take(limit).Select(select).ToArray(), nextCursor = rows.Length > limit ? id(rows[limit - 1]).ToString("D") : null });
+}

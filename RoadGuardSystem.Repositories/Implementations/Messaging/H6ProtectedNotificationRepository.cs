@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Messaging;
 using RoadGuardSystem.Repositories.Idempotency;
+using RoadGuardSystem.Repositories.Implementations.Cases;
+using RoadGuardSystem.Repositories.Models.Huy01;
 
 namespace RoadGuardSystem.Repositories.Messaging;
 
@@ -24,7 +26,7 @@ public sealed partial class H6ProtectedNotificationRepository : INotificationRep
         {
             var row = await Visible(recipientUserId, role).AsNoTracking().SingleOrDefaultAsync(row => row.Id == notificationId, token);
             if (row is null) return null;
-            var view = View(row);
+            var view = (await AuthorizedViewsAsync(recipientUserId, [row], token))[0];
             var metadata = await ReadMetadataAsync([row], token);
             var priority = await ReadPrioritiesAsync([view.Id], clock.GetUtcNow().ToUniversalTime(), token);
             return view with { Priority = priority[view.Id], Metadata = metadata[view.Id] };
@@ -49,7 +51,8 @@ public sealed partial class H6ProtectedNotificationRepository : INotificationRep
             var now = clock.GetUtcNow().ToUniversalTime();
             var priorities = await ReadPrioritiesAsync(rows.Select(row => row.Id).ToArray(), now, token);
             var metadata = await ReadMetadataAsync(rows.ToArray(), token);
-            return new NotificationPageReadResult(rows.Select(row => View(row) with { Priority = priorities[row.Id], Metadata = metadata[row.Id] }).ToArray(),
+            var views = await AuthorizedViewsAsync(recipientUserId, rows, token);
+            return new NotificationPageReadResult(views.Select(view => view with { Priority = priorities[view.Id], Metadata = metadata[view.Id] }).ToArray(),
                 last?.OccurredAtUtc, last?.Id, now);
         }, () => new NotificationPageReadResult([], null, null, clock.GetUtcNow()), cancellationToken);
     }
@@ -73,7 +76,8 @@ public sealed partial class H6ProtectedNotificationRepository : INotificationRep
                     if (Convert.ToBase64String(notification.RowVersion) != expectedVersion)
                         return (Guid.NewGuid(), Serialize(NotificationMarkReadPersistenceStatus.StaleConcurrency, null, notificationId));
                     notification.MarkRead(clock.GetUtcNow()); await db.SaveChangesAsync(token);
-                    return (Guid.NewGuid(), Serialize(NotificationMarkReadPersistenceStatus.Success, View(notification), notificationId));
+                    return (Guid.NewGuid(), Serialize(NotificationMarkReadPersistenceStatus.Success,
+                        (await AuthorizedViewsAsync(recipientUserId, [notification], token))[0], notificationId));
                 }, cancellationToken, async token =>
                 {
                     var notification = await AuthorizedRowAsync(recipientUserId, notificationId, authenticatedRole, false, token);
@@ -151,9 +155,39 @@ public sealed partial class H6ProtectedNotificationRepository : INotificationRep
             !await db.Roles.AsNoTracking().AnyAsync(row => row.Code == user.RoleCode && row.IsActive, token)) return null;
         await db.ProjectMembers.FromSqlInterpolated($"SELECT * FROM [ProjectMembers] WITH (UPDLOCK,HOLDLOCK) WHERE [UserId]={actor} ORDER BY [ProjectId],[Id]")
             .AsNoTracking().ToListAsync(token);
+        reporterRequestsAvailable = user.RoleCode == UserRoleCode.Reporter &&
+            await ReporterSupplementRequest.IsAvailableAsync(db, token);
+        completedReports = [];
+        if (user.RoleCode == UserRoleCode.Reporter)
+        {
+            var candidates = await (from notice in db.Notifications
+                                    join report in db.Reports on notice.SourceEntityId equals report.Id
+                                    where notice.RecipientUserId == actor && report.ReporterUserId == actor &&
+                                        notice.SourceEntityType == "Report" && notice.EventType == ReporterRepairProgress.CompletionEvent
+                                    select report.Id).Distinct().ToArrayAsync(token);
+            var current = new List<Guid>();
+            foreach (var report in candidates)
+                if (await ReporterRepairProgress.PublishedAsync(db, report, token) is { Status: "ACCEPTED" })
+                    current.Add(report);
+            completedReports = current.ToArray();
+        }
         return user.RoleCode;
     }
-    private static NotificationReadView View(Notification row) => new(row.Id, row.Body, row.SourceEntityId, row.ReadAt != null, row.OccurredAtUtc, row.RowVersion);
+    private async Task<NotificationReadView[]> AuthorizedViewsAsync(Guid actor, IReadOnlyList<Notification> rows, CancellationToken token)
+    {
+        // Keep the request as the unique notification source. Reporter navigation opens its own report.
+        var requestIds = rows.Where(row => row.Id == row.SourceEntityId && row.RecipientUserId == actor &&
+            row.SourceEntityType == nameof(ReporterSupplementRequest) && row.EventType == ReporterSupplementRequest.NotificationEvent)
+            .Select(row => row.Id).ToArray();
+        Dictionary<Guid, Guid> reports = [];
+        if (reporterRequestsAvailable && requestIds.Length > 0)
+            reports = await (from request in db.Set<ReporterSupplementRequest>()
+                             join report in db.Reports on request.ReportId equals report.Id
+                             where requestIds.Contains(request.Id) && report.ReporterUserId == actor
+                             select new { request.Id, request.ReportId }).ToDictionaryAsync(r => r.Id, r => r.ReportId, token);
+        return rows.Select(row => new NotificationReadView(row.Id, row.Body, reports.GetValueOrDefault(row.Id, row.SourceEntityId),
+            row.ReadAt != null, row.OccurredAtUtc, row.RowVersion)).ToArray();
+    }
     // Preserve original internal JSON names so old readers can decode outcomes.
     private static string Serialize(NotificationMarkReadPersistenceStatus status, NotificationReadView? notification, Guid targetNotificationId)
         => JsonSerializer.Serialize(new StoredOutcome(status, notification, targetNotificationId));

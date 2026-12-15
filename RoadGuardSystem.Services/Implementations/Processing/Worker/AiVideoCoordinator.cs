@@ -469,7 +469,7 @@ public sealed class AiVideoCoordinator : IDisposable
     private static long AvailableSpoolBytes(string path) =>
         new DriveInfo(AiVideoSpoolVolume.ResolvePath(path, DriveInfo.GetDrives().Select(drive => drive.Name))).AvailableFreeSpace;
 
-    private static async Task CopySourceAsync(Stream source, Stream destination, long bytes, string sha256, CancellationToken ct)
+    internal static async Task CopySourceAsync(Stream source, Stream destination, long bytes, string sha256, CancellationToken ct)
     {
         if (bytes <= 0 || sha256 is null || !System.Text.RegularExpressions.Regex.IsMatch(sha256, "\\A[0-9a-f]{64}\\z")) throw new InvalidDataException("SOURCE_CHECKSUM_MISMATCH");
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256); var buffer = new byte[64 * 1024]; long copied = 0;

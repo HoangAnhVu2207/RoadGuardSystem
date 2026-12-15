@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Auditing;
+using RoadGuardSystem.BusinessObjects.Catalogs;
 using RoadGuardSystem.BusinessObjects.Defects;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Defects;
 using RoadGuardSystem.Repositories.Cases;
@@ -11,14 +12,21 @@ using RoadGuardSystem.Repositories.Models.Huy01;
 
 namespace RoadGuardSystem.Repositories.Implementations.Defects;
 
-public sealed class DefectWorkflowRepository(RoadGuardDbContext db) : IDefectWorkflowRepository
+public sealed partial class DefectWorkflowRepository(RoadGuardDbContext db) : IDefectWorkflowRepository
 {
-    public Task<DefectTypeOptionFact[]> ListActiveTypesAsync(CancellationToken token)
-        => db.DefectTypes.AsNoTracking()
-            .Where(type => type.IsActive)
-            .OrderBy(type => type.Code)
+    public async Task<DefectTypeOptionFact[]> ListActiveTypesAsync(CancellationToken token)
+    {
+        var codes = FixedDefectCatalog.Codes.ToArray();
+        var options = await db.DefectTypes.AsNoTracking()
+            .Where(type => type.IsActive && codes.Contains(type.Code))
             .Select(type => new DefectTypeOptionFact(type.Code, type.Name))
             .ToArrayAsync(token);
+
+        // SQL collation can admit legacy spellings, so enforce exact codes on read.
+        return options.Where(option => FixedDefectCatalog.Contains(option.Code))
+            .OrderBy(option => option.Code, StringComparer.Ordinal)
+            .ToArray();
+    }
 
     public Task<DefectViewFact?> ReadAsync(Guid project, Guid defect,
         Func<CancellationToken, Task> guard, CancellationToken token)

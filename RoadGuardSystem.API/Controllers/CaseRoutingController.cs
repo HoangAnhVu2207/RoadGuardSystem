@@ -55,6 +55,70 @@ public sealed class CaseRoutingController(IRoutingMapService service) : Controll
         return Result(await service.CandidatesAsync(actor, role, caseId, reportId, evidenceId, limit, cursor, cancellationToken));
     }
 
+    [HttpGet("projects/{projectId:guid}/verification-inbox"), WebCookieEligible]
+    [ProducesResponseType<ReporterVerificationInboxPage>(200)]
+    public async Task<IActionResult> VerificationInbox(Guid projectId, [FromQuery] int limit = 50,
+        [FromQuery] string? cursor = null, CancellationToken token = default)
+    {
+        if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
+        Response.Headers.CacheControl = "private, no-store";
+        return Result(await service.VerificationInboxAsync(actor, role, projectId, limit, cursor, token));
+    }
+
+    [HttpGet("cases/{caseId:guid}/verification"), WebCookieEligible]
+    [ProducesResponseType<ReporterVerificationView>(200)]
+    public async Task<IActionResult> Verification(Guid caseId, CancellationToken token)
+    {
+        if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
+        Response.Headers.CacheControl = "private, no-store";
+        var result = await service.VerificationAsync(actor, role, caseId, token);
+        if (result.Value is ReporterVerificationView view) Response.Headers.ETag = $"\"{view.Version}\"";
+        return Result(result);
+    }
+
+    [HttpGet("routing-inbox"), WebCookieEligible]
+    [ProducesResponseType<ReporterRoutingInboxPage>(200)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    public async Task<IActionResult> ReporterInbox([FromQuery] int limit = 50, [FromQuery] string? cursor = null,
+        CancellationToken token = default)
+    {
+        if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
+        Response.Headers.CacheControl = "private, no-store";
+        return Result(await service.ReporterInboxAsync(actor, role, limit, cursor, token));
+    }
+
+    [HttpGet("cases/{caseId:guid}/routing"), WebCookieEligible]
+    [ProducesResponseType<ReporterRoutingAssessment>(200)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    public async Task<IActionResult> AssessReporter(Guid caseId, [FromQuery] Guid reportId, CancellationToken token)
+    {
+        if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
+        Response.Headers.CacheControl = "private, no-store";
+        var result = await service.AssessReporterAsync(actor, role, caseId, reportId, token);
+        if (result.Value is ReporterRoutingAssessment assessment) Response.Headers.ETag = $"\"{assessment.Version}\"";
+        return Result(result);
+    }
+
+    [HttpPost("cases/{caseId:guid}/route"), WebCookieEligible]
+    [ProducesResponseType<ReporterRoutingAssigned>(200)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    [ProducesResponseType<ProblemDetails>(409)]
+    [ProducesResponseType<ProblemDetails>(412)]
+    [ProducesResponseType<ProblemDetails>(422)]
+    [ProducesResponseType<ProblemDetails>(428)]
+    public async Task<IActionResult> AssignReporter(Guid caseId, ReporterRoutingAssignment request, CancellationToken token)
+    {
+        if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
+        if (ReadWriteHeaders(out var expected, out var key) is { } error) return error;
+        var result = await service.AssignReporterAsync(actor, role, caseId, expected, request, key, Correlation(), token);
+        if (result.Value is ReporterRoutingAssigned assigned) Response.Headers.ETag = $"\"{assigned.Version}\"";
+        return Result(result);
+    }
+
     [HttpGet("cases/{caseId:guid}/routing-decisions"), WebCookieEligible]
     [ProducesResponseType<RoutingDecisionPage>(200)]
     [ProducesResponseType<ProblemDetails>(400)]
@@ -79,19 +143,29 @@ public sealed class CaseRoutingController(IRoutingMapService service) : Controll
     public async Task<IActionResult> Decide(Guid caseId, CaseRoutingDecisionDto request, CancellationToken cancellationToken)
     {
         if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
-        if (Request.Headers.IfMatch.Count > 1 || Request.Headers["Idempotency-Key"].Count > 1) return Error(400, "validation_error");
-        var match = Request.Headers.IfMatch.ToString();
-        var key = Request.Headers["Idempotency-Key"].ToString();
-        if (match.Length == 0 || key.Length == 0) return Error(428, "precondition_required");
-        if (match.Length < 3 || match[0] != '"' || match[^1] != '"') return Error(400, "validation_error");
-        try { if (Convert.FromBase64String(match[1..^1]).Length != 8) return Error(400, "validation_error"); }
-        catch (FormatException) { return Error(400, "validation_error"); }
-        var correlation = Guid.TryParse(HttpContext.Items[CorrelationIdMiddleware.CorrelationIdItemKey]?.ToString(), out var value) ? value : (Guid?)null;
-        var result = await service.DecideAsync(actor, role, caseId, match[1..^1], key,
-            new(request.Outcome, request.Reason, request.ReportId, request.EvidenceId, request.RoutingEvaluationVersion, request.Attestation), correlation, cancellationToken);
+        if (ReadWriteHeaders(out var expected, out var key) is { } error) return error;
+        var result = await service.DecideAsync(actor, role, caseId, expected, key,
+            new(request.Outcome, request.Reason, request.ReportId, request.EvidenceId, request.RoutingEvaluationVersion, request.Attestation), Correlation(), cancellationToken);
         if (result.Value is RoutingWriteView write) Response.Headers.ETag = $"\"{write.CaseVersion}\"";
         return Result(result);
     }
+
+    private ObjectResult? ReadWriteHeaders(out string expected, out string key)
+    {
+        expected = "";
+        key = Request.Headers["Idempotency-Key"].ToString();
+        var match = Request.Headers.IfMatch.ToString();
+        if (Request.Headers.IfMatch.Count > 1 || Request.Headers["Idempotency-Key"].Count > 1) return Error(400, "validation_error");
+        if (match.Length == 0 || key.Length == 0) return Error(428, "precondition_required");
+        if (match.Length < 3 || match[0] != '"' || match[^1] != '"') return Error(400, "validation_error");
+        expected = match[1..^1];
+        try { if (Convert.FromBase64String(expected).Length != 8) return Error(400, "validation_error"); }
+        catch (FormatException) { return Error(400, "validation_error"); }
+        return null;
+    }
+
+    private Guid? Correlation() => Guid.TryParse(
+        HttpContext.Items[CorrelationIdMiddleware.CorrelationIdItemKey]?.ToString(), out var value) ? value : null;
 
     private IActionResult Result(RoutingResult result) => result.Status == 200 ? Ok(result.Value) : Error(result.Status, result.Code!);
     private bool Actor(out Guid actor, out UserRoleCode role)

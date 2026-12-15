@@ -55,6 +55,7 @@ public sealed class FieldDueAtHttpTests(AuthenticationSqlServerFixture sql) : IC
         Guid? policyId = null;
         if (mode == "FAST_TRACK")
         {
+            await RoadGuardSystem.TestFixtures.FixedDefectCatalogFixture.SeedAsync(db);
             var type = await db.Defects.Where(x => x.Id == source.Defect).Select(x => x.DefectTypeCode).SingleAsync();
             var policies = $"/api/v1/projects/{source.Project}/repair-policies";
             using var draftResponse = await Post(pm, policies + "/drafts", new { defectTypeCode = type, checklistVersion = "due-v1", measurements = Array.Empty<object>(), stopConditions = Array.Empty<string>(), reason = "TEST_ONLY" });

@@ -42,6 +42,17 @@ public sealed class IncidentCase
 
     public void Triage(Guid projectId, CaseVerificationMethod verificationMethod, string reason, DateTimeOffset triagedAt)
     {
+        if (verificationMethod == CaseVerificationMethod.Unknown || !Enum.IsDefined(verificationMethod))
+        {
+            throw new ArgumentOutOfRangeException(nameof(verificationMethod));
+        }
+
+        AssignProject(projectId, reason, triagedAt);
+        VerificationMethod = verificationMethod;
+    }
+
+    public void AssignProject(Guid projectId, string reason, DateTimeOffset triagedAt)
+    {
         if (Status != IncidentCaseStatus.Unassigned)
         {
             throw new InvalidOperationException("Only an unassigned case can be triaged.");
@@ -52,15 +63,9 @@ public sealed class IncidentCase
             throw new ArgumentException("Project identifier must not be empty.", nameof(projectId));
         }
 
-        if (verificationMethod == CaseVerificationMethod.Unknown || !Enum.IsDefined(verificationMethod))
-        {
-            throw new ArgumentOutOfRangeException(nameof(verificationMethod));
-        }
-
         var normalizedReason = CaseConclusion.NormalizeReason(reason);
         var normalizedTriagedAt = triagedAt.ToUniversalTime();
         ProjectId = projectId;
-        VerificationMethod = verificationMethod;
         TriageReason = normalizedReason;
         TriagedAt = normalizedTriagedAt;
         Status = IncidentCaseStatus.Open;

@@ -17,7 +17,8 @@ public sealed class ReporterLifecycleException(int status, string code) : Except
     public string Code { get; } = code;
 }
 
-public sealed class ReporterLifecycleRepository(RoadGuardDbContext db, IReporterReportRepository intake) : IReporterLifecycleRepository
+public sealed partial class ReporterLifecycleRepository(RoadGuardDbContext db, IReporterReportRepository intake,
+    RoadGuardSystem.Repositories.Cases.ICaseWorkflowRepository? cases = null) : IReporterLifecycleRepository
 {
     public Task<OwnReportFact> ReadAsync(Guid actorId, Guid reportId, CancellationToken ct)
         => InReadTransactionAsync(async () => { await GuardAsync(actorId, reportId, [], ct); return await ProjectAsync(reportId, ct); }, ct);
@@ -60,17 +61,43 @@ public sealed class ReporterLifecycleRepository(RoadGuardDbContext db, IReporter
         await intake.EnsureCurrentReceiptAccessAsync(actorId, [], ct);
         if (!await db.Reports.AsNoTracking().AnyAsync(r => r.Id == reportId && r.ReporterUserId == actorId, ct))
             throw new ReporterLifecycleException(404, "not_found");
-        var link = await db.Set<HuyCaseReportLink>().AsNoTracking().SingleAsync(l => l.ReportId == reportId && l.EndedAt == null, ct);
+        var link = await db.Set<HuyCaseReportLink>().AsNoTracking().SingleOrDefaultAsync(l => l.ReportId == reportId && l.EndedAt == null, ct)
+            ?? throw new ReporterLifecycleException(412, "concurrency_conflict");
         await LockAsync("SELECT CAST(COUNT(*) AS int) AS [Value] FROM [IncidentCases] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={0}", link.CaseId, ct);
         await GuardAsync(actorId, reportId, evidence, ct);
-        if (!await db.Set<HuyCaseReportLink>().AsNoTracking().AnyAsync(l => l.ReportId == reportId && l.CaseId == link.CaseId && l.EndedAt == null, ct))
+        if (!await db.Set<HuyCaseReportLink>().AsNoTracking().AnyAsync(l => l.Id == link.Id && l.ReportId == reportId && l.CaseId == link.CaseId && l.EndedAt == null, ct))
             throw new ReporterLifecycleException(412, "concurrency_conflict");
         var report = await db.Reports.Include(r => r.Supplements).ThenInclude(s => s.Evidence).SingleAsync(r => r.Id == reportId, ct);
         if (Convert.ToBase64String(db.Entry(report).Property<byte[]>("RowVersion").CurrentValue!) != expectedVersion)
             throw new ReporterLifecycleException(412, "concurrency_conflict");
         var incident = await db.IncidentCases.SingleAsync(c => c.Id == link.CaseId, ct);
         var now = DateTimeOffset.UtcNow;
-        report.AddSupplement(Guid.NewGuid(), description, evidence, now);
+        if (!incident.ActiveReportIds.Contains(reportId)) throw new ReporterLifecycleException(409, "reference_scope_conflict");
+        // After W08, changing the report version would invalidate the dispatched verification point.
+        if (incident.ProjectId.HasValue && await ReporterVerificationPoint.IsAvailableAsync(db, ct) &&
+            await db.Set<ReporterVerificationPoint>().AnyAsync(p => p.CaseId == incident.Id && p.ReportId == reportId, ct))
+            throw new ReporterLifecycleException(409, "reference_scope_conflict");
+        var supplementId = Guid.NewGuid();
+        var replacePin = false;
+        if (await ReporterSupplementRequest.IsAvailableAsync(db, ct))
+        {
+            var pending = await db.Set<ReporterSupplementRequest>().SingleOrDefaultAsync(r => r.ReportId == reportId && r.FulfilledAt == null, ct);
+            if (pending is not null)
+            {
+                if (pending.CaseId != incident.Id || incident.ProjectId is not null || incident.Status != IncidentCaseStatus.Unassigned)
+                    throw new ReporterLifecycleException(409, "reference_scope_conflict");
+                var existingFiles = report.OriginalEvidence.Concat(report.Supplements.SelectMany(s => s.Evidence))
+                    .Select(e => e.FileId).ToHashSet();
+                if (evidence.Any(e => existingFiles.Contains(e.FileId))) throw new ReporterLifecycleException(409, "source_conflict");
+                if (evidence.Count == 0 || !EvidenceCaptureMetadata.IsReporterPin(evidence[0].CaptureMetadata))
+                    throw new ReporterLifecycleException(400, "validation_error");
+                replacePin = true;
+                pending.SupplementId = supplementId;
+                pending.FulfilledAt = now;
+            }
+        }
+        var photos = evidence.Select((item, index) => replacePin && index == 0 ? item : item.AsSupportingPhoto()).ToArray();
+        report.AddSupplement(supplementId, description, photos, now);
         incident.RegisterSupplement(reportId, now);
         db.Entry(report).Property<long>("Revision").CurrentValue++;
         db.Entry(incident).Property<long>("Revision").CurrentValue++;
@@ -110,21 +137,14 @@ public sealed class ReporterLifecycleRepository(RoadGuardDbContext db, IReporter
                              select new { Publication = p, recipient.RepairProgressStatus, recipient.RepairAcceptanceFingerprint }).AsNoTracking().ToArrayAsync(ct);
         var latest = updates.LastOrDefault(row => row.RepairProgressStatus is not null);
         OwnReportRepairProgressFact? progress = null;
-        if (latest is not null && latest.Publication.CaseId == routing.Id && routing.ProjectId is Guid project &&
-            !await ReporterRepairProgress.HasNoDefectConclusionAsync(db, routing.Id, ct))
-        {
-            var defects = await ReporterRepairProgress.ReadDefectsAsync(db, reportId, ct);
-            if (defects.SequenceEqual(latest.Publication.DefectIds.Order()))
-            {
-                var status = latest.RepairProgressStatus!;
-                if (status != "ACCEPTED" ||
-                    (await ReporterRepairProgress.ResolveAsync(db, project, defects, ct)) is { Status: "ACCEPTED" } current &&
-                    current.AcceptanceFingerprint == latest.RepairAcceptanceFingerprint)
-                    progress = new(status, latest.Publication.PublishedAt);
-            }
-        }
+        if (latest is not null && latest.Publication.CaseId == routing.Id &&
+            await ReporterRepairProgress.ValidateAsync(db, reportId, routing.ProjectId, latest.Publication,
+                latest.RepairProgressStatus!, latest.RepairAcceptanceFingerprint, ct) is { } current)
+            progress = new(current.Status, latest.Publication.PublishedAt);
         return new(report.Id, report.Description, report.ReceivedAt, Convert.ToBase64String(version),
-            report.OriginalEvidence.Concat(report.Supplements.OrderBy(s => s.ReceivedAt).ThenBy(s => s.Id).SelectMany(s => s.Evidence))
+            report.OriginalEvidence.OrderByDescending(e => e.CaptureMetadata?.Latitude is not null).ThenBy(e => e.Id)
+                .Concat(report.Supplements.OrderBy(s => s.ReceivedAt).ThenBy(s => s.Id)
+                    .SelectMany(s => s.Evidence.OrderByDescending(e => e.CaptureMetadata?.Latitude is not null).ThenBy(e => e.Id)))
                 .Select(e => new OwnReportEvidenceFact(e.Id, e.FileId, e.FileVersion, e.SupplementId, e.CaptureMetadata?.CapturedAt,
                     e.CaptureMetadata?.LocationSource.ToString().ToUpperInvariant() ?? "UNKNOWN", e.CaptureMetadata?.Latitude is decimal lat
                         ? new ReportEvidenceLocationFact(lat, e.CaptureMetadata.Longitude, e.CaptureMetadata.AccuracyMeters) : null)).ToArray(),

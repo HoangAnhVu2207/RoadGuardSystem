@@ -62,9 +62,41 @@ internal static class H4H5RetentionSources
         SELECT e.SourceDocumentId,a.Id,a.ProjectId,'REPAIR_WARRANTY_SOURCE',(SELECT e.* FOR JSON PATH,WITHOUT_ARRAY_WRAPPER),NULL
         FROM RepairEligibilityWarrantySources e JOIN RepairEligibilityAssessments a ON a.Id=e.EligibilityAssessmentId WHERE e.SourceDocumentId IS NOT NULL
         """;
-    internal static Task<H4H5RetentionSource[]> ReadAsync(RoadGuardDbContext db, Guid? fileId, Guid? projectId, CancellationToken token)
-        => db.Database.SqlQueryRaw<H4H5RetentionSource>("SELECT s.*, f.Checksum ActualChecksum FROM (" + Sources +
+    internal static async Task<H4H5RetentionSource[]> ReadAsync(RoadGuardDbContext db, Guid? fileId, Guid? projectId, CancellationToken token)
+    {
+        var existing = await db.Database.SqlQueryRaw<H4H5RetentionSource>("SELECT s.*, f.Checksum ActualChecksum FROM (" + Sources +
             ") s LEFT JOIN Files f ON f.Id=s.FileId WHERE (@file IS NULL OR s.FileId=@file) AND (@project IS NULL OR s.ProjectId=@project)",
-            new SqlParameter("@file", System.Data.SqlDbType.UniqueIdentifier) { Value = (object?)fileId ?? DBNull.Value },
-            new SqlParameter("@project", System.Data.SqlDbType.UniqueIdentifier) { Value = (object?)projectId ?? DBNull.Value }).ToArrayAsync(token);
+            ScopeParameter("@file", fileId), ScopeParameter("@project", projectId)).ToArrayAsync(token);
+        if (!await db.Database.SqlQueryRaw<bool>("""
+            SELECT CAST(CASE WHEN OBJECT_ID(N'dbo.NormalRepairRoundItems', N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.CrewTaskCaptureSources', N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.CrewTaskCaptureAdmissions', N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.CrewTaskCaptureUploads', N'U') IS NOT NULL THEN 1 ELSE 0 END AS bit) AS [Value]
+            """).SingleAsync(token)) return existing;
+
+        // Include all recorded attempts, including superseded attempts and results
+        // received before whole-round submission. Retention does not grant read access.
+        var normal = await db.Database.SqlQuery<H4H5RetentionSource>($"""
+            SELECT refs.FileId,a.AttemptId SourceId,r.ProjectId,'NORMAL_PACKAGE_ATTEMPT' Kind,
+                (SELECT a.TaskId,a.[Round],a.AttemptId,a.DefectId,r.Id ResultId,r.AssignmentId,refs.OriginId
+                 FOR JSON PATH,WITHOUT_ARRAY_WRAPPER) FactsJson,
+                COALESCE(c.ChecksumSha256,'') DeclaredChecksum, f.Checksum ActualChecksum
+            FROM dbo.NormalRepairRoundItems a
+            JOIN dbo.CrewTaskResults r ON r.Id=a.ResultId AND r.TaskId=a.TaskId AND r.[Round]=a.[Round]
+                AND r.DefectId=a.DefectId AND r.Kind=a.Kind
+            CROSS APPLY OPENJSON(r.ResultJson,'$.evidenceRefs')
+                WITH (FileId uniqueidentifier '$.fileId',OriginId uniqueidentifier '$.sourceId') refs
+            LEFT JOIN dbo.CrewTaskCaptureUploads u ON u.FileId=refs.FileId
+            LEFT JOIN dbo.CrewTaskCaptureAdmissions admission ON admission.Id=u.AdmissionId
+            LEFT JOIN dbo.CrewTaskCaptureSources c ON c.Id=admission.SourceId AND c.ProjectId=r.ProjectId
+                AND c.TaskId=r.TaskId AND c.AssignmentId=r.AssignmentId AND c.OriginId=refs.OriginId AND c.[Round]=a.[Round]
+            LEFT JOIN dbo.Files f ON f.Id=refs.FileId
+            WHERE refs.FileId IS NOT NULL AND ({fileId} IS NULL OR refs.FileId={fileId})
+                AND ({projectId} IS NULL OR r.ProjectId={projectId})
+            """).ToArrayAsync(token);
+        return [.. existing, .. normal];
+    }
+
+    private static SqlParameter ScopeParameter(string name, Guid? id) =>
+        new(name, System.Data.SqlDbType.UniqueIdentifier) { Value = (object?)id ?? DBNull.Value };
 }

@@ -56,7 +56,7 @@ public sealed partial class Huy01ReporterReportsApiTests
         });
         using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         await LoginAsync(client, reporter.UserName!); var file = await UploadVerifiedAsync(client, factory); state.File = file.FileId;
-        var reportResponse = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new { description = "Label source fixture", evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "UNKNOWN" } } }, Guid.NewGuid().ToString());
+        var reportResponse = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new { description = "Label source fixture", evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } } }, Guid.NewGuid().ToString());
         Assert.Equal(HttpStatusCode.Created, reportResponse.StatusCode);
         var report = (await reportResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var label = new ApprovedTrainingLabelV1(Guid.NewGuid(), 2, Guid.NewGuid(), project, "POTHOLE", new(.1m, .2m, .3m, .4m), file.FileId, file.Version,

@@ -12,14 +12,18 @@ public interface IAiWorkerMediaProbe
 }
 
 /// <summary>Reads actual media metadata; never infers duration from frame count or nominal FPS.</summary>
-public sealed class AiWorkerMediaProbe(string ffprobePath) : IAiWorkerMediaProbe
+public sealed class AiWorkerMediaProbe(string ffprobePath, bool restrictToMp4 = false) : IAiWorkerMediaProbe
 {
     public async Task<AiWorkerVideoMetadata> ProbeAsync(string localFile, CancellationToken cancellationToken)
     {
         if (!Path.IsPathFullyQualified(localFile)) throw new ArgumentException("A staged local media file is required.", nameof(localFile));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken); deadline.CancelAfter(TimeSpan.FromSeconds(45));
         var start = new ProcessStartInfo(ffprobePath) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var arg in new[] { "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height,start_time,duration:format=start_time,duration", "-of", "json", localFile }) start.ArgumentList.Add(arg);
+        if (restrictToMp4)
+            foreach (var arg in new[] { "-protocol_whitelist", "file", "-f", "mov" }) start.ArgumentList.Add(arg);
+        var entries = "stream=width,height,start_time,duration:format=start_time,duration";
+        if (restrictToMp4) entries += ":format_tags=major_brand";
+        foreach (var arg in new[] { "-v", "error", "-select_streams", "v", "-show_entries", entries, "-of", "json", localFile }) start.ArgumentList.Add(arg);
         using var process = new Process { StartInfo = start };
         var started = false;
         try
@@ -30,7 +34,7 @@ public sealed class AiWorkerMediaProbe(string ffprobePath) : IAiWorkerMediaProbe
             var errors = ReadBoundedAsync(process.StandardError, 4 * 1024, deadline.Token);
             await Task.WhenAll(output, errors, process.WaitForExitAsync(deadline.Token));
             if (process.ExitCode != 0) throw new InvalidDataException("INVALID_VIDEO_METADATA");
-            return Parse(await output);
+            return Parse(await output, restrictToMp4);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { throw new IOException("MEDIA_PROBE_TIMEOUT"); }
         catch (System.ComponentModel.Win32Exception) { throw new IOException("MEDIA_PROBE_UNAVAILABLE"); }
@@ -46,10 +50,18 @@ public sealed class AiWorkerMediaProbe(string ffprobePath) : IAiWorkerMediaProbe
         return result.ToString();
     }
     public static AiWorkerVideoMetadata Parse(string output)
+        => Parse(output, false);
+
+    private static AiWorkerVideoMetadata Parse(string output, bool restrictToMp4)
     {
         try
         {
             using var document = JsonDocument.Parse(output);
+            // ffprobe's MOV demuxer also accepts QuickTime and 3GP containers.
+            if (restrictToMp4 && document.RootElement.GetProperty("format").GetProperty("tags").GetProperty("major_brand").GetString()
+                is not ("isom" or "iso2" or "iso3" or "iso4" or "iso5" or "iso6" or "iso7" or "iso8" or "iso9" or
+                    "mp41" or "mp42" or "avc1" or "M4V " or "MSNV" or "dash"))
+                throw new InvalidDataException("INVALID_VIDEO_METADATA");
             var streams = document.RootElement.GetProperty("streams");
             if (streams.GetArrayLength() != 1) throw new InvalidDataException("INVALID_VIDEO_METADATA");
             var width = streams[0].GetProperty("width").GetInt32(); var height = streams[0].GetProperty("height").GetInt32();

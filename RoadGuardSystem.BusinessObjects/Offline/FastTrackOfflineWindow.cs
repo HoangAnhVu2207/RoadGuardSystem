@@ -4,7 +4,7 @@ public static class FastTrackOfflineWindow
 {
     public const string SyncDeadlineExceeded = "fast_track_offline_sync_deadline_exceeded";
 
-    public static string? Evaluate(DateTimeOffset issuedAt, DateTimeOffset executionExpiresAt, DateTimeOffset syncDueAt,
+    public static string? Evaluate(DateTimeOffset issuedAt, DateTimeOffset executionExpiresAt, DateTimeOffset? legacySyncDueAt,
         DateTimeOffset receivedAt, DateTimeOffset claimedStart, DateTimeOffset claimedFinish,
         OfflineTimeAssessment? start, OfflineTimeAssessment? finish)
     {
@@ -14,8 +14,16 @@ public static class FastTrackOfflineWindow
             claimedFinish > receivedAt || estimatedFinish > receivedAt)
             return "fast_track_offline_time_unproven";
         if (claimedStart < issuedAt || estimatedStart < issuedAt ||
-            claimedFinish >= executionExpiresAt || estimatedFinish >= executionExpiresAt)
+            claimedStart >= executionExpiresAt || estimatedStart >= executionExpiresAt)
             return "fast_track_offline_execution_expired";
-        return receivedAt >= syncDueAt ? SyncDeadlineExceeded : null;
+
+        if (legacySyncDueAt is { } syncDueAt)
+        {
+            if (claimedFinish >= executionExpiresAt || estimatedFinish >= executionExpiresAt)
+                return "fast_track_offline_execution_expired";
+            if (receivedAt >= syncDueAt)
+                return SyncDeadlineExceeded;
+        }
+        return null;
     }
 }

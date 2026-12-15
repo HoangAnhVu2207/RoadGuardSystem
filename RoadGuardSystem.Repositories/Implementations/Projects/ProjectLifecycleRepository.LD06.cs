@@ -7,6 +7,8 @@ using RoadGuardSystem.BusinessObjects.Repairs;
 using RoadGuardSystem.BusinessObjects.Auditing;
 using RoadGuardSystem.BusinessObjects.Messaging;
 using RoadGuardSystem.Repositories.Idempotency;
+using RoadGuardSystem.Repositories.Implementations.Inspections;
+using RoadGuardSystem.Repositories.Implementations.Repairs;
 using RoadGuardSystem.Repositories.Integration;
 
 namespace RoadGuardSystem.Repositories.Projects;
@@ -86,7 +88,14 @@ public sealed partial class ProjectLifecycleRepository
                     var all = obligations.Concat(received).DistinctBy(x => x.Id).ToArray();
                     var responsibility = await db.Set<ObligationResponsibility>().Where(x => obligations.Select(o => o.Id).Contains(x.ObligationId)).ToArrayAsync(ct);
                     bool Transferred(RepairObligation o) => responsibility.Any(x => x.ObligationId == o.Id && x.CurrentProjectId != command.ProjectId);
-                    bool CompleteInventory() => defects.All(d => obligations.Any(o => o.DefectId == d.Id));
+                    var normalProof = command.Kind is LD06ActionKind.OperationalClose or LD06ActionKind.CloseDefect
+                        ? await NormalRepairAcceptance.ReadAsync(db, command.ProjectId, defects.Select(row => row.Id).ToArray(), ct)
+                        : [];
+                    var resolvedByNormal = normalProof.Where(row => row.ObligationId.HasValue)
+                        .Select(row => row.ObligationId!.Value).ToHashSet();
+                    var confirmedNormalDefects = normalProof.Select(row => row.DefectId).ToHashSet();
+                    bool IsResolved(RepairObligation obligation) => obligation.IsResolved || resolvedByNormal.Contains(obligation.Id);
+                    bool CompleteInventory() => defects.All(d => obligations.Any(o => o.DefectId == d.Id) || confirmedNormalDefects.Contains(d.Id));
                     string scopeHash = "";
                     RepairObligation? transferObligation = null;
                     switch (command.Kind)
@@ -107,19 +116,26 @@ public sealed partial class ProjectLifecycleRepository
                         case LD06ActionKind.CloseDefect:
                             var defect = defects.SingleOrDefault(x => x.Id == input.DefectId) ?? throw new Rejected(404, "not_found");
                             var owned = obligations.Where(x => x.DefectId == defect.Id).ToArray();
-                            if (owned.Length == 0 || owned.Any(x => x.Mandatory && !x.IsResolved)) throw new Rejected(409, "mandatory_obligations_unresolved");
+                            if ((owned.Length == 0 && !confirmedNormalDefects.Contains(defect.Id)) ||
+                                owned.Any(x => x.Mandatory && !IsResolved(x)) ||
+                                await HasDispatchedNormalPackageAsync(command.ProjectId, defect.Id, ct))
+                                throw new Rejected(409, "mandatory_obligations_unresolved");
                             if (defect.Status == DefectStatus.Closed) throw new Rejected(409, "defect_already_closed");
                             db.Entry(defect).Property(x => x.Status).CurrentValue = DefectStatus.Closed;
                             break;
                         case LD06ActionKind.OperationalClose:
                             if (!CompleteInventory()) throw new Rejected(409, "obligation_inventory_incomplete");
-                            if (all.Any(x => x.Mandatory && !x.IsResolved && !Transferred(x))) throw new Rejected(409, "mandatory_obligations_unresolved");
+                            if (all.Any(x => x.Mandatory && !IsResolved(x) && !Transferred(x)) ||
+                                await HasDispatchedNormalPackageAsync(command.ProjectId, null, ct))
+                                throw new Rejected(409, "mandatory_obligations_unresolved");
                             break;
                         case LD06ActionKind.LinkRecurrence:
                             throw new Rejected(409, "atomic_confirmed_new_defect_workflow_required");
                         case LD06ActionKind.IssueTransfer:
                             transferObligation = all.SingleOrDefault(x => x.Id == input.ObligationId) ?? throw new Rejected(404, "not_found");
                             await LockObligation(transferObligation.Id, ct);
+                            if (await HasNormalObligationLinkAsync(transferObligation.Id, ct))
+                                throw new Rejected(409, "normal_package_managed");
                             var current = await db.Set<ObligationResponsibility>().SingleOrDefaultAsync(x => x.ObligationId == transferObligation.Id, ct);
                             if ((current?.CurrentProjectId ?? transferObligation.ProjectId) != command.ProjectId ||
                                 input.ReceivingProjectId is null || input.ReceivingProjectId == command.ProjectId ||
@@ -133,6 +149,8 @@ public sealed partial class ProjectLifecycleRepository
                                     source.ObligationId != input.ObligationId || source.ScopeHash != input.ScopeHash || source.At > now)
                                     throw new Rejected(409, "transfer_scope_conflict");
                                 await LockObligation(source.ObligationId!.Value, ct);
+                                if (await HasNormalObligationLinkAsync(source.ObligationId.Value, ct))
+                                    throw new Rejected(409, "normal_package_managed");
                                 transferObligation = await db.Set<RepairObligation>().Include(x => x.Scope).SingleAsync(x => x.Id == source.ObligationId, ct);
                                 await db.Entry(transferObligation).ReloadAsync(ct);
                                 var owner = await db.Set<ObligationResponsibility>().SingleOrDefaultAsync(x => x.ObligationId == transferObligation.Id, ct);
@@ -181,6 +199,7 @@ public sealed partial class ProjectLifecycleRepository
                         completeInventory = CompleteInventory(),
                         defectIds = defects.Select(x => x.Id).Order(),
                         obligationIds = all.Select(x => x.Id).Order(),
+                        normalRepairAcceptedResults = normalProof.Select(proof => proof.ResultId).Distinct().Order(),
                         evidenceFileIds = input.EvidenceFileIds,
                         scopeHash,
                         obligationVersion = transferObligation is null ? null : Convert.ToBase64String(db.Entry(transferObligation).Property<byte[]>("RowVersion").CurrentValue!),
@@ -203,7 +222,7 @@ public sealed partial class ProjectLifecycleRepository
                         db.Add(ProjectLifecycleHistoryRecord.RecordProductionClosure(action));
                     db.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), command.ActorId, now, $"ld06_{command.Kind}", "Project", command.ProjectId,
                         null, facts, input.Reason, "ld06.lifecycle", id,
-                        ["completeInventory", "defectIds", "obligationIds", "evidenceFileIds", "scopeHash", "obligationVersion", "responsibilityHead", "priorRepairDecisionId", "sourceActionId",
+                        ["completeInventory", "defectIds", "obligationIds", "normalRepairAcceptedResults", "evidenceFileIds", "scopeHash", "obligationVersion", "responsibilityHead", "priorRepairDecisionId", "sourceActionId",
                             "obligationId", "obligationKind", "mandatory", "sourceProjectId", "receivingProjectId", "scope", "scopeId", "physicalRoadId", "locationVersion", "routeLabel", "from", "to", "offsetFrom", "offsetTo"]));
                     db.OutboxMessages.Add(OutboxMessage.Create(id, "project.lifecycle.changed.v1", now, null,
                         JsonSerializer.Serialize(new { schemaVersion = 1, actionId = id, projectId = command.ProjectId, kind = command.Kind.ToString(), at = now }, Json)));
@@ -227,6 +246,32 @@ public sealed partial class ProjectLifecycleRepository
             db.FileScopes.Any(s => s.FileId == f.Id && s.ProjectId == project)).ToArrayAsync(ct);
         if (files.Length != ids.Length) throw new Rejected(409, "verified_project_evidence_required");
         return files;
+    }
+
+    private async Task<bool> HasDispatchedNormalPackageAsync(Guid project, Guid? defect, CancellationToken ct)
+    {
+        if (!await NormalRepairSchema.IsAvailableAsync(db, ct)) return false;
+        return await db.Database.SqlQuery<bool>($"""
+            SELECT CONVERT(bit, CASE WHEN EXISTS (
+                SELECT 1 FROM dbo.NormalRepairPackages package
+                WHERE package.ProjectId={project} AND package.State='DISPATCHED' AND
+                    ({defect} IS NULL OR EXISTS (
+                        SELECT 1 FROM dbo.NormalRepairClaims claim WHERE claim.PackageId=package.Id
+                            AND claim.DefectId={defect} AND claim.ReleasedAt IS NULL))
+            ) THEN 1 ELSE 0 END) AS [Value]
+            """).SingleAsync(ct);
+    }
+
+    private async Task<bool> HasNormalObligationLinkAsync(Guid obligation, CancellationToken ct)
+    {
+        if (!await NormalRepairSchema.IsAvailableAsync(db, ct)) return false;
+        return await db.Database.SqlQuery<bool>($"""
+            SELECT CONVERT(bit, CASE WHEN EXISTS (
+                SELECT 1 FROM dbo.NormalRepairObligationLinks link
+                JOIN dbo.NormalRepairPackages p ON p.Id=link.PackageId
+                WHERE link.ObligationId={obligation} AND p.State<>'WITHDRAWN'
+            ) THEN 1 ELSE 0 END) AS [Value]
+            """).SingleAsync(ct);
     }
 
     private async Task LockObligation(Guid obligation, CancellationToken ct)

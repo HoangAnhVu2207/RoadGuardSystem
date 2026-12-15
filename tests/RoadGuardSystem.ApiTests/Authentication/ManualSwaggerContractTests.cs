@@ -403,6 +403,19 @@ public sealed class ManualSwaggerContractTests
     {
         using var document = await Document();
         var paths = document.RootElement.GetProperty("paths");
+        var publish = paths.GetProperty("/api/v1/projects/{projectId}/repair-policies/drafts/{draftId}/publish").GetProperty("post");
+        Assert.Contains("catalog_mismatch", publish.GetProperty("responses").GetProperty("409").GetProperty("description").GetString());
+        foreach (var (method, path) in new[]
+        {
+            ("post", "/api/v1/catalog/defect-types/admin"),
+            ("put", "/api/v1/catalog/defect-types/admin/{code}")
+        })
+        {
+            var responses = paths.GetProperty(path).GetProperty(method).GetProperty("responses");
+            Assert.True(responses.TryGetProperty("403", out _));
+            Assert.DoesNotContain(responses.EnumerateObject(), response => response.Name.StartsWith('2'));
+        }
+
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
         var item = schemas.GetProperty("RepairItemView").GetProperty("properties");
         Assert.True(item.TryGetProperty("repairPlan", out _));

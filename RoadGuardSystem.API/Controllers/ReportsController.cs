@@ -4,6 +4,8 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RoadGuardSystem.API.Middlewares;
+using RoadGuardSystem.API.Authentication;
+using RoadGuardSystem.BusinessObjects.PersistenceFacts.Reports;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.DTOs.Reports;
 using RoadGuardSystem.Services.Reports;
@@ -41,6 +43,40 @@ public sealed class ReportsController : ControllerBase
         if (lifecycle is null) return ProblemResponse(503, "dependency_unavailable", "Report lifecycle is not configured");
         Response.Headers.CacheControl = "no-store";
         return MapLifecycle(await lifecycle.ReadAsync(actor, role, reportId, cancellationToken));
+    }
+
+    [Authorize]
+    [HttpGet("~/api/v{version:apiVersion}/me/reports/{reportId:guid}/progress")]
+    [ProducesResponseType<OwnReportProgressFact>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Progress(Guid reportId, CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actor, out var role)) return ProblemResponse(401, "auth_unauthorized", "Unauthorized");
+        var lifecycle = Lifecycle;
+        if (lifecycle is null) return ProblemResponse(503, "dependency_unavailable", "Report lifecycle is not configured");
+        Response.Headers.CacheControl = "private, no-store";
+        return MapLifecycle(await lifecycle.ProgressAsync(actor, role, reportId, cancellationToken));
+    }
+
+    [Authorize, WebCookieEligible]
+    [HttpPost("~/api/v{version:apiVersion}/cases/{caseId:guid}/supplement-requests")]
+    [ProducesResponseType<ReporterSupplementRequestedFact>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    [ProducesResponseType<ProblemDetails>(409)]
+    [ProducesResponseType<ProblemDetails>(412)]
+    [ProducesResponseType<ProblemDetails>(422)]
+    [ProducesResponseType<ProblemDetails>(428)]
+    public async Task<IActionResult> RequestSupplement(Guid caseId, RequestReporterSupplementDto request,
+        [FromHeader(Name = "Idempotency-Key")] string? key, [FromHeader(Name = "If-Match")] string? ifMatch, CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actor, out var role)) return ProblemResponse(401, "auth_unauthorized", "Unauthorized");
+        if (Request.Headers.IfMatch.Count > 1 || Request.Headers["Idempotency-Key"].Count > 1)
+            return ProblemResponse(400, "validation_error", "Multiple command headers");
+        if (key is null || ifMatch is null) return ProblemResponse(428, "precondition_required", "Required command header missing");
+        if (!TryVersion(ifMatch, out var version)) return ProblemResponse(400, "validation_error", "Invalid If-Match");
+        var lifecycle = Lifecycle;
+        if (lifecycle is null) return ProblemResponse(503, "dependency_unavailable", "Report lifecycle is not configured");
+        return MapLifecycle(await lifecycle.RequestAsync(actor, role, caseId, request, key, version!, CorrelationId(), cancellationToken));
     }
 
     [Authorize]
@@ -82,6 +118,8 @@ public sealed class ReportsController : ControllerBase
 
     private IActionResult MapLifecycle(ReporterLifecycleResult result)
     {
+        if (result.Requested is { } requested) { Response.Headers.ETag = $"\"{requested.Version}\""; return StatusCode(201, requested); }
+        if (result.Progress is { } progress) return Ok(progress);
         if (result.Status != 200) return ProblemResponse(result.Status, result.Code!, "Report request failed", result.Errors);
         if (result.Report is not null) { Response.Headers.ETag = $"\"{result.Report.Version}\""; return Ok(result.Report); }
         return Ok(result.Page);

@@ -11,6 +11,16 @@ public sealed class ReporterIntakeRequestNormalizerTests
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     [Fact]
+    public void AccuracyAboveSixtyCannotRoundDownToEligibleInSql()
+    {
+        var request = new CreateReporterReportRequestDto("report", [
+            new(Guid.NewGuid(), "version", "CAPTURE", null, new(10, 105, 60.0001m))
+        ]);
+        Assert.True(ReporterIntakeRequestNormalizer.TryNormalize(request, "key", out var intake, out _));
+        Assert.True(intake!.Evidence.Single().CaptureMetadata.AccuracyMeters >= 60.001m);
+    }
+
+    [Fact]
     [Trait("Package", "HUY-01")]
     public void Normalization_RejectsDelimiterInjectionThatCollidesWithLegacyEvidenceBoundaries()
     {

@@ -7,6 +7,7 @@ using RoadGuardSystem.Repositories.Options;
 using RoadGuardSystem.Repositories.Storage;
 using RoadGuardSystem.Repositories.Models;
 using RoadGuardSystem.Repositories.Idempotency;
+using RoadGuardSystem.Repositories.Implementations.Offline;
 
 namespace RoadGuardSystem.Repositories.Implementations.Files;
 
@@ -49,7 +50,8 @@ public sealed partial class UploadPersistenceService
         }
         if (FieldPurpose(scope.Purpose))
         {
-            if (await _context.Set<RoadGuardSystem.BusinessObjects.Offline.OfflineEvidenceCaptureReference>().AnyAsync(row => row.FileId == id, token))
+            if (await _context.Set<RoadGuardSystem.BusinessObjects.Offline.OfflineEvidenceCaptureReference>().AnyAsync(row => row.FileId == id, token) ||
+                await OfflineAdmissionValidator.FindCrewUploadByFileAsync(_context, id, token) is not null)
             {
                 if (!await IsCurrentOfflineFileActorAsync(actor, user.RoleCode, id, token)) throw new UploadNotFoundException();
             }
@@ -63,9 +65,12 @@ public sealed partial class UploadPersistenceService
         if (SurveyPurpose(scope.Purpose))
         {
             if (user.RoleCode != UserRoleCode.DroneOperator || scope.TargetId is not { } task) throw new UploadNotFoundException();
-            await _context.SurveyRequests.FromSqlInterpolated($"SELECT * FROM [SurveyRequests] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={task}").AsNoTracking().ToListAsync(token);
-            await _context.SurveyAssignments.FromSqlInterpolated($"SELECT * FROM [SurveyAssignments] WITH (UPDLOCK,HOLDLOCK) WHERE [SurveyRequestId]={task}").AsNoTracking().ToListAsync(token);
-            if (!await IsCurrentSurveyOperatorAsync(actor, project, task, true, token)) throw new UploadNotFoundException();
+            if (!await TryGuardDroneMultipartAsync(actor, project, scope, token))
+            {
+                await _context.SurveyRequests.FromSqlInterpolated($"SELECT * FROM [SurveyRequests] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={task}").AsNoTracking().ToListAsync(token);
+                await _context.SurveyAssignments.FromSqlInterpolated($"SELECT * FROM [SurveyAssignments] WITH (UPDLOCK,HOLDLOCK) WHERE [SurveyRequestId]={task}").AsNoTracking().ToListAsync(token);
+                if (!await IsCurrentSurveyOperatorAsync(actor, project, task, true, token)) throw new UploadNotFoundException();
+            }
         }
         var upload = await _context.UploadSessions.FromSqlInterpolated(
             $"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id} AND [SupersededByUploadId] IS NULL")

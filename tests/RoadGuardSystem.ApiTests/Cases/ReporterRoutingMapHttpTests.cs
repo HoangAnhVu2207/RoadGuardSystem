@@ -37,7 +37,8 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var document = await response.Content.ReadFromJsonAsync<JsonElement>();
         foreach (var (path, method) in new[] { ("/api/v1/company/road-map", "get"), ("/api/v1/cases/{caseId}/routing-candidates", "get"),
-                     ("/api/v1/cases/{caseId}/routing-decisions", "get"), ("/api/v1/cases/{caseId}/routing-decisions", "post") })
+                     ("/api/v1/cases/{caseId}/routing-decisions", "get"), ("/api/v1/cases/{caseId}/routing-decisions", "post"),
+                     ("/api/v1/cases/{caseId}/routing", "get"), ("/api/v1/cases/{caseId}/route", "post") })
         {
             var operation = document.GetProperty("paths").GetProperty(path).GetProperty(method);
             Assert.Contains(operation.GetProperty("security").EnumerateArray(), s => s.TryGetProperty("Bearer", out _));
@@ -50,11 +51,21 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         Assert.True(mapOperation.GetProperty("responses").GetProperty("200").GetProperty("headers").TryGetProperty("ETag", out _));
         var decisionOperation = document.GetProperty("paths").GetProperty("/api/v1/cases/{caseId}/routing-decisions").GetProperty("post");
         Assert.True(decisionOperation.GetProperty("responses").GetProperty("200").GetProperty("headers").TryGetProperty("ETag", out _));
+        var assessment = document.GetProperty("paths").GetProperty("/api/v1/cases/{caseId}/routing").GetProperty("get");
+        Assert.True(assessment.GetProperty("responses").GetProperty("200").GetProperty("headers").TryGetProperty("ETag", out _));
+        var assignment = document.GetProperty("paths").GetProperty("/api/v1/cases/{caseId}/route").GetProperty("post");
+        Assert.True(assignment.GetProperty("responses").GetProperty("200").GetProperty("headers").TryGetProperty("ETag", out _));
+        Assert.Contains(assignment.GetProperty("parameters").EnumerateArray(), IsRequiredHeader("If-Match"));
+        Assert.Contains(assignment.GetProperty("parameters").EnumerateArray(), IsRequiredHeader("Idempotency-Key"));
         var schemas = document.GetProperty("components").GetProperty("schemas");
         Assert.Equal(100, schemas.GetProperty("RoutingWholeCaseAttestation").GetProperty("properties").GetProperty("reports").GetProperty("maxItems").GetInt32());
         Assert.Equal(20, schemas.GetProperty("RoutingReportAttestation").GetProperty("properties").GetProperty("sourceReferences").GetProperty("maxItems").GetInt32());
         var output = Environment.GetEnvironmentVariable("ROADGUARD_ROUTING_OPENAPI_OUTPUT");
         if (!string.IsNullOrWhiteSpace(output)) await File.WriteAllTextAsync(output, document.GetRawText());
+
+        static Predicate<JsonElement> IsRequiredHeader(string name) => parameter =>
+            parameter.GetProperty("name").GetString() == name && parameter.GetProperty("in").GetString() == "header" &&
+            parameter.GetProperty("required").GetBoolean();
     }
 
     [Fact]
@@ -147,6 +158,382 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         Assert.Equal(HttpStatusCode.PreconditionFailed, (await client.GetAsync(CandidatePath(source, source.EvidenceA))).StatusCode);
     }
 
+    [Theory]
+    [InlineData(0, 60.0, true, true, null)]
+    [InlineData(59.9, 20.0, true, true, null)]
+    [InlineData(60.01, 20.0, true, false, "route_outside")]
+    [InlineData(61, 20.0, true, false, "route_outside")]
+    [InlineData(0, 61.0, true, false, "gps_invalid")]
+    [InlineData(0, null, true, false, "gps_invalid")]
+    [InlineData(-1, 20.0, false, false, "route_outside")]
+    public async Task B4RoutingRechecksGpsAndEndCutsBeforeAssigningWithoutAMethod(
+        double offset, double? accuracy, bool insideEnds, bool eligible, string? error)
+    {
+        var sup = await User(UserRoleCode.Supervisor);
+        var reporter = await User(UserRoleCode.Reporter);
+        var source = await Intake(reporter.Id, (decimal?)accuracy);
+        // The report is on the UTM central meridian. Northing is its independently
+        // known grid value at latitude 10. Offset along longitude for the endpoint case.
+        const double y = 1105412.4913010783;
+        var groundOffset = offset * 0.99432;
+        var shape = offset < 0
+            ? new LineString([new Coordinate(500000 - offset, y), new Coordinate(501000, y)])
+            : new LineString([new Coordinate(499000, y + groundOffset), new Coordinate(501000, y + groundOffset)]);
+        var route = await Route(32648, false, testShape: shape);
+        await using var factory = Factory();
+        using var client = await WebCookieTestClient.Login(factory, sup.Email!);
+        var assessment = await Get(client, $"/api/v1/cases/{source.CaseId}/routing?reportId={source.ReportId}");
+        var candidate = Assert.Single(assessment.GetProperty("candidates").EnumerateArray(),
+            c => c.GetProperty("routeId").GetGuid() == route.RouteId);
+        Assert.Equal(insideEnds, candidate.GetProperty("insideEnds").GetBoolean());
+        Assert.Equal(eligible, candidate.GetProperty("eligible").GetBoolean());
+        var body = new
+        {
+            reportId = source.ReportId, projectId = route.ProjectId, routeId = route.RouteId,
+            evaluationVersion = assessment.GetProperty("evaluationVersion").GetString()
+        };
+        var version = assessment.GetProperty("version").GetString()!;
+        using var stale = await Write(client, source.CaseId, "route", version, Guid.NewGuid().ToString(),
+            body with { evaluationVersion = "old" });
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        var key = Guid.NewGuid().ToString();
+        using var response = await Write(client, source.CaseId, "route", version, key, body);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        await using var db = sql.CreateDbContext();
+        var incident = await db.IncidentCases.SingleAsync(c => c.Id == source.CaseId);
+        if (error is not null)
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Equal(error, result.GetProperty("code").GetString());
+            Assert.Null(incident.ProjectId);
+            Assert.False(await db.Set<CaseRoutingEvent>().AnyAsync(x => x.CaseId == source.CaseId));
+            return;
+        }
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("ROUTED", result.GetProperty("state").GetString());
+        Assert.Equal(route.ProjectId, incident.ProjectId);
+        Assert.Null(incident.VerificationMethod);
+        using var replay = await Write(client, source.CaseId, "route", version, key, body);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal(await response.Content.ReadAsStringAsync(), await replay.Content.ReadAsStringAsync());
+        var routingEvent = await db.Set<CaseRoutingEvent>().SingleAsync(x => x.CaseId == source.CaseId);
+        Assert.Equal(source.ReportId, routingEvent.ReportId);
+        Assert.Equal(source.EvidenceA, routingEvent.EvidenceId);
+        Assert.Equal(route.RouteId, JsonDocument.Parse(routingEvent.TriageSourceJson!).RootElement.GetProperty("routeVersionId").GetGuid());
+    }
+
+    [Fact]
+    public async Task B4VerificationInboxUsesOneStablePointPerReportedLocationAndGroupsTheEntireCase()
+    {
+        var supervisor = await User(UserRoleCode.Supervisor);
+        var manager = await User(UserRoleCode.ProjectManager);
+        var owner = await User(UserRoleCode.Reporter);
+        var one = await Intake(owner.Id, 10m);
+        var two = await Intake(owner.Id, 20m);
+        await JoinUnassigned(one, two);
+        var route = await Route(32648, false, pm: manager.Id);
+        await using var factory = Factory();
+        using var sup = await Bearer(factory, supervisor.Email!);
+        using var pm = await Bearer(factory, manager.Email!);
+        var assessed = await Get(sup, $"/api/v1/cases/{one.CaseId}/routing?reportId={one.ReportId}");
+        using var routed = await Write(sup, one.CaseId, "route", assessed.GetProperty("version").GetString()!,
+            Guid.NewGuid().ToString(), new { one.ReportId, route.ProjectId, route.RouteId,
+                EvaluationVersion = assessed.GetProperty("evaluationVersion").GetString() });
+        Assert.Equal(HttpStatusCode.OK, routed.StatusCode);
+        var path = $"/api/v1/projects/{route.ProjectId}/verification-inbox";
+        var page = await Get(pm, path + "?limit=1");
+        var first = Assert.Single(page.GetProperty("items").EnumerateArray());
+        var second = Assert.Single((await Get(pm, path + "?limit=1&cursor=" +
+            Uri.EscapeDataString(page.GetProperty("nextCursor").GetString()!))).GetProperty("items").EnumerateArray());
+        Assert.NotEqual(first.GetProperty("pointId").GetGuid(), second.GetProperty("pointId").GetGuid());
+        Assert.NotEqual(first.GetProperty("reportId").GetGuid(), second.GetProperty("reportId").GetGuid());
+        Assert.False(first.GetProperty("ready").GetBoolean());
+        Assert.DoesNotContain(first.GetProperty("pointId").GetGuid(), new[] { one.EvidenceA, one.EvidenceB, two.EvidenceA, two.EvidenceB });
+        Assert.Equal(first.GetProperty("pointId").GetGuid(), (await Get(pm, path)).GetProperty("items")[0].GetProperty("pointId").GetGuid());
+        Assert.Equal(HttpStatusCode.Forbidden, (await sup.GetAsync(path)).StatusCode);
+        var verification = $"/api/v1/cases/{one.CaseId}/verification";
+        var body = await Get(pm, verification);
+        Assert.Equal(2, body.GetProperty("reports").GetArrayLength());
+        Assert.Equal(2, body.GetProperty("totalPoints").GetInt32());
+        Assert.Equal(0, body.GetProperty("readyPoints").GetInt32());
+        Assert.False(body.GetProperty("ready").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await sup.GetAsync(verification)).StatusCode);
+    }
+
+    [Fact]
+    public async Task B4FieldConclusionRechecksEveryPhotoAndOnlyCommitsOnce()
+    {
+        var supervisor = await User(UserRoleCode.Supervisor);
+        var manager = await User(UserRoleCode.ProjectManager);
+        var owner = await User(UserRoleCode.Reporter);
+        var crew = await User(UserRoleCode.RepairCrew);
+        var report = await Intake(owner.Id, 10m);
+        var route = await Route(32648, false, pm: manager.Id);
+        await using var factory = Factory();
+        using var sup = await Bearer(factory, supervisor.Email!);
+        using var pm = await WebCookieTestClient.Login(factory, manager.Email!);
+        var assessed = await Get(sup, $"/api/v1/cases/{report.CaseId}/routing?reportId={report.ReportId}");
+        using var routed = await Write(sup, report.CaseId, "route", assessed.GetProperty("version").GetString()!,
+            Guid.NewGuid().ToString(), new { report.ReportId, route.ProjectId, route.RouteId,
+                EvaluationVersion = assessed.GetProperty("evaluationVersion").GetString() });
+        Assert.Equal(HttpStatusCode.OK, routed.StatusCode);
+        var url = $"/api/v1/cases/{report.CaseId}/verification";
+        var initial = await Get(pm, url);
+        var taskId = Guid.NewGuid();
+        var files = new List<Guid>();
+        await using var db = sql.CreateDbContext();
+        for (var i = 0; i < 3; i++)
+        {
+            var id = Guid.NewGuid();
+            var now = DateTimeOffset.UtcNow;
+            var file = StoredFile.Create(id, $"uploads/{id:N}", "before.jpg", "image/jpeg", 4,
+                new string('a', 64), crew.Id, now, null);
+            var upload = UploadSession.Create(Guid.NewGuid(), id, crew.Id, file.StorageUri, "BEFORE", file.MimeType,
+                4, file.Checksum, 8388608, now.AddHours(1));
+            upload.StartUploading("fixture", now);
+            db.AddRange(file, upload, FileScope.Create(Guid.NewGuid(), id, route.ProjectId, taskId, crew.Id, "BEFORE", now));
+            await db.SaveChangesAsync();
+            upload.StartVerification(Convert.ToBase64String(upload.RowVersion), now);
+            await db.SaveChangesAsync();
+            upload.MarkVerified();
+            await db.SaveChangesAsync();
+            files.Add(id);
+        }
+        var point = await B4VerificationSchema.SeedFieldAsync(sql, route.ProjectId, Guid.NewGuid(), route.RouteId,
+            report.CaseId, report.ReportId, report.EvidenceA, files.ToArray(), 10, 105);
+        var pending = await Get(pm, url);
+        Assert.Equal("needs_link", pending.GetProperty("reports")[0].GetProperty("points")[0].GetProperty("missingReason").GetString());
+        var source = await db.Set<ReporterFieldSource>().SingleAsync(x => x.PointId == point);
+        source.Outcome = "NO_DEFECT";
+        source.Reason = "Surface intact";
+        await db.SaveChangesAsync();
+        using var read = await pm.GetAsync(url);
+        var current = await read.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(current.GetProperty("ready").GetBoolean());
+        var version = current.GetProperty("version").GetString()!;
+        Assert.Equal(version, read.Headers.ETag!.Tag.Trim('"'));
+        var evidenceIds = current.GetProperty("evidenceIds").EnumerateArray().Select(x => x.GetGuid()).ToArray();
+        Assert.Equal(3, evidenceIds.Length);
+        var body = new { outcome = "NO_DEFECT", defectIds = Array.Empty<Guid>(), evidenceIds, reason = "Checked every point" };
+        using var stale = await Write(pm, report.CaseId, "conclusions", initial.GetProperty("version").GetString()!, Guid.NewGuid().ToString(), body);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        using var partial = await Write(pm, report.CaseId, "conclusions", version, Guid.NewGuid().ToString(), body with { evidenceIds = evidenceIds[..2] });
+        Assert.Equal(HttpStatusCode.Conflict, partial.StatusCode);
+        using var wrong = await Write(pm, report.CaseId, "conclusions", version, Guid.NewGuid().ToString(), body with { evidenceIds = files.ToArray() });
+        Assert.NotEqual(HttpStatusCode.OK, wrong.StatusCode);
+        var key = Guid.NewGuid().ToString();
+        using var accepted = await Write(pm, report.CaseId, "conclusions", version, key, body);
+        Assert.True(accepted.StatusCode == HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
+        using var replay = await Write(pm, report.CaseId, "conclusions", version, key, body);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        using var second = await Write(pm, report.CaseId, "conclusions", version, Guid.NewGuid().ToString(), body);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, second.StatusCode);
+        Assert.Equal(3, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM dbo.CaseFieldConclusionEvidence WHERE SourceId={source.Id}").SingleAsync());
+        Assert.Empty(await db.Set<CasePublication>().Where(p => EF.Property<Guid>(p, "CaseId") == report.CaseId).ToArrayAsync());
+        // FIELD evidence belongs to the internal conclusion. Reporter updates do not grant access to Crew files.
+        var caseVersion = (await Get(pm, $"/api/v1/cases/{report.CaseId}")).GetProperty("version").GetString()!;
+        var publication = new { reportIds = new[] { report.ReportId }, defectIds = Array.Empty<Guid>(),
+            evidenceIds = Array.Empty<Guid>(), summary = "No road defect was found at the reported point." };
+        using var hidden = await Write(pm, report.CaseId, "publications", caseVersion, Guid.NewGuid().ToString(),
+            publication with { evidenceIds = evidenceIds });
+        Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+        using var published = await Write(pm, report.CaseId, "publications", caseVersion, Guid.NewGuid().ToString(), publication);
+        Assert.True(published.StatusCode == HttpStatusCode.Created, await published.Content.ReadAsStringAsync());
+        using var reporter = await Bearer(factory, owner.Email!);
+        var own = await Get(reporter, $"/api/v1/reports/{report.ReportId}");
+        Assert.Contains(publication.summary, own.GetRawText());
+        foreach (var id in files.Concat(evidenceIds)) Assert.DoesNotContain(id.ToString(), own.GetRawText());
+        var progress = await Get(reporter, $"/api/v1/me/reports/{report.ReportId}/progress");
+        Assert.False(progress.GetProperty("complete").GetBoolean());
+        Assert.Equal(0, progress.GetProperty("total").GetInt32());
+    }
+
+    [Theory]
+    [InlineData(EvidenceLocationSource.Manual)]
+    [InlineData(EvidenceLocationSource.Exif)]
+    public async Task B4OnlyLiveCaptureIsAGpsFixEvenWithAnAccuracyClaim(EvidenceLocationSource origin)
+    {
+        var supervisor = await User(UserRoleCode.Supervisor);
+        var reporter = await User(UserRoleCode.Reporter);
+        var source = await Intake(reporter.Id, 1m, origin: origin);
+        var route = await Route(32648, false);
+        await using var factory = Factory();
+        using var sup = await Bearer(factory, supervisor.Email!);
+        var assessed = await Get(sup, $"/api/v1/cases/{source.CaseId}/routing?reportId={source.ReportId}");
+        Assert.DoesNotContain(assessed.GetProperty("candidates").EnumerateArray(), c => c.GetProperty("eligible").GetBoolean());
+        using var response = await Write(sup, source.CaseId, "route", assessed.GetProperty("version").GetString()!,
+            Guid.NewGuid().ToString(), new { source.ReportId, route.ProjectId, route.RouteId,
+                evaluationVersion = assessed.GetProperty("evaluationVersion").GetString() });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("gps_invalid", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task B4LinkAndSplitKeepEveryPoint()
+    {
+        var supervisor = await User(UserRoleCode.Supervisor);
+        var manager = await User(UserRoleCode.ProjectManager);
+        var reporter = await User(UserRoleCode.Reporter);
+        var a = await Intake(reporter.Id, 10m);
+        var b = await Intake(reporter.Id, 8m);
+        var route = await Route(32648, false, pm: manager.Id);
+        await using var factory = Factory();
+        using var sup = await Bearer(factory, supervisor.Email!);
+        using var pm = await WebCookieTestClient.Login(factory, manager.Email!);
+        async Task<string> Assign(Source report)
+        {
+            var assessed = await Get(sup, $"/api/v1/cases/{report.CaseId}/routing?reportId={report.ReportId}");
+            using var assigned = await Write(sup, report.CaseId, "route", assessed.GetProperty("version").GetString()!,
+                Guid.NewGuid().ToString(), new { report.ReportId, route.ProjectId, route.RouteId,
+                    evaluationVersion = assessed.GetProperty("evaluationVersion").GetString() });
+            Assert.Equal(HttpStatusCode.OK, assigned.StatusCode);
+            return (await Get(pm, $"/api/v1/cases/{report.CaseId}")).GetProperty("version").GetString()!;
+        }
+        var target = await Assign(a);
+        var source = await Assign(b);
+        var path = $"/api/v1/cases/{a.CaseId}/verification";
+        var original = (await Get(pm, $"/api/v1/cases/{b.CaseId}/verification")).GetProperty("reports")[0]
+            .GetProperty("points")[0].GetProperty("pointId").GetGuid();
+        using var joined = await Write(pm, a.CaseId, "report-links", target, Guid.NewGuid().ToString(),
+            new { reportIds = new[] { b.ReportId }, sourceCaseVersions = new Dictionary<Guid, string> { [b.CaseId] = source }, reason = "Same route" });
+        Assert.True(joined.IsSuccessStatusCode, await joined.Content.ReadAsStringAsync());
+        var groups = (await Get(pm, path)).GetProperty("reports").EnumerateArray().ToArray();
+        Assert.Equal(2, groups.Length);
+        Assert.Equal(original, groups.Single(g => g.GetProperty("reportId").GetGuid() == b.ReportId)
+            .GetProperty("points")[0].GetProperty("pointId").GetGuid());
+        var latest = (await Get(pm, $"/api/v1/cases/{a.CaseId}")).GetProperty("version").GetString()!;
+        using var split = await Write(pm, a.CaseId, "report-splits", latest, Guid.NewGuid().ToString(),
+            new { reportIds = new[] { b.ReportId }, reason = "Separate incidents" });
+        Assert.True(split.IsSuccessStatusCode, await split.Content.ReadAsStringAsync());
+        var destination = (await split.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(original, (await Get(pm, $"/api/v1/cases/{destination}/verification")).GetProperty("reports")[0]
+            .GetProperty("points")[0].GetProperty("pointId").GetGuid());
+        Assert.Single((await Get(pm, path)).GetProperty("reports").EnumerateArray());
+    }
+
+    private async Task JoinUnassigned(Source source, Source other)
+    {
+        // Legacy multi-Report inbox fixture only; this does not grant Supervisor an HTTP merge action.
+        await using (var legacy = sql.CreateDbContext())
+        {
+            await using var transaction = await legacy.Database.BeginTransactionAsync();
+            var active = JsonSerializer.Serialize(new[] { source.ReportId, other.ReportId });
+            var none = "[]";
+            var now = DateTimeOffset.UtcNow;
+            await legacy.Database.ExecuteSqlInterpolatedAsync($"UPDATE [IncidentCases] SET [ActiveReportIdsJson]={active},[Revision]=[Revision]+1 WHERE [Id]={source.CaseId}");
+            await legacy.Database.ExecuteSqlInterpolatedAsync($"UPDATE [IncidentCases] SET [ActiveReportIdsJson]={none},[Status]={(byte)IncidentCaseStatus.Linked},[LinkedTargetCaseId]={source.CaseId},[Revision]=[Revision]+1 WHERE [Id]={other.CaseId}");
+            await legacy.Set<HuyCaseReportLink>().Where(l => l.CaseId == other.CaseId && l.ReportId == other.ReportId && l.EndedAt == null)
+                .ExecuteUpdateAsync(l => l.SetProperty(x => x.EndedAt, now));
+            legacy.Add(new HuyCaseReportLink { Id = Guid.NewGuid(), CaseId = source.CaseId, ReportId = other.ReportId, StartedAt = now });
+            await legacy.SaveChangesAsync(); await transaction.CommitAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task B4RoutingCannotUseAnOlderLocationOrSkipAnotherReport(bool latestMissing)
+    {
+        var sup = await User(UserRoleCode.Supervisor);
+        var reporter = await User(UserRoleCode.Reporter);
+        var source = await Intake(reporter.Id, 20m, missingSupplement: latestMissing);
+        if (!latestMissing) await JoinUnassigned(source, await Intake(reporter.Id, 61m));
+        var route = await Route(32648, false);
+        await using var factory = Factory();
+        using var client = await WebCookieTestClient.Login(factory, sup.Email!);
+        var assessment = await Get(client, $"/api/v1/cases/{source.CaseId}/routing?reportId={source.ReportId}");
+        var version = assessment.GetProperty("version").GetString()!;
+        using var response = await Write(client, source.CaseId, "route", version, Guid.NewGuid().ToString(),
+            new { reportId = source.ReportId, projectId = route.ProjectId, routeId = route.RouteId,
+                evaluationVersion = assessment.GetProperty("evaluationVersion").GetString() });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("gps_invalid", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        await using var db = sql.CreateDbContext();
+        Assert.Null((await db.IncidentCases.SingleAsync(c => c.Id == source.CaseId)).ProjectId);
+        Assert.False(await db.Set<CaseRoutingEvent>().AnyAsync(e => e.CaseId == source.CaseId));
+    }
+
+    [Fact]
+    public async Task B4AssignmentRejectsChangesToRouteRegistryAfterAssessment()
+    {
+        var sup = await User(UserRoleCode.Supervisor);
+        var manager = await User(UserRoleCode.ProjectManager);
+        var reporter = await User(UserRoleCode.Reporter);
+        var source = await Intake(reporter.Id, 20m);
+        var target = await Route(32648, false, pm: manager.Id);
+        await using var factory = Factory();
+        using var client = await WebCookieTestClient.Login(factory, sup.Email!);
+        var path = $"/api/v1/cases/{source.CaseId}/routing?reportId={source.ReportId}";
+        var assessment = await Get(client, path);
+        var version = assessment.GetProperty("version").GetString()!;
+        var body = new
+        {
+            reportId = source.ReportId, projectId = target.ProjectId, routeId = target.RouteId,
+            evaluationVersion = assessment.GetProperty("evaluationVersion").GetString()
+        };
+
+        using var managerClient = await WebCookieTestClient.Login(factory, manager.Email!);
+        using var forbidden = await Write(managerClient, source.CaseId, "route", version, Guid.NewGuid().ToString(), body);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+
+        await Route(32648, false);
+        using var stale = await Write(client, source.CaseId, "route", version, Guid.NewGuid().ToString(), body);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        Assert.Equal("routing_evaluation_stale", (await stale.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        await using var db = sql.CreateDbContext();
+        Assert.Null((await db.IncidentCases.SingleAsync(c => c.Id == source.CaseId)).ProjectId);
+        Assert.False(await db.Set<CaseRoutingEvent>().AnyAsync(e => e.CaseId == source.CaseId));
+
+        var refreshed = await Get(client, path);
+        Assert.Equal(version, refreshed.GetProperty("version").GetString());
+        using var accepted = await Write(client, source.CaseId, "route", version, Guid.NewGuid().ToString(),
+            body with { evaluationVersion = refreshed.GetProperty("evaluationVersion").GetString() });
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+    }
+
+    [Fact]
+    public async Task B4RoutingInboxKeepsUnassignedReportPairsUntilSupervisorAssigns()
+    {
+        var sup = await User(UserRoleCode.Supervisor);
+        var manager = await User(UserRoleCode.ProjectManager);
+        var reporter = await User(UserRoleCode.Reporter);
+        var eligible = await Intake(reporter.Id, 20m);
+        var missingAccuracy = await Intake(reporter.Id);
+        var route = await Route(32648, false);
+        await using var factory = Factory();
+        using var client = await WebCookieTestClient.Login(factory, sup.Email!);
+        const string inbox = "/api/v1/routing-inbox";
+        var rows = await B4RoutingInbox.ReadAllAsync(client);
+        Assert.Contains(rows, row => row.GetProperty("caseId").GetGuid() == eligible.CaseId);
+        Assert.Contains(rows, row =>
+            row.GetProperty("caseId").GetGuid() == missingAccuracy.CaseId &&
+            row.GetProperty("reportId").GetGuid() == missingAccuracy.ReportId &&
+            row.GetProperty("state").GetString() == "AWAITING_ROUTING" &&
+            row.GetProperty("point").GetProperty("accuracyMeters").ValueKind == JsonValueKind.Null);
+
+        var first = await Get(client, inbox + "?limit=1");
+        var cursor = first.GetProperty("nextCursor").GetString();
+        Assert.NotNull(cursor);
+        var second = await Get(client, $"{inbox}?limit=1&cursor={Uri.EscapeDataString(cursor)}");
+        Assert.NotEqual(first.GetProperty("items")[0].GetProperty("reportId").GetGuid(),
+            second.GetProperty("items")[0].GetProperty("reportId").GetGuid());
+
+        using var managerClient = await WebCookieTestClient.Login(factory, manager.Email!);
+        using var forbidden = await managerClient.GetAsync(inbox);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        var assessment = await Get(client, $"/api/v1/cases/{eligible.CaseId}/routing?reportId={eligible.ReportId}");
+        using var assigned = await Write(client, eligible.CaseId, "route", assessment.GetProperty("version").GetString()!,
+            Guid.NewGuid().ToString(), new
+            {
+                reportId = eligible.ReportId, projectId = route.ProjectId, routeId = route.RouteId,
+                evaluationVersion = assessment.GetProperty("evaluationVersion").GetString()
+            });
+        Assert.Equal(HttpStatusCode.OK, assigned.StatusCode);
+        rows = await B4RoutingInbox.ReadAllAsync(client);
+        Assert.DoesNotContain(rows, row => row.GetProperty("caseId").GetGuid() == eligible.CaseId);
+        Assert.Contains(rows, row => row.GetProperty("caseId").GetGuid() == missingAccuracy.CaseId);
+    }
+
     [Fact]
     public async Task IntakeDecisionsReplayReconsiderInvalidateOnSupplementAndNeverPublishOrCreateWork()
     {
@@ -198,7 +585,7 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
     }
 
     [Fact]
-    public async Task FieldTriageWithoutGpsSupersedesIntakeButDoesNotPermitSupervisorProjectTransfer()
+    public async Task FieldTriageWithoutGpsCannotAssignOrSupersedeIntake()
     {
         var sup = await User(UserRoleCode.Supervisor);
         var pm = await User(UserRoleCode.ProjectManager);
@@ -216,15 +603,17 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         var key = Guid.NewGuid().ToString();
         var version = read.GetProperty("version").GetString()!;
         var triage = await Write(client, source.CaseId, "triage", version, key, body);
-        Assert.Equal(HttpStatusCode.OK, triage.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Write(client, source.CaseId, "triage", version, key, body)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, triage.StatusCode);
+        Assert.Equal("routing_required", (await triage.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        using var unpinned = await Write(client, source.CaseId, "triage", version, Guid.NewGuid().ToString(),
+            new { projectId = route.ProjectId, verificationMethod = "FIELD", reason = "No source selected" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unpinned.StatusCode);
         read = await Get(client, $"/api/v1/cases/{source.CaseId}");
-        Assert.False(read.TryGetProperty("routingDisposition", out _));
-        Assert.Equal(source.MissingEvidence, read.GetProperty("routingSource").GetProperty("source").GetProperty("evidenceId").GetGuid());
-        Assert.Equal(HttpStatusCode.Forbidden, (await Write(client, source.CaseId, "triage", read.GetProperty("version").GetString()!, Guid.NewGuid().ToString(), body)).StatusCode);
-        using var manager = await WebCookieTestClient.Login(factory, pm.Email!);
-        Assert.Equal(HttpStatusCode.OK, (await Write(manager, source.CaseId, "triage", read.GetProperty("version").GetString()!, Guid.NewGuid().ToString(), body)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync($"/api/v1/cases/{source.CaseId}/routing-decisions")).StatusCode);
+        Assert.Equal(version, read.GetProperty("version").GetString());
+        Assert.True(read.TryGetProperty("routingDisposition", out _));
+        await using var db = sql.CreateDbContext();
+        Assert.Null((await db.IncidentCases.SingleAsync(x => x.Id == source.CaseId)).ProjectId);
+        Assert.Single(await db.Set<CaseRoutingEvent>().Where(x => x.CaseId == source.CaseId).ToListAsync());
     }
 
     [Fact]
@@ -238,20 +627,7 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         using var client = await WebCookieTestClient.Login(factory, sup.Email!);
         await Coverage(client, route, sup.Id);
         var other = await Intake(reporter.Id);
-        // Legacy multi-Report inbox fixture only; this does not grant Supervisor an HTTP merge action.
-        await using (var legacy = sql.CreateDbContext())
-        {
-            await using var transaction = await legacy.Database.BeginTransactionAsync();
-            var active = JsonSerializer.Serialize(new[] { source.ReportId, other.ReportId });
-            var none = "[]";
-            var now = DateTimeOffset.UtcNow;
-            await legacy.Database.ExecuteSqlInterpolatedAsync($"UPDATE [IncidentCases] SET [ActiveReportIdsJson]={active},[Revision]=[Revision]+1 WHERE [Id]={source.CaseId}");
-            await legacy.Database.ExecuteSqlInterpolatedAsync($"UPDATE [IncidentCases] SET [ActiveReportIdsJson]={none},[Status]={(byte)IncidentCaseStatus.Linked},[LinkedTargetCaseId]={source.CaseId},[Revision]=[Revision]+1 WHERE [Id]={other.CaseId}");
-            await legacy.Set<HuyCaseReportLink>().Where(l => l.CaseId == other.CaseId && l.ReportId == other.ReportId && l.EndedAt == null)
-                .ExecuteUpdateAsync(l => l.SetProperty(x => x.EndedAt, now));
-            legacy.Add(new HuyCaseReportLink { Id = Guid.NewGuid(), CaseId = source.CaseId, ReportId = other.ReportId, StartedAt = now });
-            await legacy.SaveChangesAsync(); await transaction.CommitAsync();
-        }
+        await JoinUnassigned(source, other);
         var candidate = await Candidate(client, source, source.EvidenceA, route.RouteId);
         var properties = candidate.GetProperty("route");
         var pin = Assert.Single(properties.GetProperty("coveragePins").EnumerateArray());
@@ -372,7 +748,7 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
             supplementEvidence = Guid.NewGuid(); supplement = Guid.NewGuid();
             report.AddSupplement(supplement, "Separately located supplement", [VerifiedEvidenceReference.Create(supplementEvidence,
                 original.FileId, original.FileVersion, reporter.Id, EvidenceCaptureMetadata.Create(DateTimeOffset.UtcNow,
-                    EvidenceLocationSource.Exif, 10m, 111m, 7m))], DateTimeOffset.UtcNow);
+                    EvidenceLocationSource.Capture, 10m, 111m, 7m))], DateTimeOffset.UtcNow);
             db.Entry(report).Property<long>("Revision").CurrentValue++;
             await db.SaveChangesAsync();
         }
@@ -394,10 +770,16 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
                 evidenceId = supplementEvidence,
                 routingEvaluationVersion = evaluation.GetProperty("evaluationVersion").GetString()
             })).StatusCode);
-        var triage = await Write(client, source.CaseId, "triage", version, Guid.NewGuid().ToString(),
-            new { projectId = route.ProjectId, verificationMethod = "FIELD", reason = "Grounded scope pending verification" });
-        Assert.True(triage.StatusCode == HttpStatusCode.OK, await triage.Content.ReadAsStringAsync() + _logs.CombinedEntries);
+        var assessment = await Get(client, $"/api/v1/cases/{source.CaseId}/routing?reportId={source.ReportId}");
+        var assigned = await Write(client, source.CaseId, "route", version, Guid.NewGuid().ToString(),
+            new { projectId = route.ProjectId, reportId = source.ReportId, routeId = route.RouteId,
+                evaluationVersion = assessment.GetProperty("evaluationVersion").GetString() });
+        Assert.True(assigned.StatusCode == HttpStatusCode.OK, await assigned.Content.ReadAsStringAsync());
         using var manager = await WebCookieTestClient.Login(factory, pm.Email!);
+        var updated = (await assigned.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetString()!;
+        var method = new { projectId = route.ProjectId, verificationMethod = "FIELD", reason = "Grounded scope pending verification" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await Write(client, source.CaseId, "triage", updated, Guid.NewGuid().ToString(), method)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Write(manager, source.CaseId, "triage", updated, Guid.NewGuid().ToString(), method)).StatusCode);
         using var wrong = await WebCookieTestClient.Login(factory, outsider.Email!);
         var scoped = await Get(manager, CandidatePath(source, supplementEvidence) + "&limit=100");
         Assert.All(scoped.GetProperty("candidates").EnumerateArray(), c => Assert.Equal(route.ProjectId, c.GetProperty("route").GetProperty("projectId").GetGuid()));
@@ -521,13 +903,14 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
             await db.FieldInspectionTasks.CountAsync(), await db.ProcessingJobs.CountAsync());
     }
     private Task<ApplicationUser> User(UserRoleCode role) => sql.CreateUserAsync("ROUTING-" + Guid.NewGuid().ToString("N"), "Current1!", role);
-    private async Task<RouteIds> Route(int srid, bool closed, bool native = false, Guid? pm = null)
+    private async Task<RouteIds> Route(int srid, bool closed, bool native = false, Guid? pm = null, LineString? testShape = null)
     {
         await using var db = sql.CreateDbContext();
         var project = Project.Create(Guid.NewGuid(), "MAP-" + Guid.NewGuid().ToString("N"), "Routing map", null, srid, null, null, DateTimeOffset.UtcNow);
         if (closed) project.Status = ProjectStatus.Closed;
         var section = RoadSection.Create(Guid.NewGuid(), project.Id, "R1", "Road map test");
-        var shape = new LineString([new Coordinate(499000, 1105412.4913010783), new Coordinate(501000, 1105412.4913010783)]) { SRID = srid };
+        var shape = testShape ?? new LineString([new Coordinate(499000, 1105412.4913010783), new Coordinate(501000, 1105412.4913010783)]);
+        shape.SRID = srid;
         var route = RoadSectionVersion.Create(Guid.NewGuid(), section.Id, 1, true, shape, DateTimeOffset.UtcNow, "Reference geometry");
         db.AddRange(project, section);
         if (native)
@@ -551,9 +934,10 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         db.Add(route); await db.SaveChangesAsync();
         return new(project.Id, route.Id);
     }
-    private async Task<Source> Intake(Guid owner)
+    private async Task<Source> Intake(Guid owner, decimal? firstAccuracy = null, bool missingSupplement = false, EvidenceLocationSource origin = EvidenceLocationSource.Capture)
     {
         await using var db = sql.CreateDbContext();
+        await B4VerificationSchema.EnsureAsync(sql);
         var references = new List<VerifiedEvidenceReference>();
         var files = new List<Guid>();
         for (var i = 0; i < 3; i++)
@@ -563,11 +947,13 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
             upload.StartUploading("routing-test", DateTimeOffset.UtcNow); db.AddRange(file, upload, FileScope.CreatePrivate(Guid.NewGuid(), file.Id, owner, DateTimeOffset.UtcNow));
             await db.SaveChangesAsync(); upload.StartVerification(Convert.ToBase64String(upload.RowVersion), DateTimeOffset.UtcNow); await db.SaveChangesAsync(); upload.MarkVerified(); await db.SaveChangesAsync();
             references.Add(VerifiedEvidenceReference.Create(Guid.NewGuid(), file.Id, Convert.ToBase64String(upload.RowVersion), owner,
-                i == 2 ? EvidenceCaptureMetadata.Create(null, EvidenceLocationSource.Unknown) : EvidenceCaptureMetadata.Create(DateTimeOffset.UtcNow.AddDays(-5),
-                    i == 0 ? EvidenceLocationSource.Capture : EvidenceLocationSource.Manual, 10m, 105m + i)));
+                i == 2 ? EvidenceCaptureMetadata.Create(null, EvidenceLocationSource.Unknown) : EvidenceCaptureMetadata.Create(DateTimeOffset.UtcNow.AddDays(-5).AddMinutes(-i),
+                    i == 0 ? origin : EvidenceLocationSource.Manual, 10m, 105m + i, i == 0 ? firstAccuracy : null)));
             files.Add(file.Id);
         }
-        var report = Report.Create(Guid.NewGuid(), owner, "Routing source", DateTimeOffset.UtcNow, references);
+        var report = Report.Create(Guid.NewGuid(), owner, "Routing source", DateTimeOffset.UtcNow, missingSupplement ? references.Take(2).ToArray() : references);
+        if (missingSupplement)
+            report.AddSupplement(Guid.NewGuid(), "Location missing", [references[2]], DateTimeOffset.UtcNow);
         var incident = IncidentCase.CreateUnassigned(Guid.NewGuid(), report.Id, DateTimeOffset.UtcNow);
         db.AddRange(report, incident, new HuyCaseReportLink { Id = Guid.NewGuid(), CaseId = incident.Id, ReportId = report.Id, StartedAt = DateTimeOffset.UtcNow });
         db.Entry(report).Property<long>("Revision").CurrentValue = 1; db.Entry(incident).Property<long>("Revision").CurrentValue = 1;

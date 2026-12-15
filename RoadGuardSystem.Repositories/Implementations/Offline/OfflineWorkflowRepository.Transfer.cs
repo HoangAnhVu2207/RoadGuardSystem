@@ -407,6 +407,13 @@ public sealed partial class OfflineWorkflowRepository
                 .AsNoTracking().SingleOrDefaultAsync(token);
             if (batch is null) return new(404, "not_found");
             var signed = await GuardBatchStatusAsync(command, algorithms, batch, token);
+            if (signed.Operations.All(operation => operation.Kind == "CREW_TASK_CAPTURE"))
+            {
+                await RequireCrewCaptureStorageAsync(token);
+                var captures = await CrewCaptureBatchItemsAsync(command, algorithms, batch, signed.Operations, false, token);
+                return new(200, Value: new OfflineBatchFact(batch.Id, captures));
+            }
+
             var admissions = await db.Set<OfflineOperationAdmission>().AsNoTracking()
                 .Where(row => row.BatchId == batch.Id).ToArrayAsync(token);
             var results = await db.Set<OfflineOperationResult>().AsNoTracking()

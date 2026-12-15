@@ -32,7 +32,16 @@ public static class SandboxSeedGuard
     {
         var tables = db.Model.GetRelationalModel().Tables.Select(t => (t.Schema ?? "dbo") + "." + t.Name).Order(StringComparer.Ordinal).ToArray();
         var actual = await ScalarAsync(db, "SELECT STRING_AGG(CONVERT(nvarchar(max),s.name+'.'+t.name),N'|') WITHIN GROUP(ORDER BY s.name,t.name) FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE t.name<>N'__EFMigrationsHistory';", ct);
-        if (!tables.SequenceEqual((actual ?? "").Split('|').Order(StringComparer.Ordinal))) throw new InvalidOperationException("SchemaMismatch");
+        var physical = (actual ?? "").Split('|').Order(StringComparer.Ordinal).ToArray();
+        // The signed sandbox baseline predates the optional B4 script. Only accept its exact
+        // pre-B4 shape when the entire extension is absent. Never ignore extra or partial tables.
+        string[] extension = ["dbo.ReporterVerificationPoints", "dbo.ReporterFieldSources",
+            "dbo.PointDefectLinks", "dbo.ReporterSupplementRequests", "dbo.CaseFieldConclusionEvidence"];
+        // CaseFieldConclusionEvidence is written with SQL and has no EF entity.
+        tables = physical.Intersect(extension).Any()
+            ? tables.Union(extension).Order(StringComparer.Ordinal).ToArray()
+            : tables.Except(extension).ToArray();
+        if (!tables.SequenceEqual(physical)) throw new InvalidOperationException("SchemaMismatch");
         var migrations = (await db.Database.GetAppliedMigrationsAsync(ct)).ToArray();
         if (!(db.Database.GetMigrations()).SequenceEqual(migrations)) throw new InvalidOperationException("SchemaMismatch");
         // Include column, key, constraint, relationship and index definitions, without data.

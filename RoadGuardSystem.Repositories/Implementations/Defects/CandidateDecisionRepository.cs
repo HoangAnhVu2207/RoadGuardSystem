@@ -10,6 +10,7 @@ using RoadGuardSystem.BusinessObjects.PersistenceFacts.Defects;
 using RoadGuardSystem.Repositories.Cases;
 using RoadGuardSystem.Repositories.Defects;
 using RoadGuardSystem.Repositories.Implementations.Cases;
+using RoadGuardSystem.Repositories.Implementations.Inspections;
 using RoadGuardSystem.Repositories.Models.Huy01;
 
 namespace RoadGuardSystem.Repositories.Implementations.Defects;
@@ -74,6 +75,10 @@ public sealed partial class CandidateDecisionRepository(RoadGuardDbContext db) :
     public async Task LockSourceAsync(Guid reportId, Guid expectedCase, CancellationToken ct)
     {
         await db.Database.SqlQuery<int>($"SELECT CAST(COUNT(*) AS int) AS [Value] FROM [Reports] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={reportId}").SingleAsync(ct);
+        // Hold the key range through commit, including when the first point is being assigned concurrently.
+        if (await ReporterVerificationPoint.IsAvailableAsync(db, ct) &&
+            await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM dbo.ReporterVerificationPoints WITH (UPDLOCK,HOLDLOCK) WHERE ReportId={reportId}").SingleAsync(ct) != 0)
+            throw new CaseWorkflowException(409, "point_decision_required");
         if (!await db.Set<HuyCaseReportLink>().AsNoTracking().AnyAsync(l => l.ReportId == reportId && l.CaseId == expectedCase && l.EndedAt == null, ct))
             throw new CaseWorkflowException(409, "candidate_stale");
         var report = await db.Reports.AsNoTracking().Include(r => r.Supplements).ThenInclude(s => s.Evidence).SingleAsync(r => r.Id == reportId, ct);
@@ -208,7 +213,7 @@ public sealed partial class CandidateDecisionRepository(RoadGuardDbContext db) :
                 throw new CaseWorkflowException(404, "not_found");
             if (Convert.ToBase64String(persisted.Version) != targetVersion)
                 throw new CaseWorkflowException(412, "concurrency_conflict");
-            if (facts.Source.Kind == CandidateSourceKind.Report &&
+            if (await NormalRepairDefectClaims.IsClosedAsync(db, facts.ProjectId, target, ct) ||
                 await ReporterRepairProgress.HasAcceptedRepairAsync(db, facts.ProjectId, target, ct))
                 throw new CaseWorkflowException(409, "repaired_defect_requires_recurrence_review");
             defectId = target;

@@ -6,6 +6,7 @@ using RoadGuardSystem.BusinessObjects.Auditing;
 using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.Repositories.Files;
 using RoadGuardSystem.Repositories.Idempotency;
+using RoadGuardSystem.Repositories.Implementations.Offline;
 using RoadGuardSystem.Repositories.Offline;
 using RoadGuardSystem.Repositories.Options;
 using RoadGuardSystem.Repositories.Storage;
@@ -21,18 +22,28 @@ public sealed partial class UploadPersistenceService
         {
             var capture = await _context.Set<RoadGuardSystem.BusinessObjects.Offline.OfflineEvidenceCaptureReference>()
                 .AsNoTracking().SingleOrDefaultAsync(row => row.FileId == fileId && row.ActualUploaderId == actor, ct);
-            if (capture is null) return false;
+            var crew = capture is null && role == UserRoleCode.RepairCrew
+                ? await OfflineAdmissionValidator.FindCrewUploadByFileAsync(_context, fileId, ct) : null;
+            if (capture is null && (crew is null || crew.CrewId != actor)) return false;
+            var project = capture?.ProjectId ?? crew!.ProjectId;
+            var task = capture?.TaskId ?? crew!.TaskId;
+            var admission = capture?.AdmissionId ?? crew!.AdmissionId;
+            var origin = capture?.CaptureOriginId ?? crew!.CaptureOriginId;
+            var purpose = capture?.Purpose ?? crew!.Purpose;
+            var mediaType = capture?.MediaType ?? crew!.MediaType;
+            var checksum = capture?.Checksum ?? crew!.ChecksumSha256;
             var file = await _context.Files.AsNoTracking().SingleOrDefaultAsync(row => row.Id == fileId, ct);
             if (file is null) return false;
             var session = await _context.UploadSessions.AsNoTracking().SingleOrDefaultAsync(row =>
                 row.FileId == fileId && row.SupersededByUploadId == null, ct);
             if (session is null) return false;
-            var request = new UploadCreatePersistenceRequest(actor, capture.ProjectId, capture.TaskId, capture.Purpose,
-                file.OriginalName, capture.MediaType, file.SizeBytes, capture.Checksum, session.PartSizeBytes, session.ExpiresAt, "read", "read", null);
+            var request = new UploadCreatePersistenceRequest(actor, project, task, purpose, file.OriginalName, mediaType,
+                file.SizeBytes, checksum, session.PartSizeBytes, session.ExpiresAt, "read", "read", null);
             try
             {
-                await OfflineUploads.GuardCommittedUploadAsync(new(capture.ProjectId, capture.TaskId, capture.AdmissionId,
-                    capture.CaptureOriginId, actor, role, request), fileId, session.Id, ct); return true;
+                await OfflineUploads.GuardCommittedUploadAsync(new(project, task, admission, origin, actor, role, request),
+                    fileId, session.Id, ct);
+                return true;
             }
             catch (OfflineAdmissionRejectedException) { return false; }
         }
@@ -42,7 +53,11 @@ public sealed partial class UploadPersistenceService
     private readonly IOfflineUploadAdmissionValidator? _offlineUploads;
     public UploadPersistenceService(RoadGuardDbContext db, IdempotencyOperationService receipts,
         IUploadObjectStorage storage, IOptions<UploadSessionOptions> options, TimeProvider clock,
-        IOfflineUploadAdmissionValidator offline) : this(db, receipts, storage, options, clock) => _offlineUploads = offline;
+        IOfflineUploadAdmissionValidator offline, UploadVerificationSignal? signal = null) : this(db, receipts, storage, options, clock)
+    {
+        _offlineUploads = offline;
+        _verificationSignal = signal;
+    }
 
     private async Task PublishReplacementAsync(UploadSession session, CancellationToken token)
     {

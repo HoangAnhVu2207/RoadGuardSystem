@@ -4,6 +4,7 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.API.Authentication;
 using RoadGuardSystem.API.Middlewares;
 using RoadGuardSystem.DTOs.Defects;
 using RoadGuardSystem.Services.Defects;
@@ -54,6 +55,38 @@ public sealed class CandidatesController : ControllerBase
         if (Service is not { } service) return Error(503, "dependency_unavailable");
         var result = await service.SourcesAsync(actor, role, projectId, defectId, pageSize, cursor, ct);
         return result.Value is null ? Error(result.Status, result.Code!) : Ok(result.Value);
+    }
+
+    [HttpGet("~/api/v{version:apiVersion}/projects/{projectId:guid}/ai-candidates"), WebCookieEligible, AuthenticationChallengeCode("unauthenticated")]
+    [ProducesResponseType<AiCandidatePageDto>(200)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> PendingAi(Guid projectId, [FromQuery] Guid missionId, CancellationToken ct,
+        [FromQuery] string? cursor = null, [FromQuery] int limit = 50)
+    {
+        if (!Actor(out var actor, out var role)) return Error(401, "unauthenticated");
+        if (Service is not { } service) return Error(503, "service_unavailable");
+        var result = await service.PendingAiAsync(actor, role, projectId, missionId, cursor, limit, ct);
+        return result.Value is null ? Error(result.Status, result.Code!) : Ok(result.Value);
+    }
+
+    [HttpPost("~/api/v{version:apiVersion}/projects/{projectId:guid}/ai-candidates/{candidateId:guid}/decision"), WebCookieEligible, AuthenticationChallengeCode("unauthenticated")]
+    [ProducesResponseType<AiDecisionResponseDto>(200)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> DecideAi(Guid projectId, Guid candidateId, AiDecisionRequestDto request, CancellationToken ct)
+    {
+        if (!Actor(out var actor, out var role)) return Error(401, "unauthenticated");
+        if (Service is not { } service) return Error(503, "service_unavailable");
+        if (!Request.Headers.TryGetValue("Idempotency-Key", out var header) || !Request.Headers.TryGetValue("If-Match", out var match))
+            return Error(428, "precondition_required");
+        var etag = match.ToString();
+        if (!Guid.TryParseExact(header.ToString(), "D", out var key) || key == Guid.Empty ||
+            etag.Length is < 3 or > 202 || etag[0] != '"' || etag[^1] != '"' || etag[1..^1].Contains('"'))
+            return Error(400, "bad_request");
+        Guid? correlation = Guid.TryParse(HttpContext.Items[CorrelationIdMiddleware.CorrelationIdItemKey]?.ToString(), out var id) ? id : null;
+        var result = await service.DecideAiAsync(actor, role, projectId, candidateId, request, etag[1..^1], key, correlation, ct);
+        if (result.Value is null) return Error(result.Status, result.Code!);
+        Response.Headers.ETag = $"\"{result.Value.Version}\"";
+        return Ok(result.Value);
     }
 
     [HttpPost]

@@ -117,8 +117,9 @@ public sealed partial class OfflineWorkflowRepository
         if (!await db.Set<RepairPolicyRevision>().AsNoTracking().AnyAsync(policy => policy.Id == grant.PolicyRevisionId &&
                 policy.ProjectId == grant.ProjectId && !policy.Revocations.Any(), token))
             throw new OfflineAdmissionRejectedException(409, "fast_track_offline_authority_revoked");
-        if (group.Finish.Repair!.Finish!.ClaimedAt >= dueAt.Value ||
-            TimeAssessment(staged.Admissions[group.Finish.OriginId])?.EstimatedAt >= dueAt.Value)
+        // Legacy grants used the current task deadline. New grants use the immutable start deadline in the snapshot.
+        if (grant.TaskDueAt is null && (group.Finish.Repair!.Finish!.ClaimedAt >= dueAt.Value ||
+            TimeAssessment(staged.Admissions[group.Finish.OriginId])?.EstimatedAt >= dueAt.Value))
             throw new OfflineAdmissionRejectedException(409, "fast_track_offline_execution_expired");
     }
 

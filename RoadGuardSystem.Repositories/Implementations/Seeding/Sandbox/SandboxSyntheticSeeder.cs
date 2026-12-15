@@ -61,7 +61,8 @@ public sealed class SandboxSyntheticSeeder
 
     private static async Task LockAndAssertPristineAsync(RoadGuardDbContext db, SandboxSchemaFacts schema, CancellationToken ct)
     {
-        foreach (var table in db.Model.GetRelationalModel().Tables.OrderBy(t => (t.Schema ?? "dbo") + "." + t.Name, StringComparer.Ordinal))
+        foreach (var table in db.Model.GetRelationalModel().Tables
+            .Where(t => schema.Tables.Contains((t.Schema ?? "dbo") + "." + t.Name)).OrderBy(t => (t.Schema ?? "dbo") + "." + t.Name, StringComparer.Ordinal))
         {
             static string Quote(string name) => "[" + name.Replace("]", "]]", StringComparison.Ordinal) + "]";
             var name = Quote(table.Schema ?? "dbo") + "." + Quote(table.Name);

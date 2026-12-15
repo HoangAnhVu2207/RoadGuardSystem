@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.BusinessObjects.Messaging;
+using RoadGuardSystem.Repositories.Implementations.Cases;
+using RoadGuardSystem.Repositories.Models.Huy01;
 
 namespace RoadGuardSystem.Repositories.Messaging;
 
@@ -23,6 +25,15 @@ public sealed partial class H6ProtectedNotificationRepository
             if (project.HasValue) classification = "PROJECT";
             else if (notification.SourceEntityType == "PasswordRecoveryRequest" && notification.EventType == "password_recovery_requested" &&
                 await db.PasswordRecoveryRequests.AnyAsync(row => row.Id == notification.SourceEntityId && row.TargetUserId.HasValue, token))
+                classification = "NON_PROJECT";
+            else if (notification.SourceEntityType == "Report" && notification.EventType == ReporterRepairProgress.CompletionEvent &&
+                completedReports.Contains(notification.SourceEntityId))
+                classification = "NON_PROJECT";
+            else if (reporterRequestsAvailable && notification.Id == notification.SourceEntityId &&
+                notification.SourceEntityType == nameof(ReporterSupplementRequest) &&
+                notification.EventType == ReporterSupplementRequest.NotificationEvent &&
+                await db.Set<ReporterSupplementRequest>().AnyAsync(request => request.Id == notification.SourceEntityId &&
+                    db.Reports.Any(report => report.Id == request.ReportId && report.ReporterUserId == actor), token))
                 classification = "NON_PROJECT";
             var auditId = Guid.NewGuid(); var now = clock.GetUtcNow().ToUniversalTime();
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(notification.Id.ToString("N") + "|legacy|" + NotificationRegisteredTypes.RegistryVersion))).ToLowerInvariant();

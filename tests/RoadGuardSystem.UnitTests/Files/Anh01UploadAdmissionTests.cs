@@ -72,6 +72,8 @@ public sealed class Anh01UploadAdmissionTests
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             Calls++;
+            if (targetMethod?.Name == nameof(IUploadRepository.GetDroneUploadTargetAccessAsync))
+                return Task.FromResult(DroneUploadAccess.Legacy);
             if (targetMethod!.Name is "IsCurrentSurveyOperatorAsync" or "IsCurrentFieldActorAsync") return Task.FromResult(true);
             Writes++;
             return Task.FromResult(new UploadMutationPersistenceResult(UploadPersistenceStatus.Success,

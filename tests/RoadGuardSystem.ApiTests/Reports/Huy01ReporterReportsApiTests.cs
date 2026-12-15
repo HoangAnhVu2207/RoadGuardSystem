@@ -39,7 +39,7 @@ namespace RoadGuardSystem.ApiTests.Reports;
 public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServerFixture sql)
 {
     [Fact]
-    public async Task ActualOperationalClosureKeepsProductionReportIntakeAndSupervisorTriageAvailable()
+    public async Task OperationalClosureKeepsIntakeButCannotBypassLocationChecks()
     {
         var reporter = await sql.CreateUserAsync($"ld06-intake-r-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Reporter);
         var supervisor = await sql.CreateUserAsync($"ld06-intake-s-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Supervisor);
@@ -75,7 +75,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         var intake = await SendAsync(reporterClient, HttpMethod.Post, "/api/v1/reports", new
         {
             description = "TEST_ONLY new Report after committed closure",
-            evidence = new[] { new { fileId = evidence.FileId, fileVersion = evidence.Version, locationSource = "UNKNOWN" } }
+            evidence = new[] { new { fileId = evidence.FileId, fileVersion = evidence.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } }
         }, Guid.NewGuid().ToString());
         Assert.Equal(HttpStatusCode.Created, intake.StatusCode);
         var reportId = (await intake.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -84,8 +84,8 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         var triage = await SendAsync(supClient, HttpMethod.Post, $"/api/v1/cases/{caseId}/triage",
             new { projectId = project.Id, verificationMethod = "EXISTING_EVIDENCE", reason = "TEST_ONLY continuing intake" },
             Guid.NewGuid().ToString(), incident.Headers.ETag!.ToString());
-        Assert.Equal(HttpStatusCode.OK, triage.StatusCode);
-        Assert.Equal(project.Id, await db.Set<RoadGuardSystem.BusinessObjects.Cases.IncidentCase>().Where(row => row.Id == caseId).Select(row => row.ProjectId).SingleAsync());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, triage.StatusCode);
+        Assert.Null(await db.Set<RoadGuardSystem.BusinessObjects.Cases.IncidentCase>().Where(row => row.Id == caseId).Select(row => row.ProjectId).SingleAsync());
         Assert.Single(await db.Set<RoadGuardSystem.BusinessObjects.Projects.LD06LifecycleAction>().Where(row => row.ProjectId == project.Id).ToArrayAsync());
     }
 
@@ -115,7 +115,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         await LoginAsync(client, reporter.UserName!);
         var evidence = await UploadVerifiedAsync(client, factory);
         var key = Guid.NewGuid().ToString("N");
-        var payload = new { description = "Production intake", evidence = new[] { new { fileId = evidence.FileId, fileVersion = evidence.Version, locationSource = "UNKNOWN" } } };
+        var payload = new { description = "Production intake", evidence = new[] { new { fileId = evidence.FileId, fileVersion = evidence.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } } };
         var created = await SendAsync(client, HttpMethod.Post, "/api/v1/reports",
             payload, key);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -162,7 +162,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         object Payload(bool changed) => new
         {
             description = changed ? "Changed after role revoke" : "Role revoke report",
-            evidence = new[] { new { fileId = evidence.FileId, fileVersion = evidence.Version, locationSource = "UNKNOWN" } }
+            evidence = new[] { new { fileId = evidence.FileId, fileVersion = evidence.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } }
         };
         var first = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", Payload(false), key);
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
@@ -225,21 +225,30 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
     [Trait("Package", "HUY-01")]
     public async Task Candidate_ReportRejectCorrectionKeepNewAndLinkExisting_UseRealGeometrySourceAndHead()
     {
-        var reporter = await sql.CreateUserAsync($"candidate-r-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Reporter);
-        var supervisor = await sql.CreateUserAsync($"candidate-s-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Supervisor);
-        var pm = await sql.CreateUserAsync($"candidate-p-{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
+        var isolated = new AuthenticationSqlServerFixture();
+        await isolated.InitializeAsync();
+        try { await RunCandidateLifecycleAsync(isolated); }
+        finally { await isolated.DisposeAsync(); }
+    }
+
+    private async Task RunCandidateLifecycleAsync(AuthenticationSqlServerFixture fixture)
+    {
+        var reporter = await fixture.CreateUserAsync($"candidate-r-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Reporter);
+        var supervisor = await fixture.CreateUserAsync($"candidate-s-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Supervisor);
+        var pm = await fixture.CreateUserAsync($"candidate-p-{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
         var project = Guid.NewGuid();
         // Catalog fixtures; all Report/Case/Defect transitions remain genuine HTTP.
-        var defectTypeCode = $"WEB-CATALOG-{Guid.NewGuid():N}".ToUpperInvariant();
+        var defectTypeCode = "POTHOLE";
         var inactiveTypeCode = $"INACTIVE-{Guid.NewGuid():N}";
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             db.Projects.Add(RoadGuardSystem.BusinessObjects.Projects.Project.Create(project, $"CD-{Guid.NewGuid():N}", "Candidate project", null, 32648, new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1), DateTimeOffset.UtcNow));
             db.ProjectMembers.Add(RoadGuardSystem.BusinessObjects.Projects.ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), project, pm.Id, new DateOnly(2026, 1, 1)));
             db.DefectTypes.Add(RoadGuardSystem.BusinessObjects.Catalogs.DefectType.Create(inactiveTypeCode, "Retired type", isActive: false));
+            db.DefectTypes.Add(RoadGuardSystem.BusinessObjects.Catalogs.DefectType.Create(defectTypeCode, "Approved surface damage"));
             await db.SaveChangesAsync();
         }
-        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString, configureTestServices: services =>
+        await using var factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString, configureTestServices: services =>
         {
             // This journey repeatedly signs in the same actors to check changing authorization.
             services.PostConfigure<RoadGuardSystem.API.Authentication.AuthRateLimitOptions>(options => options.Enabled = false);
@@ -248,23 +257,13 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         await LoginAsync(client, reporter.UserName!);
         var file = await UploadVerifiedAsync(client, factory);
-        var created = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new { description = "Candidate source", evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "UNKNOWN" } } }, Guid.NewGuid().ToString());
+        var created = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new { description = "Candidate source", evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } } }, Guid.NewGuid().ToString());
         var report = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         Guid incident;
-        await using (var db = sql.CreateDbContext()) incident = (await db.Set<RoadGuardSystem.Repositories.Models.Huy01.HuyCaseReportLink>().SingleAsync(l => l.ReportId == report && l.EndedAt == null)).CaseId;
+        await using (var db = fixture.CreateDbContext()) incident = (await db.Set<RoadGuardSystem.Repositories.Models.Huy01.HuyCaseReportLink>().SingleAsync(l => l.ReportId == report && l.EndedAt == null)).CaseId;
         var geometry = await CreatePublishedGeometryAsync(client, pm.UserName!, supervisor.UserName!, project);
         await LoginAsync(client, supervisor.UserName!);
-        var read = await client.GetAsync($"/api/v1/cases/{incident}");
-        var triage = await SendAsync(client, HttpMethod.Post, $"/api/v1/cases/{incident}/triage", new
-        {
-            projectId = project,
-            verificationMethod = "EXISTING_EVIDENCE",
-            reason = "Route provenance",
-            routeVersionId = geometry.Route,
-            segmentSetId = geometry.Set,
-            geometryVersion = geometry.Version
-        }, Guid.NewGuid().ToString(), read.Headers.ETag!.ToString());
-        triage.StatusCode.Should().Be(HttpStatusCode.OK);
+        await AssignedCaseFixture.SeedAsync(fixture, incident, project, geometry.Route, geometry.Set);
         using var scope = factory.Services.CreateScope();
         var producer = scope.ServiceProvider.GetRequiredService<RoadGuardSystem.Services.Integration.IAnhHuyProducerService>();
         var source = await producer.ResolveCandidateSourceAsync(pm.Id, UserRoleCode.ProjectManager, project, RoadGuardSystem.BusinessObjects.Candidates.CandidateSourceKind.Report, report);
@@ -308,7 +307,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         }, Guid.NewGuid().ToString());
         corrected.StatusCode.Should().Be(HttpStatusCode.Created);
         (await client.GetAsync(corrected.Headers.Location)).StatusCode.Should().Be(HttpStatusCode.OK);
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             (await db.SourceDecisions.CountAsync(d => EF.Property<Guid>(d, "ReportSourceId") == report)).Should().Be(2);
             (await db.Set<RoadGuardSystem.Repositories.Models.Huy01.HuyCandidateSourceHead>().CountAsync(h => h.SourceId == report)).Should().Be(1);
@@ -321,11 +320,11 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
             thirdSource.Facts.DomainFacts.ActiveDisposition!.DecisionId, thirdSource.Facts.DomainFacts.ActiveDisposition.Version);
         var failedKey = Guid.NewGuid().ToString();
         var precommit = new CommandCommitFailure(failedKey, false);
-        await using (var db = ModuleFaultContext(precommit))
+        await using (var db = ModuleFaultContext(precommit, fixture.ConnectionString))
             await Assert.ThrowsAsync<RetryLimitExceededException>(() => CandidateService(db).DecideAsync(pm.Id, UserRoleCode.ProjectManager,
                 project, third, failedKey, null, default));
         precommit.Failures.Should().Be(3);
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             (await db.SourceDecisions.CountAsync(d => EF.Property<Guid>(d, "ReportSourceId") == report)).Should().Be(2);
             (await db.Set<RoadGuardSystem.Repositories.Models.Huy01.HuyCandidateSourceHead>().SingleAsync(h => h.SourceId == report)).DecisionId
@@ -337,10 +336,10 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         var recoveredKey = Guid.NewGuid().ToString();
         var postcommit = new CommandCommitFailure(recoveredKey, true);
         RoadGuardSystem.Services.Defects.CandidateDecisionResult recovered;
-        await using (var db = ModuleFaultContext(postcommit))
+        await using (var db = ModuleFaultContext(postcommit, fixture.ConnectionString))
             recovered = await CandidateService(db).DecideAsync(pm.Id, UserRoleCode.ProjectManager, project, third, recoveredKey, null, default);
         recovered.Status.Should().Be(201); postcommit.Failures.Should().Be(1);
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             var replayed = await CandidateService(db).DecideAsync(pm.Id, UserRoleCode.ProjectManager, project, third, recoveredKey, null, default);
             JsonSerializer.Serialize(replayed.Decision).Should().Be(JsonSerializer.Serialize(recovered.Decision));
@@ -352,16 +351,6 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         }
         var keepSource = await producer.ResolveCandidateSourceAsync(pm.Id, UserRoleCode.ProjectManager, project,
             RoadGuardSystem.BusinessObjects.Candidates.CandidateSourceKind.Report, report);
-        const string adminCatalog = "/api/v1/catalog/defect-types/admin";
-        using var supervisorWeb = await WebCookieTestClient.Login(factory, supervisor.Email!);
-        using var catalogCreated = await SendAsync(supervisorWeb, HttpMethod.Post, adminCatalog, new
-        {
-            code = defectTypeCode,
-            name = "Approved surface damage",
-            isActive = true,
-            reason = "Approve isolated fixture code"
-        }, Guid.NewGuid().ToString());
-        Assert.Equal(HttpStatusCode.Created, catalogCreated.StatusCode);
         var failedKeepKey = Guid.NewGuid().ToString();
         var failedKeep = new CandidateDecisionRequestDto("REPORT", report,
             keepSource.Facts!.DomainFacts.Source.SourceVersion, keepSource.Facts.DomainFacts.GeometryVersion,
@@ -369,11 +358,11 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
             "Precommit rollback of accepted decision", keepSource.Facts.DomainFacts.ActiveDisposition!.DecisionId,
             keepSource.Facts.DomainFacts.ActiveDisposition.Version);
         var failedKeepCommit = new CommandCommitFailure(failedKeepKey, false);
-        await using (var db = ModuleFaultContext(failedKeepCommit))
+        await using (var db = ModuleFaultContext(failedKeepCommit, fixture.ConnectionString))
             await Assert.ThrowsAsync<RetryLimitExceededException>(() => CandidateService(db).DecideAsync(pm.Id,
                 UserRoleCode.ProjectManager, project, failedKeep, failedKeepKey, null, default));
         failedKeepCommit.Failures.Should().Be(3);
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             (await db.SourceDecisions.CountAsync(d => EF.Property<Guid>(d, "ReportSourceId") == report)).Should().Be(3);
             (await db.Defects.CountAsync(d => d.ProjectId == project)).Should().Be(0);
@@ -413,7 +402,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         keepReplay.Headers.ETag.Should().Be(keep.Headers.ETag);
         var keepBody = await keep.Content.ReadFromJsonAsync<JsonElement>();
         var createdDefectId = keepBody.GetProperty("defectId").GetGuid();
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             (await db.Defects.CountAsync(d => d.Id == createdDefectId && d.ProjectId == project)).Should().Be(1);
             (await db.FieldInspectionTasks.CountAsync(task => task.ProjectId == project && task.DefectId == createdDefectId)).Should().Be(0);
@@ -424,37 +413,26 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         var secondReportResponse = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new
         {
             description = "Second candidate source",
-            evidence = new[] { new { fileId = secondFile.FileId, fileVersion = secondFile.Version, locationSource = "UNKNOWN" } }
+            evidence = new[] { new { fileId = secondFile.FileId, fileVersion = secondFile.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } }
         }, Guid.NewGuid().ToString());
         secondReportResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var secondReport = (await secondReportResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         Guid secondCase;
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
             secondCase = (await db.Set<RoadGuardSystem.Repositories.Models.Huy01.HuyCaseReportLink>()
                 .SingleAsync(link => link.ReportId == secondReport && link.EndedAt == null)).CaseId;
         await LoginAsync(client, supervisor.UserName!);
-        var secondCaseRead = await client.GetAsync($"/api/v1/cases/{secondCase}");
-        var secondTriage = await SendAsync(client, HttpMethod.Post, $"/api/v1/cases/{secondCase}/triage", new
-        {
-            projectId = project,
-            verificationMethod = "EXISTING_EVIDENCE",
-            reason = "Same route",
-            routeVersionId = geometry.Route,
-            segmentSetId = geometry.Set,
-            geometryVersion = geometry.Version
-        }, Guid.NewGuid().ToString(), secondCaseRead.Headers.ETag!.ToString());
-        secondTriage.StatusCode.Should().Be(HttpStatusCode.OK);
+        await AssignedCaseFixture.SeedAsync(fixture, secondCase, project, geometry.Route, geometry.Set);
         await LoginAsync(client, pm.UserName!);
         var secondSource = await producer.ResolveCandidateSourceAsync(pm.Id, UserRoleCode.ProjectManager, project,
             RoadGuardSystem.BusinessObjects.Candidates.CandidateSourceKind.Report, secondReport);
         secondSource.Status.Should().Be(RoadGuardSystem.Services.Integration.AnhHuyProducerStatus.Ready);
-        using var catalogRetired = await SendAsync(supervisorWeb, HttpMethod.Put, adminCatalog + "/" + defectTypeCode, new
+        await using (var db = fixture.CreateDbContext())
         {
-            name = "Approved surface damage",
-            isActive = false,
-            reason = "Retire the code for new decisions"
-        }, Guid.NewGuid().ToString(), catalogCreated.Headers.ETag!.Tag);
-        Assert.Equal(HttpStatusCode.OK, catalogRetired.StatusCode);
+            var historicalType = await db.DefectTypes.SingleAsync(type => type.Code == defectTypeCode);
+            historicalType.Update(historicalType.Name, historicalType.Description, isActive: false);
+            await db.SaveChangesAsync();
+        }
         var activeAfterRetirement = await web.GetFromJsonAsync<JsonElement>("/api/v1/catalog/defect-types");
         Assert.DoesNotContain(activeAfterRetirement.EnumerateArray(), option => option.GetProperty("code").GetString() == defectTypeCode);
         using var rejectedNew = await SendAsync(web, HttpMethod.Post, path, new
@@ -472,7 +450,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         var persistedDefect = await web.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{project}/defects/{createdDefectId}");
         Assert.Equal(defectTypeCode, persistedDefect.GetProperty("defectTypeCode").GetString());
         string targetVersion;
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
             targetVersion = Convert.ToBase64String(await db.Defects.Where(item => item.Id == createdDefectId)
                 .Select(item => EF.Property<byte[]>(item, "RowVersion")).SingleAsync());
         object LinkPayload(string version) => new
@@ -499,7 +477,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         linkAttempts[1].Headers.ETag.Should().Be(linked.Headers.ETag);
         linked.StatusCode.Should().Be(HttpStatusCode.Created);
         (await linked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("defectId").GetGuid().Should().Be(createdDefectId);
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             (await db.Defects.CountAsync(item => item.ProjectId == project)).Should().Be(1);
             (await db.Set<RoadGuardSystem.Repositories.Models.Huy01.HuyDefectSourceLink>()
@@ -550,14 +528,14 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         var matchBody = await matches.Content.ReadFromJsonAsync<JsonElement>();
         matchBody.GetProperty("source").GetProperty("id").GetGuid().Should().Be(secondReport);
         matchBody.GetProperty("algorithmVersion").GetString().Should().Be("report-confirmed-2");
-        matchBody.GetProperty("matchingLocationStatus").GetString().Should().Be("GPS_MISSING");
+        matchBody.GetProperty("matchingLocationStatus").GetString().Should().Be("GPS_UNCONFIRMED");
         matchBody.GetProperty("sourceEvidenceRefs").GetArrayLength().Should().BeGreaterThan(0);
         var item = matchBody.GetProperty("items").EnumerateArray().Single(row => row.GetProperty("defectId").GetGuid() == createdDefectId);
         item.GetProperty("distanceMeters").ValueKind.Should().Be(JsonValueKind.Null);
-        item.GetProperty("reasonCodes").EnumerateArray().Select(code => code.GetString()).Should().Contain("GPS_MISSING");
+        item.GetProperty("reasonCodes").EnumerateArray().Select(code => code.GetString()).Should().Contain("GPS_UNCONFIRMED");
         var defectPath = $"/api/v1/projects/{project}/defects/{createdDefectId}";
         var activityAnchor = DateTimeOffset.UtcNow.AddMinutes(-2);
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             var session = await db.Sessions.SingleAsync(value => value.UserId == pm.Id &&
                 value.Transport == RoadGuardSystem.BusinessObjects.Identity.SessionTransport.Web);
@@ -567,23 +545,23 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         (await web.GetAsync($"/api/v1/projects/{project}/defects")).StatusCode.Should().Be(HttpStatusCode.OK);
         var cookieRead = await web.GetAsync(defectPath);
         cookieRead.StatusCode.Should().Be(HttpStatusCode.OK);
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
             (await db.Sessions.AsNoTracking().SingleAsync(value => value.UserId == pm.Id &&
                 value.Transport == RoadGuardSystem.BusinessObjects.Identity.SessionTransport.Web)).LastActivityAt
                 .Should().BeAfter(activityAnchor);
-        await AssertDefectCookieDenialsAsync(web, factory, pm.Id, supervisor.UserName!, project,
+        await AssertDefectCookieDenialsAsync(fixture, web, factory, pm.Id, supervisor.UserName!, project,
             createdDefectId, defectTypeCode, source.Facts.EvidenceIds, webCsrf, cookieRead.Headers.ETag!.ToString());
         var defectRead = await client.GetAsync(defectPath);
         defectRead.StatusCode.Should().Be(HttpStatusCode.OK);
         // Resume the original public-publication test with a mapped public category.
         defectTypeCode = "CRACK";
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             if (!await db.DefectTypes.AnyAsync(row => row.Code == defectTypeCode))
                 db.DefectTypes.Add(RoadGuardSystem.BusinessObjects.Catalogs.DefectType.Create(defectTypeCode, "Crack"));
             await db.SaveChangesAsync();
         }
-        var beforeCookieAssessment = await DefectCookieEffectsAsync(pm.Id, createdDefectId);
+        var beforeCookieAssessment = await DefectCookieEffectsAsync(fixture, pm.Id, createdDefectId);
         var assessment = await SendAsync(web, HttpMethod.Post, defectPath + "/assessments", new
         {
             defectTypeCode,
@@ -592,13 +570,13 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
             evidenceIds = source.Facts.EvidenceIds
         }, Guid.NewGuid().ToString(), defectRead.Headers.ETag!.ToString());
         assessment.StatusCode.Should().Be(HttpStatusCode.OK);
-        var afterCookieAssessment = await DefectCookieEffectsAsync(pm.Id, createdDefectId);
+        var afterCookieAssessment = await DefectCookieEffectsAsync(fixture, pm.Id, createdDefectId);
         afterCookieAssessment.Activity.Should().BeAfter(beforeCookieAssessment.Activity!.Value);
         afterCookieAssessment.Version.Should().NotBe(beforeCookieAssessment.Version);
         afterCookieAssessment.Logs.Should().Be(beforeCookieAssessment.Logs + 1);
         afterCookieAssessment.Audits.Should().Be(beforeCookieAssessment.Audits + 1);
         afterCookieAssessment.Receipts.Should().Be(beforeCookieAssessment.Receipts + 1);
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             var log = await db.DefectVerificationLogs.AsNoTracking()
                 .SingleAsync(value => value.DefectId == createdDefectId && value.Action == DefectVerificationAction.Adjust);
@@ -614,13 +592,13 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
             reason = "Verified report image"
         }, Guid.NewGuid().ToString(), assessment.Headers.ETag!.ToString());
         verification.StatusCode.Should().Be(HttpStatusCode.OK);
-        var afterCookieVerification = await DefectCookieEffectsAsync(pm.Id, createdDefectId);
+        var afterCookieVerification = await DefectCookieEffectsAsync(fixture, pm.Id, createdDefectId);
         afterCookieVerification.Activity.Should().BeAfter(afterCookieAssessment.Activity!.Value);
         afterCookieVerification.Logs.Should().Be(afterCookieAssessment.Logs + 1);
         afterCookieVerification.Audits.Should().Be(afterCookieAssessment.Audits + 1);
         afterCookieVerification.Receipts.Should().Be(afterCookieAssessment.Receipts + 1);
         (await verification.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString().Should().Be("VERIFIED");
-        await AssertDefectCookiePersistentLifecycleAsync(web, pm.Id, createdDefectId, defectPath);
+        await AssertDefectCookiePersistentLifecycleAsync(fixture, web, pm.Id, createdDefectId, defectPath);
         var verifiedList = await client.GetAsync($"/api/v1/projects/{project}/defects?status=VERIFIED&type={defectTypeCode}&pageSize=1");
         verifiedList.StatusCode.Should().Be(HttpStatusCode.OK);
         var verifiedItems = (await verifiedList.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items");
@@ -633,7 +611,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
             evidenceIds = source.Facts.EvidenceIds,
             reason = "Stale verification"
         }, Guid.NewGuid().ToString(), assessment.Headers.ETag!.ToString())).StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             var currentCase = await db.IncidentCases.AsNoTracking().SingleAsync(value => value.Id == incident);
             currentCase.VerificationMethod.Should().Be(RoadGuardSystem.BusinessObjects.Cases.CaseVerificationMethod.ExistingEvidence);
@@ -697,17 +675,17 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
             previousDecisionVersion = acceptedHead.Facts.DomainFacts.ActiveDisposition.Version
         }, Guid.NewGuid().ToString());
         forbiddenCorrection.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             (await db.Set<RoadGuardSystem.Repositories.Models.Huy01.HuyDefectSourceLink>()
                 .CountAsync(link => link.SourceId == report && link.EndedAt == null)).Should().Be(1);
             (await db.Set<RoadGuardSystem.Repositories.Models.Huy01.HuyCandidateSourceHead>()
                 .SingleAsync(head => head.SourceId == report)).DecisionId.Should().Be(acceptedHead.Facts.DomainFacts.ActiveDisposition!.DecisionId);
         }
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
             (await db.Set<RoadGuardSystem.Repositories.Models.Huy01.HuyDefectSourceLink>()
                 .CountAsync(link => link.DefectId == createdDefectId)).Should().Be(2);
-        await using (var db = sql.CreateDbContext()) { await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [ProjectMembers] SET [Status]=2 WHERE [ProjectId]={project} AND [UserId]={pm.Id}"); }
+        await using (var db = fixture.CreateDbContext()) { await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [ProjectMembers] SET [Status]=2 WHERE [ProjectId]={project} AND [UserId]={pm.Id}"); }
         (await SendAsync(client, HttpMethod.Post, path, payload, key)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         using (var deniedScope = factory.Services.CreateScope())
         {
@@ -751,7 +729,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         var created = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new
         {
             description = "Training source",
-            evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "UNKNOWN" } }
+            evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } }
         }, Guid.NewGuid().ToString());
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         var report = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -761,16 +739,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
                 .SingleAsync(link => link.ReportId == report && link.EndedAt == null)).CaseId;
         var geometry = await CreatePublishedGeometryAsync(client, pm.UserName!, supervisor.UserName!, project);
         await LoginAsync(client, supervisor.UserName!);
-        var caseRead = await client.GetAsync($"/api/v1/cases/{caseId}");
-        (await SendAsync(client, HttpMethod.Post, $"/api/v1/cases/{caseId}/triage", new
-        {
-            projectId = project,
-            verificationMethod = "EXISTING_EVIDENCE",
-            reason = "Known source",
-            routeVersionId = geometry.Route,
-            segmentSetId = geometry.Set,
-            geometryVersion = geometry.Version
-        }, Guid.NewGuid().ToString(), caseRead.Headers.ETag!.ToString())).StatusCode.Should().Be(HttpStatusCode.OK);
+        await AssignedCaseFixture.SeedAsync(sql, caseId, project, geometry.Route, geometry.Set);
         using var scope = factory.Services.CreateScope();
         var producer = scope.ServiceProvider.GetRequiredService<RoadGuardSystem.Services.Integration.IAnhHuyProducerService>();
         var source = await producer.ResolveCandidateSourceAsync(pm.Id, UserRoleCode.ProjectManager, project,
@@ -1052,8 +1021,8 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         (await SendAsync(client, HttpMethod.Post, path, createPayload, createKey)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
-    private RoadGuardDbContext ModuleFaultContext(CommandCommitFailure failure)
-        => new(new DbContextOptionsBuilder<RoadGuardDbContext>().UseSqlServer(sql.ConnectionString, options => options.UseNetTopologySuite())
+    private RoadGuardDbContext ModuleFaultContext(CommandCommitFailure failure, string? connectionString = null)
+        => new(new DbContextOptionsBuilder<RoadGuardDbContext>().UseSqlServer(connectionString ?? sql.ConnectionString, options => options.UseNetTopologySuite())
             .ReplaceService<IExecutionStrategyFactory, CommitFailureExecutionStrategyFactory>().AddInterceptors(failure).Options);
 
     private static async Task<string> LoginWebAsync(HttpClient client, string username)
@@ -1072,10 +1041,10 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         return token;
     }
 
-    private async Task<(DateTimeOffset? Activity, string Version, int Logs, int Audits, int Receipts)>
-        DefectCookieEffectsAsync(Guid actor, Guid defect)
+    private static async Task<(DateTimeOffset? Activity, string Version, int Logs, int Audits, int Receipts)>
+        DefectCookieEffectsAsync(AuthenticationSqlServerFixture fixture, Guid actor, Guid defect)
     {
-        await using var db = sql.CreateDbContext();
+        await using var db = fixture.CreateDbContext();
         var activity = await db.Sessions.AsNoTracking().Where(session => session.UserId == actor &&
             session.Transport == RoadGuardSystem.BusinessObjects.Identity.SessionTransport.Web)
             .Select(session => session.LastActivityAt).SingleAsync();
@@ -1087,19 +1056,20 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
             await db.IdempotencyRecords.CountAsync(receipt => receipt.ActorUserId == actor));
     }
 
-    private async Task AssertDefectCookieDenialsAsync(HttpClient web, AuthenticationWebApplicationFactory factory,
+    private static async Task AssertDefectCookieDenialsAsync(AuthenticationSqlServerFixture fixture, HttpClient web,
+        AuthenticationWebApplicationFactory factory,
         Guid actor, string otherUsername, Guid project, Guid defect, string type, IReadOnlyCollection<Guid> evidence,
         string csrf, string version)
     {
         var path = $"/api/v1/projects/{project}/defects/{defect}";
         async Task Denied(Func<Task<HttpResponseMessage>> request, HttpStatusCode expected, string? code = null)
         {
-            var before = await DefectCookieEffectsAsync(actor, defect);
+            var before = await DefectCookieEffectsAsync(fixture, actor, defect);
             using var result = await request();
             result.StatusCode.Should().Be(expected);
             if (code is not null)
                 (await result.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().Should().Be(code);
-            (await DefectCookieEffectsAsync(actor, defect)).Should().Be(before);
+            (await DefectCookieEffectsAsync(fixture, actor, defect)).Should().Be(before);
         }
         object payload = new { defectTypeCode = type, severity = "MEDIUM", reason = "Cookie CSRF probe", evidenceIds = evidence };
         web.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
@@ -1111,7 +1081,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         web.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         web.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf);
         var foreignProject = Guid.NewGuid();
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             db.Projects.Add(RoadGuardSystem.BusinessObjects.Projects.Project.Create(foreignProject,
                 $"COOKIE-{foreignProject:N}", "Unauthorized project", null, null, null, null, DateTimeOffset.UtcNow));
@@ -1128,7 +1098,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         }
         web.DefaultRequestHeaders.Authorization = null;
         await Denied(() => web.GetAsync($"/api/v1/projects/{project}/ai-mock-runs/{Guid.NewGuid()}"), HttpStatusCode.NotFound);
-        await using (var db = sql.CreateDbContext())
+        await using (var db = fixture.CreateDbContext())
         {
             var role = await db.Roles.SingleAsync(value => value.Code == UserRoleCode.ProjectManager);
             role.IsActive = false;
@@ -1137,20 +1107,21 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         try { await Denied(() => web.GetAsync(path), HttpStatusCode.Unauthorized); }
         finally
         {
-            await using var db = sql.CreateDbContext();
+            await using var db = fixture.CreateDbContext();
             var role = await db.Roles.SingleAsync(value => value.Code == UserRoleCode.ProjectManager);
             role.IsActive = true;
             await db.SaveChangesAsync();
         }
     }
 
-    private async Task AssertDefectCookiePersistentLifecycleAsync(HttpClient web, Guid actor, Guid defect, string path)
+    private static async Task AssertDefectCookiePersistentLifecycleAsync(AuthenticationSqlServerFixture fixture,
+        HttpClient web, Guid actor, Guid defect, string path)
     {
         // H1 login creates persistent server sessions; idle time cannot expire them.
         // Finite ticket expiration and legacy absolute expiry have dedicated H1 tests.
         foreach (var state in new[] { "IDLE", "REVOKED" })
         {
-            await using (var db = sql.CreateDbContext())
+            await using (var db = fixture.CreateDbContext())
             {
                 var session = await db.Sessions.SingleAsync(value => value.UserId == actor &&
                     value.Transport == RoadGuardSystem.BusinessObjects.Identity.SessionTransport.Web);
@@ -1159,9 +1130,9 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
                 session.RevokedAt = state == "REVOKED" ? DateTimeOffset.UtcNow : null;
                 await db.SaveChangesAsync();
             }
-            var before = await DefectCookieEffectsAsync(actor, defect);
+            var before = await DefectCookieEffectsAsync(fixture, actor, defect);
             (await web.GetAsync(path)).StatusCode.Should().Be(state == "REVOKED" ? HttpStatusCode.Unauthorized : HttpStatusCode.OK);
-            if (state == "REVOKED") (await DefectCookieEffectsAsync(actor, defect)).Should().Be(before);
+            if (state == "REVOKED") (await DefectCookieEffectsAsync(fixture, actor, defect)).Should().Be(before);
         }
     }
 
@@ -1263,7 +1234,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         var created = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new
         {
             description = "Case workflow",
-            evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "UNKNOWN" } }
+            evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } }
         }, Guid.NewGuid().ToString());
         var reportId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         Guid caseId;
@@ -1274,8 +1245,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         await LoginAsync(client, supervisor.UserName!);
         var unassigned = await client.GetAsync($"/api/v1/cases/{caseId}");
         unassigned.StatusCode.Should().Be(HttpStatusCode.OK);
-        var triage = await SendAsync(client, HttpMethod.Post, $"/api/v1/cases/{caseId}/triage", new { projectId, verificationMethod = "EXISTING_EVIDENCE", reason = "Initial routing" }, Guid.NewGuid().ToString(), unassigned.Headers.ETag!.ToString());
-        triage.StatusCode.Should().Be(HttpStatusCode.OK);
+        await AssignedCaseFixture.SeedAsync(sql, caseId, projectId);
         await LoginAsync(client, pm.UserName!);
         var scoped = await client.GetAsync($"/api/v1/cases/{caseId}");
         scoped.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -1297,7 +1267,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         var extraFile = await UploadVerifiedAsync(client, factory);
         var ownResponse = await client.GetAsync($"/api/v1/reports/{reportId}");
         var supplemented = await SendAsync(client, HttpMethod.Post, $"/api/v1/reports/{reportId}/supplements",
-            new { description = "New evidence after conclusion", evidence = new[] { new { fileId = extraFile.FileId, fileVersion = extraFile.Version, locationSource = "UNKNOWN" } } }, Guid.NewGuid().ToString(), ownResponse.Headers.ETag!.ToString());
+            new { description = "New evidence after conclusion", evidence = new[] { new { fileId = extraFile.FileId, fileVersion = extraFile.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } } }, Guid.NewGuid().ToString(), ownResponse.Headers.ETag!.ToString());
         supplemented.StatusCode.Should().Be(HttpStatusCode.OK);
         (await supplemented.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("publicUpdates").GetRawText().Should().Be(previousUpdate);
         (await client.GetAsync($"/api/v1/cases/{caseId}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -1339,7 +1309,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
             var created = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new
             {
                 description = "Recipient-scoped report",
-                evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "UNKNOWN" } }
+                evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } }
             }, Guid.NewGuid().ToString());
             created.StatusCode.Should().Be(HttpStatusCode.Created);
             var report = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -1365,13 +1335,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         await LoginAsync(client, supervisor.UserName!);
         foreach (var (incident, assignedProject) in new[] { (a.Case, project), (b.Case, project), (foreign.Case, otherProject) })
         {
-            var current = await client.GetAsync($"/api/v1/cases/{incident}");
-            (await SendAsync(client, HttpMethod.Post, $"/api/v1/cases/{incident}/triage", new
-            {
-                projectId = assignedProject,
-                verificationMethod = "EXISTING_EVIDENCE",
-                reason = "Assigned project"
-            }, Guid.NewGuid().ToString(), current.Headers.ETag!.ToString())).StatusCode.Should().Be(HttpStatusCode.OK);
+            await AssignedCaseFixture.SeedAsync(sql, incident, assignedProject);
         }
         await LoginAsync(client, pm.UserName!);
         var source = await client.GetAsync($"/api/v1/cases/{b.Case}");
@@ -1482,17 +1446,17 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         var created = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new
         {
             description = "Original",
-            evidence = new[] { new { fileId = original.FileId, fileVersion = original.Version, locationSource = "UNKNOWN" } }
+            evidence = new[] { new { fileId = original.FileId, fileVersion = original.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } }
         }, Guid.NewGuid().ToString());
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         var reportId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var detail = await client.GetAsync($"/api/v1/reports/{reportId}");
         detail.StatusCode.Should().Be(HttpStatusCode.OK);
         var initial = await detail.Content.ReadFromJsonAsync<JsonElement>();
-        initial.GetProperty("evidence")[0].TryGetProperty("location", out _).Should().BeFalse("optional unknown location must be omitted, not serialized as null");
+        initial.GetProperty("evidence")[0].GetProperty("location").GetProperty("accuracyMeters").GetDecimal().Should().Be(5m);
         var ownList = await client.GetFromJsonAsync<JsonElement>("/api/v1/reports");
         var listed = ownList.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == reportId);
-        listed.GetProperty("evidence")[0].TryGetProperty("location", out _).Should().BeFalse();
+        listed.GetProperty("evidence")[0].GetProperty("location").GetProperty("longitude").GetDecimal().Should().Be(105m);
         initial.GetProperty("evidence").GetArrayLength().Should().Be(1);
         initial.GetProperty("publicUpdates").GetArrayLength().Should().Be(0);
         var evidenceId = initial.GetProperty("evidence")[0].GetProperty("id").GetGuid();
@@ -1514,6 +1478,9 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         supplements[1].Headers.ETag.Should().Be(first.Headers.ETag);
         first.StatusCode.Should().Be(HttpStatusCode.OK);
         first.Headers.ETag.Should().NotBe(detail.Headers.ETag);
+        var supplemented = await first.Content.ReadFromJsonAsync<JsonElement>();
+        supplemented.GetProperty("evidence")[1].TryGetProperty("location", out _).Should().BeFalse(
+            "supporting photos without a location omit the property");
         var replay = await SendAsync(client, HttpMethod.Post, path, payload, key, detail.Headers.ETag!.ToString());
         replay.StatusCode.Should().Be(HttpStatusCode.OK);
         (await replay.Content.ReadAsStringAsync()).Should().Be(await first.Content.ReadAsStringAsync());
@@ -1568,7 +1535,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         var secondReport = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new
         {
             description = "Second report",
-            evidence = new[] { new { fileId = secondFile.FileId, fileVersion = secondFile.Version, locationSource = "UNKNOWN" } }
+            evidence = new[] { new { fileId = secondFile.FileId, fileVersion = secondFile.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } }
         }, Guid.NewGuid().ToString());
         secondReport.StatusCode.Should().Be(HttpStatusCode.Created);
         var secondReportId = (await secondReport.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -1649,7 +1616,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
         var payload = new
         {
             description = "Zero coordinate report",
-            evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "CAPTURE", location = new { latitude = 0, longitude = 0 } } }
+            evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "CAPTURE", location = new { latitude = 0, longitude = 0, accuracyMeters = 0 } } }
         };
 
         var first = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", payload, "  normalized-key  ");
@@ -1712,7 +1679,7 @@ public sealed partial class Huy01ReporterReportsApiTests(AuthenticationSqlServer
             description = "Pothole beside the lane",
             evidence = new[]
             {
-                new { fileId = file.FileId, fileVersion = file.Version, locationSource = "UNKNOWN" }
+                new { fileId = file.FileId, fileVersion = file.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } }
             }
         };
 

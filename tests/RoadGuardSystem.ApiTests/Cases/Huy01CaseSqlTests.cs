@@ -389,7 +389,6 @@ public sealed class Huy01CaseSqlTests(AuthenticationSqlServerFixture sql) : ICla
         var reporterA = await sql.CreateUserAsync($"case-a-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Reporter);
         var reporterB = await sql.CreateUserAsync($"case-b-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Reporter);
         var pm = await sql.CreateUserAsync($"case-p-{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
-        var supervisor = await sql.CreateUserAsync($"case-s-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Supervisor);
         var project = Guid.NewGuid();
         await using (var db = sql.CreateDbContext())
         {
@@ -398,16 +397,8 @@ public sealed class Huy01CaseSqlTests(AuthenticationSqlServerFixture sql) : ICla
             await db.SaveChangesAsync();
         }
         var a = await IntakeAsync(reporterA.Id); var b = await IntakeAsync(reporterB.Id);
-        await using (var db = sql.CreateDbContext())
-        {
-            var service = Service(db);
-            foreach (var id in new[] { a.CaseId, b.CaseId })
-            {
-                var read = await service.ReadAsync(supervisor.Id, UserRoleCode.Supervisor, id, default);
-                var triage = await service.CommandAsync(supervisor.Id, UserRoleCode.Supervisor, new(id, read.Case!.Version, "triage", "SQL triage", ProjectId: project, Method: CaseVerificationMethod.ExistingEvidence), Guid.NewGuid().ToString(), null, default);
-                Assert.Equal(200, triage.Status);
-            }
-        }
+        foreach (var id in new[] { a.CaseId, b.CaseId })
+            await AssignedCaseFixture.SeedAsync(sql, id, project);
         return new(pm.Id, reporterA.Id, reporterB.Id, a.ReportId, b.ReportId, a.CaseId, b.CaseId, a.EvidenceId, b.EvidenceId, project);
     }
 

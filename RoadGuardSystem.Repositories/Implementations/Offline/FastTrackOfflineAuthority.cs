@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.BusinessObjects.Offline;
 using RoadGuardSystem.Repositories.Offline;
@@ -9,13 +10,12 @@ namespace RoadGuardSystem.Repositories.Implementations.Offline;
 internal sealed record FastTrackOfflineAuthority(Guid AuthorityId, Guid ProjectId, Guid SnapshotId, Guid TaskId,
     Guid ItemId, Guid BindingId, Guid AssignmentId, Guid CrewId, Guid DeviceRegistrationId, Guid PolicyRevisionId,
     string PolicyContentHash, string ChecklistVersion, string LocationVersion, Guid CoverageMappingId,
-    string CoverageSourceHash, DateTimeOffset IssuedAt, DateTimeOffset ExecutionExpiresAt, DateTimeOffset SyncDueAt)
+    string CoverageSourceHash, DateTimeOffset IssuedAt, DateTimeOffset ExecutionExpiresAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? SyncDueAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? TaskDueAt = null)
 {
     internal const string SnapshotProperty = "fastTrackOfflineAuthority";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
-    internal static DateTimeOffset ExecutionDeadline(DateTimeOffset issuedAt, DateTimeOffset dueAt,
-        DateTimeOffset entitlementEndsAt) => new[] { issuedAt.AddHours(24), dueAt, entitlementEndsAt }.Min();
 
     internal static DateTimeOffset SyncDeadline(DateTimeOffset executionExpiresAt) => executionExpiresAt.AddHours(72);
 
@@ -28,10 +28,14 @@ internal sealed record FastTrackOfflineAuthority(Guid AuthorityId, Guid ProjectI
             authority.TaskId != snapshot.TaskId || authority.AssignmentId != snapshot.AssignmentId ||
             authority.CrewId != snapshot.OriginalActorId || authority.DeviceRegistrationId != snapshot.DeviceRegistrationId ||
             authority.IssuedAt != snapshot.DownloadedAt || authority.ExecutionExpiresAt <= authority.IssuedAt ||
-            authority.SyncDueAt != SyncDeadline(authority.ExecutionExpiresAt))
+            !authority.HasValidTiming())
             throw new OfflineAdmissionRejectedException(409, "fast_track_offline_authority_invalid");
         return authority;
     }
+
+    private bool HasValidTiming() => TaskDueAt is { } dueAt
+        ? ExecutionExpiresAt <= dueAt && SyncDueAt is null
+        : SyncDueAt == SyncDeadline(ExecutionExpiresAt);
 
     internal static async Task<FastTrackOfflineAuthority?> ReadAsync(RoadGuardDbContext db, Guid projectId,
         Guid snapshotId, CancellationToken token)

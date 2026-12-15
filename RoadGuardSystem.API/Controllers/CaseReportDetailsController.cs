@@ -1,9 +1,13 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.API.Authentication;
 using RoadGuardSystem.API.Middlewares;
 using RoadGuardSystem.DTOs.Cases;
 using RoadGuardSystem.Services.Cases;
@@ -32,6 +36,57 @@ public sealed class CaseReportDetailsController(ICaseReportDetailsService servic
         Response.Headers.CacheControl = "private, no-store";
         return Ok(result.Page);
     }
+
+    [HttpGet("{reportId:guid}/files/{fileId:guid}"), WebCookieEligible, AuthenticationChallengeCode("unauthenticated")]
+    [ProducesResponseType<CaseReportPreviewDto>(200)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(401)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    public async Task<IActionResult> Preview(Guid caseId, Guid reportId, Guid fileId,
+        [FromServices] IDataProtectionProvider protection, [FromServices] TimeProvider clock, CancellationToken token)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        if (!Actor(out var actor, out var role)) return Error(401, "unauthenticated");
+        var result = await service.PreviewAsync(actor, role, caseId, reportId, fileId, null, token);
+        if (result.Version is null) return Error(result.Status, result.Code!);
+        var expires = clock.GetUtcNow().AddMinutes(10);
+        var proof = PreviewProtector(protection, actor, caseId, reportId, fileId)
+            .Protect(JsonSerializer.Serialize(new CasePreviewGrant(result.Version, expires)));
+        var url = Url.RouteUrl("CaseReportPreviewContent", new { version = "1", caseId, reportId, fileId, proof });
+        return Ok(new CaseReportPreviewDto(url!, expires.UtcDateTime, result.MediaType!));
+    }
+
+    [HttpGet("{reportId:guid}/files/{fileId:guid}/content", Name = "CaseReportPreviewContent")]
+    [WebCookieEligible, AuthenticationChallengeCode("unauthenticated")]
+    [ProducesResponseType(typeof(FileStreamResult), 200, "image/jpeg", "image/png")]
+    [ProducesResponseType<ProblemDetails>(401)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    [ProducesResponseType<ProblemDetails>(404)]
+    [ProducesResponseType<ProblemDetails>(503)]
+    public async Task<IActionResult> PreviewContent(Guid caseId, Guid reportId, Guid fileId, [FromQuery] string? proof,
+        [FromServices] IDataProtectionProvider protection, CancellationToken token)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        if (!Actor(out var actor, out var role)) return Error(401, "unauthenticated");
+        if (string.IsNullOrEmpty(proof) || proof.Length > 2048) return Error(404, "not_found");
+        CasePreviewGrant? grant;
+        try
+        {
+            var payload = PreviewProtector(protection, actor, caseId, reportId, fileId).Unprotect(proof);
+            grant = JsonSerializer.Deserialize<CasePreviewGrant>(payload);
+        }
+        catch (Exception ex) when (ex is CryptographicException or JsonException) { return Error(404, "not_found"); }
+        if (grant is null) return Error(404, "not_found");
+        var result = await service.PreviewAsync(actor, role, caseId, reportId, fileId, grant, token);
+        if (result.Stream is null) return Error(result.Status, result.Code!);
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(result.Stream, result.MediaType!);
+    }
+
+    private static IDataProtector PreviewProtector(IDataProtectionProvider protection, Guid actor, Guid caseId,
+        Guid reportId, Guid fileId) => protection.CreateProtector("RoadGuard.CaseReportPreview.v1",
+            $"{actor:D}:{caseId:D}:{reportId:D}:{fileId:D}");
 
     [HttpGet("{reportId:guid}/evidence/{evidenceId:guid}/content")]
     [RoadGuardSystem.API.Authentication.WebCookieEligible]

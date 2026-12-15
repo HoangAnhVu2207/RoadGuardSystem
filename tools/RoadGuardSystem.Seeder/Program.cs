@@ -25,6 +25,9 @@ public static class Program
 
         Console.WriteLine("=== RoadGuard Database Seeder ===");
 
+        if (args is ["--local-b5-accounts"])
+            return await LocalB5Bootstrap.RunAsync(envLookup, cancellationToken);
+
         if (args.Length > 0 && args[0] == "--postman-disposable")
             return await PostmanDisposableBootstrap.RunAsync(args, envLookup, cancellationToken);
 
@@ -142,6 +145,7 @@ Usage:
 
 Options:
   -h, --help                       Show this help message.
+  --local-b5-accounts              Isolated loopback B5 migrations and ten-account roster (see B5 LOCAL.md).
   --postman-disposable [--recreate] Guarded HANHNAV/RoadGuardPostmanTest migration and synthetic seed.
   --postman-disposable --verify-only Verify the live API target without migration/seed.
   --postman-disposable --demo-project <guid> Seed and add Operator to the owned synthetic demo project.
@@ -153,8 +157,10 @@ Environment Variables:
   {PasswordEnvVarName}              Private dev/test password for NEW accounts (required for Development).
   {StorageConfigPathEnvVarName}     Private task-owned MinioStorage JSON options; enables real storage producers.
 
-Use only an explicitly owned isolated dev/test database. This command never migrates or resets a database.
-Dev/test login accounts use example.test addresses and the configured private development password.
+Use only an explicitly owned isolated dev/test database. Default mode never migrates or resets a database.
+The B5 profile requires Development, RG_B5_LOCAL_SQL_PORT, RG_B5_LOCAL_SQL_PASSWORD,
+RG_B5_LOCAL_ROSTER and the local account password. It ignores the general connection string.
+Synthetic scenarios use example.test addresses and the configured private development password.
 ");
     }
 }

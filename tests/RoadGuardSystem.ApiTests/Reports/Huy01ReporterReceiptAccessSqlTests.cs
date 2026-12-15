@@ -448,7 +448,7 @@ public sealed class Huy01ReporterReceiptAccessSqlTests(AuthenticationSqlServerFi
         => new AnhHuyProducerService(new AnhHuyFactsRepository(db), null!, null!);
 
     private static CreateReporterReportRequestDto CreateRequest(EvidenceFixture evidence)
-        => new("SQL receipt guard regression", [new ReportEvidenceInputDto(evidence.FileId, evidence.Version, "UNKNOWN")]);
+        => new("SQL receipt guard regression", [new ReportEvidenceInputDto(evidence.FileId, evidence.Version, "CAPTURE", Location: new(10m, 105m, 5m))]);
 
     private async Task<ReceiptSetup> CreateReceiptAsync()
     {

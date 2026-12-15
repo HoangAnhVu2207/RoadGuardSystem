@@ -29,7 +29,8 @@ public sealed record OfflineOperationData(int SchemaVersion, Guid OriginId, Guid
     string TaskVersion, string CorePayloadHash, Guid[] Dependencies, DateTimeOffset? ClaimedFinishedAt,
     FieldStartData? FieldStart = null, RepairFieldSubmissionData? FieldSubmission = null,
     OfflineRepairData? Repair = null, FieldActionData? FieldAction = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OfflineTimeObservation? TimeObservation = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OfflineTimeObservation? TimeObservation = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] RoadGuardSystem.BusinessObjects.Inspections.CrewTaskCaptureDeclaration? CrewCapture = null);
 public sealed record OfflineSignedBatchData(Guid BatchId, Guid SourceDeviceRegistrationId,
     OfflineOperationData[] Operations, string Signature);
 public sealed record OfflinePackageImportData(Guid BatchId, Guid PackageId, Guid GrantId,
@@ -56,4 +57,4 @@ public sealed record OfflineBatchFact(Guid BatchId, OfflineItemFact[] Items,
     string LocalQueueInstruction = "KEEP_UNACKNOWLEDGED_OR_CONFLICTED_ITEMS",
     OfflineFastTrackIntakeFact? FastTrackOfflineIntake = null);
 public sealed record OfflineFastTrackIntakeFact(Guid AuthorityId, DateTimeOffset AdmittedAt,
-    DateTimeOffset SyncDueAt, DateTimeOffset EvidenceDueAt);
+    DateTimeOffset? SyncDueAt, DateTimeOffset EvidenceDueAt);

@@ -13,10 +13,11 @@ using RoadGuardSystem.Services.Reports;
 
 namespace RoadGuardSystem.Services.Implementations.Defects;
 
-public sealed class DefectWorkflowService(IDefectWorkflowRepository repository,
+public sealed partial class DefectWorkflowService(IDefectWorkflowRepository repository,
     ICandidateDecisionRepository candidates, ICaseWorkflowRepository cases,
     IAnhHuyProducerService producer, IProjectScopeGuard scope,
-    IdempotencyOperationService idempotency) : IDefectWorkflowService
+    IdempotencyOperationService idempotency, RoadGuardSystem.Repositories.Files.IUploadRepository? files = null,
+    IAiCandidateFactsReader? ai = null, TimeProvider? clock = null) : IDefectWorkflowService
 {
     public async Task<DefectTypeOptionDto[]> ListActiveTypesAsync(CancellationToken token)
     {

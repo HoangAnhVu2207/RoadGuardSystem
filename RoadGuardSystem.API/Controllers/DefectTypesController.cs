@@ -21,7 +21,7 @@ public sealed class DefectTypesController(IDefectWorkflowService service) : Cont
     public async Task<IActionResult> List(CancellationToken cancellationToken)
     {
         if (!ProjectRoleClaimParser.TryParse(User.FindFirstValue("role"), out var role) ||
-            role != UserRoleCode.ProjectManager)
+            role is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor))
             return Forbid();
 
         return Ok(await service.ListActiveTypesAsync(cancellationToken));

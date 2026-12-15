@@ -75,7 +75,7 @@ public sealed class CasesController : ControllerBase
     public Task<IActionResult> Conclude(Guid caseId, CaseConclusionDto request, CancellationToken cancellationToken)
         => Execute(caseId, version => new(caseId, version, "conclude", request.Reason ?? "", Outcome: request.Outcome switch
         { "CONFIRMED" => CaseConclusionOutcome.Confirmed, "NO_DEFECT" => CaseConclusionOutcome.NoDefect, "NEEDS_EVIDENCE" => CaseConclusionOutcome.NeedsEvidence, _ => null },
-            DefectIds: request.DefectIds, EvidenceIds: request.EvidenceIds), cancellationToken);
+            DefectIds: request.DefectIds, EvidenceIds: request.EvidenceIds), cancellationToken, verification: true);
 
     [HttpPost("{caseId:guid}/publications")]
     [ProducesResponseType<CasePublicationResponseDto>(StatusCodes.Status201Created)]
@@ -83,7 +83,7 @@ public sealed class CasesController : ControllerBase
         => Execute(caseId, version => new(caseId, version, "publish", request.Summary ?? "", ReportIds: request.ReportIds,
             DefectIds: request.DefectIds, EvidenceIds: request.EvidenceIds, RepairProgressStatus: request.RepairProgressStatus), cancellationToken);
 
-    private async Task<IActionResult> Execute(Guid caseId, Func<string, CaseCommand> command, CancellationToken ct)
+    private async Task<IActionResult> Execute(Guid caseId, Func<string, CaseCommand> command, CancellationToken ct, bool verification = false)
     {
         if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
         var service = Service;
@@ -94,7 +94,9 @@ public sealed class CasesController : ControllerBase
         try
         {
             if (raw.Length < 3 || raw[0] != '"' || raw[^1] != '"') return Error(400, "validation_error", "If-Match");
-            var bytes = Convert.FromBase64String(raw[1..^1]); if (bytes.Length != 8) return Error(400, "validation_error", "If-Match"); version = Convert.ToBase64String(bytes);
+            var bytes = Convert.FromBase64String(raw[1..^1]);
+            if (bytes.Length != 8 && !(verification && bytes.Length == 32)) return Error(400, "validation_error", "If-Match");
+            version = Convert.ToBase64String(bytes);
         }
         catch (FormatException) { return Error(400, "validation_error", "If-Match"); }
         var correlation = Guid.TryParse(HttpContext.Items[CorrelationIdMiddleware.CorrelationIdItemKey]?.ToString(), out var value) ? value : (Guid?)null;

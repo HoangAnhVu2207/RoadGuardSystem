@@ -158,6 +158,7 @@ public sealed class AssignSourceResponsibilityHttpTests(AuthenticationSqlServerF
             return ((await Body(proposal, 201)).GetProperty("id").GetGuid(), proposal.Headers.ETag!.Tag);
         }
         var first = await Propose(obligations[0]); var second = await Propose(obligations[1]);
+        await RoadGuardSystem.TestFixtures.FixedDefectCatalogFixture.SeedAsync(db);
         var policyRoot = $"/api/v1/projects/{source.Project}/repair-policies";
         async Task<Guid> Policy()
         {

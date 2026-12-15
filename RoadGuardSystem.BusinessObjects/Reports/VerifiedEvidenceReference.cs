@@ -36,6 +36,11 @@ public sealed class VerifiedEvidenceReference
         };
     }
 
+    // Retain the photo and capture time without introducing another geographic pin.
+    public VerifiedEvidenceReference AsSupportingPhoto()
+        => Create(EvidenceId, FileId, FileVersion, OwnerUserId,
+            EvidenceCaptureMetadata.Create(CaptureMetadata?.CapturedAt, EvidenceLocationSource.Unknown));
+
     private static string Normalize(string value, string parameterName, int maximumLength)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value, parameterName);

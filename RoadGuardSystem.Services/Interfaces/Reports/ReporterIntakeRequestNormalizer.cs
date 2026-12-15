@@ -95,13 +95,21 @@ public static class ReporterIntakeRequestNormalizer
         try
         {
             metadata = EvidenceCaptureMetadata.Create(input.CapturedAt, source.Value, input.Location?.Latitude,
-                input.Location?.Longitude, input.Location?.AccuracyMeters);
+                input.Location?.Longitude, ConservativeAccuracy(input.Location?.AccuracyMeters));
             return true;
         }
         catch (ArgumentException)
         {
             field = $"evidence[{index}].location"; message = "Location metadata is invalid."; return false;
         }
+    }
+
+    // The SQL column stores millimetres. Never improve a positive accuracy claim by rounding down.
+    private static decimal? ConservativeAccuracy(decimal? metres)
+    {
+        if (metres is null or < 0) return metres;
+        if (metres > 999999999999999.999m) throw new ArgumentOutOfRangeException(nameof(metres));
+        return decimal.Ceiling(metres.Value * 1000m) / 1000m;
     }
 
     private static bool IsPrintableKey(string? value) => value is { Length: >= 1 and <= 200 } && value.All(character => character is >= ' ' and <= '~');

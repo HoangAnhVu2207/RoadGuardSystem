@@ -5,7 +5,7 @@ using RoadGuardSystem.Services.Repairs;
 
 namespace RoadGuardSystem.Services.Implementations.Repairs;
 
-public sealed class RepairPolicyService(IRepairPolicyRepository repository) : IRepairPolicyService
+public sealed partial class RepairPolicyService(IRepairPolicyRepository repository) : IRepairPolicyService
 {
     public Task<RepairPolicyServiceResult> ExecuteAsync(Guid actor, UserRoleCode role, Guid project, string action,
         Guid? resource, RepairPolicyDefinitionInput? definition, string? reason, string? key, string? version,

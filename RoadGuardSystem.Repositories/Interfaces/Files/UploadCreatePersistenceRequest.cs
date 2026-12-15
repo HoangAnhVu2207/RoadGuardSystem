@@ -13,4 +13,5 @@ public sealed record UploadCreatePersistenceRequest(
     DateTimeOffset ExpiresAt,
     string IdempotencyKey,
     string RequestFingerprint,
-    Guid? CorrelationId);
+    Guid? CorrelationId,
+    bool IsDroneMissionUpload = false);

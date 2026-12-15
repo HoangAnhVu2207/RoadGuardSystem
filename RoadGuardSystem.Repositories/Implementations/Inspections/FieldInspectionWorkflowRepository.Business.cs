@@ -41,10 +41,7 @@ public sealed partial class FieldInspectionWorkflowRepository
             await RepairWorkflowRepository.IsDelegatedDiscoveryTaskAsync(db, c.ProjectId, task.Id, token))
             Deny(409, "field_observation_online_start_required");
         if (c.Action == "accept" && admitted is not null)
-        {
-            var replay = await OriginAsync(c.ProjectId, admitted.EffectId, "FIELD_ACCEPT", admitted.CorePayloadHash, c.Admission.OriginalActorId, task.Id, token);
-            if (replay is not null) return new(200, Value: task);
-        }
+            Deny(409, "field_accept_online_required");
         if (c.Input is FieldStartInputFact retryStart)
         {
             var replay = await OriginAsync(c.ProjectId, retryStart.OriginId, "FIELD_START", Hash(new { task.Id, input = retryStart, c.Admission.OriginalActorId }), c.Admission.OriginalActorId, task.Id, token);
@@ -65,9 +62,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         {
             case "accept":
                 task.Transition(FieldInspectionTaskStatus.Accepted);
-                Emit(c, task, assignment, "ACCEPTED", Reason(c.Input), now, eventId: admitted?.EffectId);
-                if (admitted is not null) db.Add(FieldInspectionOperationOrigin.Create(admitted.EffectId, c.ProjectId, admitted.EffectId,
-                    "FIELD_ACCEPT", admitted.CorePayloadHash, c.Admission.OriginalActorId, admitted.SourceDeviceId, task.Id, admitted.EffectId, now));
+                Emit(c, task, assignment, "ACCEPTED", Reason(c.Input), now);
                 break;
             case "reject": task.Transition(FieldInspectionTaskStatus.Rejected); assignment!.End(now, Reason(c.Input), true); Emit(c, task, assignment, "REJECTED", Reason(c.Input), now); break;
             case "cancel":
@@ -248,9 +243,10 @@ public sealed partial class FieldInspectionWorkflowRepository
         if (row is not null && (row.Kind != kind || row.ContentHash != hash)) Deny(409, "origin_content_conflict");
         return row;
     }
-    private void Emit(FieldWorkflowCommand c, FieldInspectionTask task, FieldInspectionAssignment? assignment, string kind, string reason, DateTimeOffset now, Guid? revision = null, object? facts = null, Guid? impactId = null, Guid? impactDecisionId = null, Guid? eventId = null)
+    private void Emit(FieldWorkflowCommand c, FieldInspectionTask task, FieldInspectionAssignment? assignment, string kind, string reason, DateTimeOffset now, Guid? revision = null, object? facts = null, Guid? impactId = null, Guid? impactDecisionId = null)
     {
-        var id = eventId ?? Guid.NewGuid(); db.Set<FieldInspectionTaskEvent>().Add(FieldInspectionTaskEvent.Create(id, c.ProjectId, task.Id, assignment?.Id, c.Admission.OriginalActorId, kind, reason, now, JsonSerializer.Serialize(facts ?? new { }, Json), impactId, impactDecisionId));
+        var id = Guid.NewGuid();
+        db.Set<FieldInspectionTaskEvent>().Add(FieldInspectionTaskEvent.Create(id, c.ProjectId, task.Id, assignment?.Id, c.Admission.OriginalActorId, kind, reason, now, JsonSerializer.Serialize(facts ?? new { }, Json), impactId, impactDecisionId));
         db.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), c.Admission.CallerId, now, "field_" + kind.ToLowerInvariant(), "FieldInspectionTask", task.Id, null, null, reason, "h3.field", null));
         var messageType = kind switch
         {

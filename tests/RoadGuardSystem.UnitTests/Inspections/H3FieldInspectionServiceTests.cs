@@ -66,6 +66,8 @@ public sealed class H3FieldInspectionServiceTests
         public Task<FieldWorkflowResultFact> ApplyInTransactionAsync(FieldWorkflowCommand command, Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken) => ExecuteAsync(command, projectGuard, cancellationToken);
         public Task<FieldCoreOutcome> ApplyInternalInTransactionAsync(FieldWorkflowCommand command, Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken)
             => throw new NotSupportedException("Direct FIELD service fixture does not implement offline admission.");
+        public Task<CrewTaskResponse> ExecuteCrewTaskAsync(CrewTaskCommand command, CancellationToken cancellationToken)
+            => throw new NotSupportedException("This fixture exercises the legacy FIELD service.");
     }
     private sealed class Scope : IProjectScopeGuard
     {

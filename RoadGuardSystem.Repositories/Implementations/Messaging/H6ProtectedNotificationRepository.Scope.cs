@@ -2,11 +2,16 @@ using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Messaging;
+using RoadGuardSystem.Repositories.Implementations.Cases;
+using RoadGuardSystem.Repositories.Models.Huy01;
 
 namespace RoadGuardSystem.Repositories.Messaging;
 
 public sealed partial class H6ProtectedNotificationRepository
 {
+    // Set by PrincipalAsync in the current scoped repository before each visibility query.
+    private bool reporterRequestsAvailable;
+    private Guid[] completedReports = [];
     private const string ExactNames = "Latin1_General_100_BIN2";
     // Source joins and current scope are applied in SQL before cursor/order/limit. A sidecar is
     // never an independent permission grant; legacy null/unknown sources do not become non-project.
@@ -22,6 +27,19 @@ public sealed partial class H6ProtectedNotificationRepository
                 assignment.FieldInspectionTaskId == task.Id && assignment.AssignedToUserId == actor &&
                 assignment.Status == FieldInspectionAssignmentStatus.Active && assignment.EndedAt == null))).Select(task => task.Id);
         var owned = db.Notifications.Where(row => row.RecipientUserId == actor);
+        if (role == UserRoleCode.Reporter)
+        {
+            var completions = owned.Where(row => EF.Functions.Collate(row.SourceEntityType, ExactNames) == "Report" &&
+                EF.Functions.Collate(row.EventType, ExactNames) == ReporterRepairProgress.CompletionEvent &&
+                completedReports.Contains(row.SourceEntityId));
+            if (!reporterRequestsAvailable) return completions;
+            var requests = owned.Where(row => row.Id == row.SourceEntityId &&
+                EF.Functions.Collate(row.SourceEntityType, ExactNames) == nameof(ReporterSupplementRequest) &&
+                EF.Functions.Collate(row.EventType, ExactNames) == ReporterSupplementRequest.NotificationEvent &&
+                db.Set<ReporterSupplementRequest>().Any(request => request.Id == row.SourceEntityId &&
+                    db.Reports.Any(report => report.Id == request.ReportId && report.ReporterUserId == actor)));
+            return requests.Concat(completions);
+        }
         var ids = owned.Where(row =>
             generic && EF.Functions.Collate(row.SourceEntityType, ExactNames) == "Project" && projects.Contains(row.SourceEntityId) ||
             (EF.Functions.Collate(row.SourceEntityType, ExactNames) == "FieldTask" || EF.Functions.Collate(row.SourceEntityType, ExactNames) == "FieldInspectionTask") && taskIds.Contains(row.SourceEntityId) ||

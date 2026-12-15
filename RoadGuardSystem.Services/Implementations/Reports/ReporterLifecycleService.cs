@@ -4,6 +4,9 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Reports;
 using RoadGuardSystem.DTOs.Reports;
 using RoadGuardSystem.Repositories.Idempotency;
+using RoadGuardSystem.Repositories.Cases;
+using RoadGuardSystem.Services.Authorization;
+using RoadGuardSystem.BusinessObjects.PersistenceFacts.Reports;
 using RoadGuardSystem.Repositories.Implementations.Reports;
 using RoadGuardSystem.Repositories.Reports;
 using RoadGuardSystem.Services.Files;
@@ -13,8 +16,43 @@ using RoadGuardSystem.Services.Reports;
 namespace RoadGuardSystem.Services.Implementations.Reports;
 
 public sealed class ReporterLifecycleService(IReporterLifecycleRepository repository, IAnhHuyProducerService producer,
-    IReporterEvidenceService files, IdempotencyOperationService idempotency) : IReporterLifecycleService
+    IReporterEvidenceService files, IdempotencyOperationService idempotency, IProjectScopeGuard? scope = null) : IReporterLifecycleService
 {
+    public Task<ReporterLifecycleResult> ProgressAsync(Guid actorId, UserRoleCode role, Guid reportId, CancellationToken ct)
+        => RunAsync(role, async () => new(200, Progress: await repository.ProgressAsync(actorId, reportId, ct)));
+
+    public async Task<ReporterLifecycleResult> RequestAsync(Guid actorId, UserRoleCode role, Guid caseId, RequestReporterSupplementDto request,
+        string key, string expectedVersion, Guid? correlationId, CancellationToken ct)
+    {
+        if (role != UserRoleCode.Supervisor) return new(403, "access_forbidden");
+        if (!Guid.TryParseExact(key, "D", out var commandKey) || commandKey == Guid.Empty) return new(400, "validation_error");
+        var reasonCode = request.ReasonCode?.Trim();
+        var message = request.Message?.Trim();
+        if (string.IsNullOrEmpty(reasonCode)) return new(422, "reason_required");
+        if (request.ReportId == Guid.Empty || reasonCode.Length > 100 ||
+            string.IsNullOrEmpty(message) || message.Length > 1000) return new(422, "validation_error");
+        async Task<bool> Access(Guid project, CancellationToken token)
+            => scope is not null && await scope.AuthorizeAsync(actorId, role, project, token) is not null;
+        var reportId = request.ReportId;
+        var fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new { caseId, reportId, expectedVersion, reasonCode, message }))).ToLowerInvariant();
+        try
+        {
+            var result = await Huy01CommandExecution.ExecuteAsync(handler => idempotency.ExecuteAsync(
+                actorId, null, $"case.supplement.request.v1.{caseId:N}", commandKey.ToString("D"), fingerprint, handler, ct,
+                token => repository.GuardRequestAsync(actorId, caseId, reportId, Access, token)), async token =>
+            {
+                var issued = await repository.RequestAsync(actorId, caseId, reportId, expectedVersion,
+                    reasonCode, message, correlationId, Access, token);
+                return (issued.RequestId, JsonSerializer.Serialize(issued));
+            }, exception => exception is ReporterLifecycleException { Status: 412 });
+            return result.Status == IdempotencyOperationStatus.Conflict ? new(409, "idempotency_conflict")
+                : new(201, Requested: JsonSerializer.Deserialize<ReporterSupplementRequestedFact>(result.OutcomeJson));
+        }
+        catch (CaseWorkflowException e) { return new(e.Status, e.Code); }
+        catch (ReporterLifecycleException e) { return new(e.Status, e.Code); }
+    }
+
     public Task<ReporterLifecycleResult> ReadAsync(Guid actorId, UserRoleCode role, Guid reportId, CancellationToken ct)
         => RunAsync(role, async () => new(200, Report: await repository.ReadAsync(actorId, reportId, ct)));
 

@@ -19,7 +19,7 @@ public static class OfflineWorkflowEngine
         ArgumentNullException.ThrowIfNull(start);
         var body = operation.FieldStart;
         if (operation.SchemaVersion != 1 || operation.Kind != "FIELD_START" || body is null ||
-            operation.FieldAction is not null || operation.FieldSubmission is not null || operation.Repair is not null ||
+            operation.FieldAction is not null || operation.FieldSubmission is not null || operation.Repair is not null || operation.CrewCapture is not null ||
             new[] { operation.OriginId, operation.EffectId, operation.OriginalActorId, operation.SourceDeviceId,
                 operation.SnapshotId, operation.TaskId, operation.AssignmentId }.Any(id => id == Guid.Empty) ||
             operation.Dependencies is null || operation.Dependencies.Length > 1000 ||
@@ -60,10 +60,13 @@ public static class OfflineWorkflowEngine
         };
     }
     public static string EnvelopeHash(OfflineOperationInput operation) => Hash(operation);
+    public static string CrewCaptureCoreHash(CrewTaskCaptureDeclaration capture) => Hash(capture);
+
     public static OfflineOperationDescriptor Describe(OfflineOperationInput operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
-        if (operation.SchemaVersion is not (1 or 2) || operation.SchemaVersion == 1 && operation.TimeObservation is not null ||
+        if (operation.SchemaVersion is not (1 or 2 or 3) ||
+            (operation.SchemaVersion == 3) != (operation.CrewCapture is not null) || operation.SchemaVersion == 1 && operation.TimeObservation is not null ||
             operation.OriginId == Guid.Empty || operation.EffectId != operation.OriginId ||
             operation.OriginalActorId == Guid.Empty || operation.SourceDeviceId == Guid.Empty || operation.TaskId == Guid.Empty ||
             operation.AssignmentId == Guid.Empty || operation.SnapshotId == Guid.Empty || operation.Dependencies is null ||
@@ -78,7 +81,16 @@ public static class OfflineWorkflowEngine
             throw new ArgumentException("Invalid versioned time observation.", nameof(operation));
         try { if (Convert.FromBase64String(operation.TaskVersion).Length != 8) throw new ArgumentException("A task version is required."); }
         catch (FormatException exception) { throw new ArgumentException("Task version is malformed.", nameof(operation), exception); }
-        if (operation.Kind is "FIELD_ACCEPT" or "FIELD_START" or "FIELD_SUBMISSION")
+        if (operation.CrewCapture is { } capture)
+        {
+            if (operation.Kind != "CREW_TASK_CAPTURE" || operation.FieldAction is not null ||
+                operation.FieldStart is not null || operation.FieldSubmission is not null || operation.Repair is not null ||
+                operation.TimeObservation is not null || operation.ClaimedFinishedAt is not null ||
+                operation.Dependencies.Length != 0 || operation.OriginId == capture.ClientResultId ||
+                !ValidCrewCapture(capture) || operation.CorePayloadHash != CrewCaptureCoreHash(capture))
+                throw new ArgumentException("Invalid signed Crew capture.", nameof(operation));
+        }
+        else if (operation.Kind is "FIELD_ACCEPT" or "FIELD_START" or "FIELD_SUBMISSION")
         {
             var validBody = operation.Kind == "FIELD_ACCEPT"
                 ? operation.FieldAction is not null && operation.FieldStart is null && operation.FieldSubmission is null &&
@@ -115,6 +127,17 @@ public static class OfflineWorkflowEngine
         return new(operation.OriginId, operation.EffectId, operation.Kind, EnvelopeHash(operation), operation.CorePayloadHash,
             operation.TaskId, operation.AssignmentId, operation.SnapshotId, operation.Repair?.ResourceId);
     }
+    private static bool ValidCrewCapture(CrewTaskCaptureDeclaration capture)
+        => capture.RevisionId != Guid.Empty && capture.TimeAnchorId != Guid.Empty && capture.Round > 0 &&
+            capture.ClientResultId != Guid.Empty && capture.CaptureOriginId != Guid.Empty &&
+            capture.Purpose is "BEFORE" or "AFTER" && capture.CapturedAt != default &&
+            capture.MediaType is "image/jpeg" or "image/png" && capture.SizeBytes is > 0 and <= 20 * 1024 * 1024 &&
+            capture.ChecksumSha256 is { Length: 64 } && capture.ChecksumSha256.All(ch =>
+                ch is (>= 'a' and <= 'f') or (>= '0' and <= '9')) &&
+            (capture.Purpose == "AFTER" && capture.Latitude is null && capture.Longitude is null && capture.AccuracyMeters is null ||
+                capture.Latitude is >= -90 and <= 90 && capture.Longitude is >= -180 and <= 180 &&
+                capture.AccuracyMeters is >= 0 and <= 60);
+
     public static byte[] CanonicalManifest(Guid projectId, Guid batchId, Guid sourceRegistrationId,
         IReadOnlyList<OfflineOperationDescriptor> descriptors)
     {

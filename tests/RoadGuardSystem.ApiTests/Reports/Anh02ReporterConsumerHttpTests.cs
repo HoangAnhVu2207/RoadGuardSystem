@@ -41,7 +41,7 @@ public sealed partial class Huy01ReporterReportsApiTests
         });
         using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         await LoginAsync(client, reporter.UserName!); var file = await UploadVerifiedAsync(client, factory);
-        var reportResponse = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new { description = "Synthetic immutable snapshot source", evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "UNKNOWN" } } }, Guid.NewGuid().ToString());
+        var reportResponse = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new { description = "Synthetic immutable snapshot source", evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } } }, Guid.NewGuid().ToString());
         Assert.Equal(HttpStatusCode.Created, reportResponse.StatusCode);
         var reportId = (await reportResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         Guid linkId;
@@ -112,7 +112,7 @@ public sealed partial class Huy01ReporterReportsApiTests
         using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         await LoginAsync(client, reporter.UserName!);
         var file = await UploadVerifiedAsync(client, factory);
-        var intake = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new { description = "private phone 0123456789 must never leak", evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "UNKNOWN" } } }, Guid.NewGuid().ToString());
+        var intake = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new { description = "private phone 0123456789 must never leak", evidence = new[] { new { fileId = file.FileId, fileVersion = file.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } } }, Guid.NewGuid().ToString());
         Assert.Equal(HttpStatusCode.Created, intake.StatusCode);
         var report = (await intake.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         using (var scope = factory.Services.CreateScope())
@@ -248,7 +248,7 @@ public sealed partial class Huy01ReporterReportsApiTests
         using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         await LoginAsync(client, reporter.UserName!);
         var original = await UploadVerifiedAsync(client, factory); var supplement = await UploadVerifiedAsync(client, factory);
-        var received = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new { description = "Intake inventory source", evidence = new[] { new { fileId = original.FileId, fileVersion = original.Version, locationSource = "UNKNOWN" } } }, Guid.NewGuid().ToString());
+        var received = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", new { description = "Intake inventory source", evidence = new[] { new { fileId = original.FileId, fileVersion = original.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } } }, Guid.NewGuid().ToString());
         Assert.Equal(HttpStatusCode.Created, received.StatusCode);
         var reportId = (await received.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var supplementId = Guid.NewGuid(); Guid linkId; Guid caseId;

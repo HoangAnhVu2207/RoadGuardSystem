@@ -22,39 +22,30 @@ public sealed class DefectTypeAdministrationController(DefectTypeAdminService se
         => Actor(out var actor, out var role) ? Render(await service.ListAsync(actor, role, token)) : Error(401, "unauthorized");
 
     [HttpPost]
-    [ProducesResponseType<DefectTypeAdminDto>(201)]
-    [ProducesResponseType<DefectTypeAdminDto>(200)]
-    public Task<IActionResult> Create(CreateDefectTypeDto input,
-        [FromHeader(Name = "Idempotency-Key")] string? key, CancellationToken token)
-        => Write(input.Code, new(input.Name, input.Description, input.IsActive, input.Reason), key, null, true, token);
+    [ProducesResponseType<ProblemDetails>(403)]
+    public IActionResult Create(CreateDefectTypeDto input,
+        [FromHeader(Name = "Idempotency-Key")] string? key)
+        => WriteDenied();
 
     [HttpPut("{code}")]
-    [ProducesResponseType<DefectTypeAdminDto>(200)]
-    public Task<IActionResult> Update(string code, UpdateDefectTypeDto input,
-        [FromHeader(Name = "Idempotency-Key")] string? key, [FromHeader(Name = "If-Match")] string? version,
-        CancellationToken token)
-        => Write(code, input, key, version, false, token);
+    [ProducesResponseType<ProblemDetails>(403)]
+    public IActionResult Update(string code, UpdateDefectTypeDto input,
+        [FromHeader(Name = "Idempotency-Key")] string? key, [FromHeader(Name = "If-Match")] string? version)
+        => WriteDenied();
 
-    private async Task<IActionResult> Write(string code, UpdateDefectTypeDto input, string? key, string? etag,
-        bool creating, CancellationToken token)
+    private ObjectResult WriteDenied()
     {
-        if (!Actor(out var actor, out var role)) return Error(401, "unauthorized");
+        if (!Actor(out _, out _)) return Error(401, "unauthorized");
         if (Request.Headers["Idempotency-Key"].Count > 1 || Request.Headers.IfMatch.Count > 1)
             return Error(400, "validation_error");
 
-        return Render(await service.WriteAsync(actor, role, code, input.Name, input.Description, input.IsActive,
-            input.Reason, key, etag, creating, token));
+        return Error(403, "access_forbidden");
     }
 
     private IActionResult Render(DefectTypeAdminResponse result)
     {
         if (result.Code is { } code) return Error(result.Status, code);
         Response.Headers.CacheControl = "private, no-store";
-        if (result.Item is { } item)
-        {
-            Response.Headers.ETag = $"\"{item.Version}\"";
-            return StatusCode(result.Status, item);
-        }
         return Ok(result.Items);
     }
 

@@ -13,6 +13,15 @@ public static class AiRealWorkerExtensions
     // Explicit opt-in: no model, secret read or network access when disabled.
     public static IServiceCollection AddAiRealWorker(this IServiceCollection services, IConfiguration configuration)
     {
+        if (configuration.GetValue("DroneClipGpsWorker:Enabled", false))
+        {
+            var drone = new DroneClipGpsOptions();
+            configuration.GetSection("DroneClipGpsWorker").Bind(drone);
+            services.AddSingleton(drone);
+            services.AddScoped<DroneClipSource>();
+            services.AddScoped<DroneClipGpsCoordinator>();
+            services.AddHostedService<DroneClipGpsWorker>();
+        }
         var options = new AiWorkerRuntimeOptions();
         configuration.GetSection("AiRealWorker").Bind(options);
         services.AddScoped<IAiVideoWorkRepository, AiVideoWorkRepository>();

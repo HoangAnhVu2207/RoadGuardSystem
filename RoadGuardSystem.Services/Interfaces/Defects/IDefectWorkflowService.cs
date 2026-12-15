@@ -5,6 +5,14 @@ namespace RoadGuardSystem.Services.Defects;
 
 public interface IDefectWorkflowService
 {
+    Task<RouteRead<RouteDefectPageDto>> WorklistAsync(Guid actor, UserRoleCode role, Guid project, Guid route, int limit,
+        string? cursor, CancellationToken token);
+    Task<RouteRead<RouteDensityDto>> DensityAsync(Guid actor, UserRoleCode role, Guid project, Guid route,
+        DateOnly from, DateOnly until, CancellationToken token);
+    Task<RouteRead<PointDecisionResultDto>> DecideSourcesAsync(Guid actor, UserRoleCode role, Guid project, Guid route,
+        PointSourceDecisionDto request, string key, string etag, Guid? correlation, CancellationToken token);
+    Task<ProjectEvidenceRead> EvidenceAsync(Guid actor, UserRoleCode role, Guid project, Guid source, Guid file,
+        ProjectPreviewGrant? grant, CancellationToken token);
     Task<DefectTypeOptionDto[]> ListActiveTypesAsync(CancellationToken token);
     Task<DefectWorkflowResult> ReadAsync(Guid actor, UserRoleCode role, Guid project,
         Guid defect, CancellationToken token);
@@ -18,3 +26,8 @@ public interface IDefectWorkflowService
         DefectVerificationRequestDto request, string key, string? ifMatch, Guid? correlation,
         CancellationToken token);
 }
+
+public sealed record RouteRead<T>(int Status, string? Code = null, T? Value = default);
+public sealed record ProjectPreviewGrant(string Version, DateTimeOffset ExpiresAt);
+public sealed record ProjectEvidenceRead(int Status, string? Code = null, string? Version = null,
+    string? MediaType = null, Stream? Stream = null);

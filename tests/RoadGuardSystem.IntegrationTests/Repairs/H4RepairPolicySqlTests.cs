@@ -35,6 +35,7 @@ public sealed class H4RepairPolicySqlTests(IdentitySqlServerFixture sql) : IClas
         var type = DefectType.Create("P" + Guid.NewGuid().ToString("N"), "policy defect");
         var member = ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), project.Id, pm.Id, new(2000, 1, 1));
         db.AddRange(pm, project, type, member); await db.SaveChangesAsync();
+        await RoadGuardSystem.TestFixtures.FixedDefectCatalogFixture.SeedAsync(db);
         var repo = new RepairPolicyRepository(db, new IdempotencyOperationService(db), TimeProvider.System);
         var definition = new RepairPolicyDefinition(type.Code, "v1", [new("width", "mm", 0, 2)], ["unstable"], "explicit configured source");
         var create = new RepairPolicyCommand(pm.Id, UserRoleCode.ProjectManager, project.Id, "create", null,

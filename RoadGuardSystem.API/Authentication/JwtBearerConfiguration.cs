@@ -130,7 +130,9 @@ internal static class JwtBearerConfiguration
                 ? "https://tools.ietf.org/html/rfc9110#section-15.5.4"
                 : "https://tools.ietf.org/html/rfc9110#section-15.5.2"
         };
-        problem.Extensions["code"] = errorCode;
+        problem.Extensions["code"] = errorCode == ApiErrorCodes.Unauthorized
+            ? AuthenticationChallengeCodeAttribute.Resolve(context.HttpContext)
+            : errorCode;
         problem.Extensions["correlationId"] = correlationId;
         context.Response.StatusCode = status;
         context.Response.ContentType = "application/problem+json";

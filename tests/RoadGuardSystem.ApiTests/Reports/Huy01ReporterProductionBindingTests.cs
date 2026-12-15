@@ -69,7 +69,7 @@ public sealed partial class Huy01ReporterReportsApiTests
         using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         await LoginAsync(client, reporter.UserName!);
         var file = await UploadVerifiedAsync(client, factory); fileId = file.FileId;
-        object Payload(bool changed) => new { description = changed ? "Changed binding payload" : "Binding report", evidence = new[] { new { fileId, fileVersion = file.Version, locationSource = "UNKNOWN" } } };
+        object Payload(bool changed) => new { description = changed ? "Changed binding payload" : "Binding report", evidence = new[] { new { fileId, fileVersion = file.Version, locationSource = "CAPTURE", location = new { latitude = 10m, longitude = 105m, accuracyMeters = 5m } } } };
         var key = Guid.NewGuid().ToString();
         var first = await SendAsync(client, HttpMethod.Post, "/api/v1/reports", Payload(false), key);
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);

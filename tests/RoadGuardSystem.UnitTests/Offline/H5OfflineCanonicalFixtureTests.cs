@@ -14,6 +14,32 @@ public sealed class H5OfflineCanonicalFixtureTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     [Fact]
+    public void CrewCaptureV3MatchesCanonicalCoreEnvelopeAndManifest()
+    {
+        const string path = "tests/RoadGuardSystem.UnitTests/Offline/Fixtures/crew-task-capture-v3.json";
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, path))) directory = directory.Parent;
+        Assert.NotNull(directory);
+        using var fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory.FullName, path)));
+        var root = fixture.RootElement;
+        var operation = root.GetProperty("operation").Deserialize<OfflineOperationInput>(Json)!;
+        var descriptor = OfflineWorkflowEngine.Describe(operation);
+        var mapped = OfflineContractMapping.ToData(operation);
+
+        Assert.Equal(root.GetProperty("coreCanonicalUtf8").GetString(), JsonSerializer.Serialize(operation.CrewCapture, Json));
+        Assert.Equal(root.GetProperty("coreSha256").GetString(), descriptor.CorePayloadHash);
+        Assert.Equal(root.GetProperty("envelopeCanonicalUtf8").GetString(), JsonSerializer.Serialize(OfflineContractMapping.ToWire(mapped), Json));
+        Assert.Equal(root.GetProperty("envelopeSha256").GetString(), OfflineContractMapping.RepositoryAlgorithms.EnvelopeHash(mapped));
+
+        var manifest = OfflineContractMapping.RepositoryAlgorithms.CanonicalManifest(root.GetProperty("projectId").GetGuid(),
+            root.GetProperty("sourceBatchId").GetGuid(), root.GetProperty("sourceDeviceRegistrationId").GetGuid(),
+            [OfflineContractMapping.RepositoryAlgorithms.Describe(mapped)]);
+        Assert.Equal(root.GetProperty("manifestCanonicalUtf8").GetString(), Encoding.UTF8.GetString(manifest));
+        Assert.Equal(root.GetProperty("manifestSha256").GetString(), Convert.ToHexString(SHA256.HashData(manifest)).ToLowerInvariant());
+        Assert.Throws<ArgumentException>(() => OfflineWorkflowEngine.Describe(operation with { SchemaVersion = 2 }));
+    }
+
+    [Fact]
     public void SyntheticTypedByteProfileRoundTripsWithoutChangingExistingFieldCoreHash()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

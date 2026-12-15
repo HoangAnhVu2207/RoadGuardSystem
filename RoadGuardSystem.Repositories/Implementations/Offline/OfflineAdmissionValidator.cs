@@ -17,7 +17,7 @@ using RoadGuardSystem.Repositories.Models.Huy01;
 namespace RoadGuardSystem.Repositories.Implementations.Offline;
 
 // Separate from OfflineWorkflowRepository to avoid a FIELD -> offline workflow -> FIELD DI cycle.
-public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
+public sealed partial class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
     IOfflineEvidenceAdmissionValidator, IOfflineUploadAdmissionValidator, IOfflineRepairAdmissionValidator
 {
     private readonly RoadGuardDbContext _context;
@@ -487,6 +487,15 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
             request.CaptureOriginId == Guid.Empty || upload.ActorUserId != request.CurrentActorId ||
             upload.ProjectId != request.ProjectId || upload.TargetId != request.TaskId)
             throw new OfflineAdmissionRejectedException(403, "access_forbidden");
+        var crew = await GuardCrewUploadAsync(request.ProjectId, request.TaskId, request.AdmissionId,
+            request.CaptureOriginId, request.CurrentActorId, request.CurrentRole, true, cancellationToken);
+        if (crew is not null)
+        {
+            VerifyCrewUploadDeclaration(crew, upload);
+            if (crew.FileId.HasValue) throw new OfflineAdmissionRejectedException(409, "origin_content_conflict");
+            return new(crew.ProjectId, crew.TaskId, crew.AdmissionId, crew.SourceId, crew.CaptureOriginId,
+                crew.CrewId, crew.CrewId, null, crew.ChecksumSha256, crew.Purpose, crew.MediaType, crew.CapturedAt, "{}");
+        }
         var admission = await _context.Set<OfflineOperationAdmission>().FromSqlInterpolated(
             $"SELECT * FROM [OfflineOperationAdmissions] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={request.AdmissionId} AND [ProjectId]={request.ProjectId}")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken)
@@ -533,6 +542,19 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
             file.Checksum != facts.Checksum || file.MimeType != facts.MediaType ||
             session.ExpectedChecksumSha256 != facts.Checksum)
             throw new OfflineAdmissionRejectedException(409, "evidence_version_mismatch");
+        var crew = await GuardCrewUploadAsync(facts.ProjectId, facts.TaskId, facts.AdmissionId,
+            facts.CaptureOriginId, facts.ActualUploaderId, UserRoleCode.RepairCrew, true, cancellationToken);
+        if (crew is not null)
+        {
+            if (crew.SourceId != facts.BindingId || crew.FileId.HasValue || file.SizeBytes != crew.SizeBytes ||
+                session.ExpectedSizeBytes != crew.SizeBytes || session.OwnerUserId != crew.CrewId ||
+                session.Purpose != crew.Purpose || session.MediaType != crew.MediaType || !session.HasOwnedMultipartKey())
+                throw new OfflineAdmissionRejectedException(409, "evidence_version_mismatch");
+            await _context.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO dbo.CrewTaskCaptureUploads (AdmissionId, FileId) VALUES ({facts.AdmissionId}, {fileId})
+                """, cancellationToken);
+            return;
+        }
         var admission = await _context.Set<OfflineOperationAdmission>().AsNoTracking().SingleOrDefaultAsync(row =>
             row.Id == facts.AdmissionId && row.ProjectId == facts.ProjectId, cancellationToken)
             ?? throw new OfflineAdmissionRejectedException(403, "access_forbidden");
@@ -554,6 +576,13 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
     {
         RequireTransaction();
         ArgumentNullException.ThrowIfNull(request);
+        var crew = await GuardCrewUploadAsync(request.ProjectId, request.TaskId, request.AdmissionId,
+            request.CaptureOriginId, request.CurrentActorId, request.CurrentRole, request.RestartUploadId.HasValue, cancellationToken);
+        if (crew is not null)
+        {
+            await VerifyCommittedCrewUploadAsync(crew, request.Upload, fileId, uploadSessionId, cancellationToken);
+            return;
+        }
         var admission = await _context.Set<OfflineOperationAdmission>().FromSqlInterpolated(
             $"SELECT * FROM [OfflineOperationAdmissions] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={request.AdmissionId} AND [ProjectId]={request.ProjectId}")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken)

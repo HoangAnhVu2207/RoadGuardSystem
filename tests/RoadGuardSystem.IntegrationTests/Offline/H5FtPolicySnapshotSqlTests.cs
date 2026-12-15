@@ -41,12 +41,17 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    [Fact]
-    public async Task PublishedTestOnlyFtPolicyIsPinnedAndDownloadedForCurrentCrewWithoutExecution()
+    [Theory]
+    [InlineData(8, 1, false)]
+    [InlineData(36, 1, true)]
+    [InlineData(36, 80, false)]
+    public async Task PublishedTestOnlyFtPolicyIsPinnedAndDownloadedForCurrentCrewWithoutExecution(
+        int coverageHours, int syncDelayHours, bool startedOnline)
     {
         await using var db = sql.CreateDbContext();
         var source = await H4GenuineRepairSource.Seed(db, sql);
         var defect = await db.Defects.AsNoTracking().SingleAsync(row => row.Id == source.Defect);
+        await RoadGuardSystem.TestFixtures.FixedDefectCatalogFixture.SeedAsync(db);
         var policies = new RepairPolicyRepository(db, new IdempotencyOperationService(db), TimeProvider.System);
         var definition = new RepairPolicyDefinition(defect.DefectTypeCode, "TEST_ONLY-ft-checklist-v1",
             [new("DepressionDepth", "mm", 0, 3)], ["TEST_ONLY-unstable"], "TEST_ONLY policy fixture");
@@ -76,7 +81,7 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
         var itemId = Assert.IsType<RepairItemFact>(proposed.Value).Id;
         var assigned = await repairs.AssignItemAsync(new(source.Pm, UserRoleCode.ProjectManager, source.Project,
             package.Id, itemId, new(new(source.Defect, defectVersion, null, "REPORTER", source.Route, source.Set,
-                null, null, "POST_REPAIR", 1, "{}", null, source.Crew, DateTimeOffset.UtcNow.AddDays(1)),
+                null, null, "POST_REPAIR", 1, "{}", null, source.Crew, DateTimeOffset.UtcNow.AddDays(2)),
                 policyId, "TEST_ONLY conditional assignment"), Guid.NewGuid().ToString(), proposed.Version!), default);
         Assert.Equal(201, assigned.Status);
         var task = Assert.IsType<RepairTaskBindingFact>(assigned.Value);
@@ -164,13 +169,33 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
         await db.SaveChangesAsync();
         var coverage = new RoadCoverageRepository(db, TimeProvider.System);
         var coverageRead = (await coverage.ReadAsync(source.Supervisor, UserRoleCode.Supervisor, source.Project, default)).Value!;
-        var coverageUntil = now.AddHours(8);
+        var coverageUntil = now.AddHours(coverageHours);
         var confirmed = await coverage.ConfirmAsync(new(source.Supervisor, UserRoleCode.Supervisor, source.Project,
             new(binding.ObligationId, coverageRead.Scopes.Single(row => row.ObligationId == binding.ObligationId).ScopeHash,
                 handover.Id, coverageRead.Sources.Single(row => row.Id == handover.Id).Version, "WARRANTY", warranty.Id,
                 coverageRead.Sources.Single(row => row.Id == warranty.Id).Version, now.AddHours(-1), coverageUntil,
                 "REAL_SOURCE", "fixture source-linked confirmation"), Guid.NewGuid().ToString(), coverageRead.Version), default);
         Assert.Equal(201, confirmed.Status);
+
+        var admission = new FieldAdmissionContext(source.Crew, UserRoleCode.RepairCrew, source.Crew, "DIRECT", true);
+        async Task<string> TaskVersion() => Convert.ToBase64String(await db.FieldInspectionTasks.AsNoTracking()
+            .Where(row => row.Id == task.TaskId).Select(row => row.RowVersion).SingleAsync());
+        var accepted = await field.ExecuteAsync(new(source.Project, task.TaskId, "accept", new FieldTaskActionInputFact("accept"),
+            Guid.NewGuid().ToString(), await TaskVersion(), admission), Current, default);
+        Assert.True(accepted.Status == 201, $"{accepted.Status}: {accepted.Code}");
+        Guid? existingFieldStartId = null;
+        if (startedOnline)
+        {
+            var started = await field.ExecuteAsync(new(source.Project, task.TaskId, "start",
+                new FieldStartInputFact(Guid.NewGuid(), DateTimeOffset.UtcNow), Guid.NewGuid().ToString(), await TaskVersion(), admission),
+                Current, default);
+            Assert.True(started.Status == 201, $"{started.Status}: {started.Code}");
+            existingFieldStartId = await db.Set<FieldTaskStartOrigin>().Where(row => row.TaskId == task.TaskId)
+                .Select(row => row.Id).SingleAsync();
+            var expiry = await db.Set<RepairExecutionAuthorization>().Where(row => row.Id == binding.AuthorizationId)
+                .Select(row => row.ExpiresAt).SingleAsync();
+            Assert.True(expiry < coverageUntil);
+        }
 
         var optIn = new OfflineWorkflowCommand(source.Crew, UserRoleCode.RepairCrew, source.Project, "snapshot-create",
             new OfflineSnapshotData(registration.Id, task.TaskId, PrepareFastTrackOffline: true), null, Guid.NewGuid().ToString(), null);
@@ -182,7 +207,9 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
         Assert.Equal(registration.Id, grant.GetProperty("deviceRegistrationId").GetGuid());
         Assert.Equal(expectedPolicyHash, grant.GetProperty("policyContentHash").GetString());
         Assert.Equal(coverageUntil, grant.GetProperty("executionExpiresAt").GetDateTimeOffset());
-        Assert.Equal(coverageUntil.AddHours(72), grant.GetProperty("syncDueAt").GetDateTimeOffset());
+        Assert.False(grant.TryGetProperty("syncDueAt", out _));
+        var taskDueAt = await db.FieldInspectionTasks.Where(row => row.Id == task.TaskId).Select(row => row.DueAt).SingleAsync();
+        Assert.Equal(taskDueAt, grant.GetProperty("taskDueAt").GetDateTimeOffset());
         var sameKey = await offline.ExecuteAsync(optIn, OfflineContractMapping.RepositoryAlgorithms, Current, default);
         Assert.Equal(200, sameKey.Status);
         Assert.Equal(prepared.GetRawText(), JsonSerializer.SerializeToElement(sameKey.Value, Json).GetRawText());
@@ -206,7 +233,8 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
         Assert.Equal("fast_track_offline_authority_device_conflict", duplicate.Code);
         Assert.Equal(2, await db.Set<OfflineTaskSnapshot>().CountAsync(row => row.TaskId == task.TaskId));
         Assert.False(await db.Set<RepairExecutionStart>().AnyAsync(row => row.ItemId == itemId));
-        Assert.False(await db.Set<DeadlineClock>().AnyAsync(row => row.TargetId == itemId));
+        Assert.Equal(startedOnline, await db.Set<DeadlineClock>().AnyAsync(row => row.TargetId == itemId
+            && row.Kind == DeadlineClockKind.FastTrackExecution));
         var read = new OfflineWorkflowCommand(source.Crew, UserRoleCode.RepairCrew, source.Project,
             "snapshot-get", null, id, null, null);
         var downloaded = await offline.ExecuteAsync(read, OfflineContractMapping.RepositoryAlgorithms, Current, default);
@@ -219,7 +247,7 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
             await guard.AuthorizeAsync(source.Pm, UserRoleCode.ProjectManager, source.Project, token) is not null;
         Assert.Equal(403, (await offline.ExecuteAsync(read with { ActorId = source.Pm, Role = UserRoleCode.ProjectManager },
             OfflineContractMapping.RepositoryAlgorithms, CurrentPm, default)).Status);
-        await CompleteOfflineRepairAsync(db, source, package.Id, binding, registration, keys, prepared, Current);
+        await CompleteOfflineRepairAsync(db, source, package.Id, binding, registration, keys, prepared, Current, syncDelayHours, existingFieldStartId);
         (await db.FieldInspectionAssignments.SingleAsync(row => row.Id == binding.AssignmentId))
             .End(DateTimeOffset.UtcNow, "TEST_ONLY stale assignment");
         await db.SaveChangesAsync(); db.ChangeTracker.Clear();
@@ -228,9 +256,12 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
 
     private static async Task CompleteOfflineRepairAsync(RoadGuardDbContext db, H4GenuineRepairSource.Source source,
         Guid packageId, RepairFieldTaskBinding binding, OfflineDeviceRegistration device, OfflineDeviceKeys keys,
-        JsonElement snapshot, Func<CancellationToken, Task<bool>> current)
+        JsonElement snapshot, Func<CancellationToken, Task<bool>> current, int syncDelayHours, Guid? existingFieldStartId)
     {
-        var clock = new JourneyClock(DateTimeOffset.UtcNow.AddMinutes(1));
+        var grant = snapshot.GetProperty("snapshot").GetProperty("fastTrackOfflineAuthority");
+        var issuedAt = grant.GetProperty("issuedAt").GetDateTimeOffset();
+        // The online field start has a legacy +24h expiry. The prepared authority still permits this later start.
+        var clock = new JourneyClock(existingFieldStartId is null ? issuedAt.AddMinutes(1) : issuedAt.AddHours(25));
         var validator = new OfflineAdmissionValidator(db, clock);
         var field = new FieldInspectionWorkflowRepository(db, new IdempotencyOperationService(db), clock, validator, validator);
         var repairs = new RepairWorkflowRepository(db, new IdempotencyOperationService(db), clock);
@@ -246,7 +277,7 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
         OfflineTimeObservation Observation(int minutes) => new(anchor.Id, anchor.Version, "MILLISECONDS", 0,
             minutes * 60_000L, "ANDROID_BOOT_COUNT", "7", OriginalExchangeObserved: true);
 
-        var fieldStartId = Guid.NewGuid();
+        var fieldStartId = existingFieldStartId ?? Guid.NewGuid();
         var assessmentId = Guid.NewGuid();
         var executionStartId = Guid.NewGuid();
         var finishId = Guid.NewGuid();
@@ -272,8 +303,7 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
         OfflineOperationInput Operation(Guid id, string kind, params Guid[] dependencies) => new(1, id, id, kind,
             source.Crew, device.DeviceId, snapshot.GetProperty("id").GetGuid(), binding.TaskId, binding.AssignmentId,
             snapshot.GetProperty("taskVersion").GetString()!, new string('0', 64), dependencies, null);
-        var accept = Operation(Guid.NewGuid(), "FIELD_ACCEPT") with { FieldAction = new("accept") };
-        var fieldStart = Operation(fieldStartId, "FIELD_START", accept.OriginId) with
+        var fieldStart = Operation(fieldStartId, "FIELD_START") with
         {
             FieldStart = new(fieldStartId, anchor.ServerIssuedAt.AddMinutes(1), device.DeviceId)
         };
@@ -281,8 +311,7 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
         OfflineOperationInput WithFieldHash(OfflineOperationInput operation) =>
             operation with { CorePayloadHash = OfflineWorkflowEngine.FieldCoreHash(operation) };
         OfflineOperationInput[] operations = [
-            WithFieldHash(accept), WithFieldHash(fieldStart),
-            Operation(assessmentId, "REPAIR_ASSESSMENT", fieldStartId) with
+            Operation(assessmentId, "REPAIR_ASSESSMENT", existingFieldStartId is null ? [fieldStartId] : []) with
             {
                 Repair = new(binding.ItemId, "assessment", Assessment: assessment),
                 CorePayloadHash = RepairCoreHash.Assessment(binding.TaskId, binding.ItemId, source.Crew, assessment)
@@ -301,25 +330,27 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
             },
             WithFieldHash(captureReport)
         ];
+        if (existingFieldStartId is null)
+            operations = [WithFieldHash(fieldStart), .. operations];
+
         var batchId = Guid.NewGuid();
         var manifest = OfflineWorkflowEngine.CanonicalManifest(source.Project, batchId, device.Id,
             operations.Select(OfflineWorkflowEngine.Describe).ToArray());
         var batch = new OfflineSignedBatchInput(batchId, device.Id, operations,
             OfflinePackageAuthentication.SignClaim(manifest, keys));
-        var grant = snapshot.GetProperty("snapshot").GetProperty("fastTrackOfflineAuthority");
         var executionExpiresAt = grant.GetProperty("executionExpiresAt").GetDateTimeOffset();
         Assert.True(finish.ClaimedAt < executionExpiresAt);
         // Natural coverage expiry closes the execution window, while the already performed
         // work may still be synchronized and reviewed within the separate intake rules.
-        clock.Now = executionExpiresAt.AddHours(1);
-        Assert.True(clock.Now < grant.GetProperty("syncDueAt").GetDateTimeOffset());
+        clock.Now = executionExpiresAt.AddHours(syncDelayHours);
         var staged = await Run("sync", batch);
         Assert.True(staged.Status == 200, $"{staged.Status}: {staged.Code}");
         var pending = Assert.IsType<OfflineBatchFact>(staged.Value);
-        Assert.Equal(6, pending.Items.Length);
+        Assert.Equal(operations.Length, pending.Items.Length);
         Assert.All(pending.Items, item => Assert.False(item.DurableAcknowledgment));
         Assert.NotNull(pending.FastTrackOfflineIntake);
         Assert.Equal(clock.Now, pending.FastTrackOfflineIntake.AdmittedAt);
+        Assert.Null(pending.FastTrackOfflineIntake.SyncDueAt);
         Assert.Equal(clock.Now.AddHours(24), pending.FastTrackOfflineIntake.EvidenceDueAt);
         Assert.False(await db.Set<RepairExecutionStart>().AnyAsync(row => row.ItemId == binding.ItemId));
 
@@ -363,11 +394,13 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
         Assert.True(replay.Status == 200, $"{replay.Status}: {replay.Code}");
         Assert.Equal(JsonSerializer.Serialize(syncedWire, Json),
             JsonSerializer.Serialize(Assert.IsType<OfflineBatchResult>(OfflineContractMapping.ToWire(replay).Value), Json));
-        Assert.Equal(6, await db.Set<OfflineOperationResult>().CountAsync(row => row.BatchId == applied.BatchId && row.DurableAck));
+        Assert.Equal(operations.Length, await db.Set<OfflineOperationResult>().CountAsync(row => row.BatchId == applied.BatchId && row.DurableAck));
         var submission = await db.Set<FieldInspectionSubmission>().AsNoTracking().SingleAsync(row => row.Id == submissionId);
         Assert.Equal(submission.ContentHash, submissionHash);
-        Assert.Equal(new[] { "AFTER_ATTEMPT_BINDING_UNAVAILABLE", "AFTER_CAPTURE_PROVENANCE_INSUFFICIENT" },
-            JsonSerializer.Deserialize<string[]>(submission.MissingReasonsJson, Json));
+        string[] expectedMissingReasons = existingFieldStartId is null
+            ? ["AFTER_ATTEMPT_BINDING_UNAVAILABLE", "AFTER_CAPTURE_PROVENANCE_INSUFFICIENT"]
+            : ["AFTER_ATTEMPT_BINDING_UNAVAILABLE"];
+        Assert.Equal(expectedMissingReasons, JsonSerializer.Deserialize<string[]>(submission.MissingReasonsJson, Json));
         var view = await field.ExecuteAsync(new(source.Project, binding.TaskId, "get", null, null, null,
             new(source.Crew, UserRoleCode.RepairCrew, source.Crew, "DIRECT", true)), current, default);
         Assert.True(view.Status == 200, $"{view.Status}: {view.Code}");
@@ -396,6 +429,16 @@ public sealed class H5FtPolicySnapshotSqlTests(IdentitySqlServerFixture sql) : I
         Assert.NotNull(fastTrack);
         Assert.True(fastTrack.ReconciledReview?.Eligible);
         Assert.NotNull(fastTrack.OfflineAuthority);
+        Assert.Null(fastTrack.OfflineAuthority.SyncDueAt);
+        var taskDueAt = grant.GetProperty("taskDueAt").GetDateTimeOffset();
+        Assert.Equal(taskDueAt, fastTrack.OfflineAuthority.TaskDueAt);
+        Assert.Equal(executionExpiresAt.AddHours(syncDelayHours) > taskDueAt, fastTrack.OfflineAuthority.SyncLate);
+        Assert.False(fastTrack.TimeReconciliation!.OriginalTimeVerified);
+        var supView = await repairs.ReadItemAsync(source.Supervisor, UserRoleCode.Supervisor, source.Project,
+            packageId, binding.ItemId, false, default);
+        Assert.Equal(200, supView.Status);
+        Assert.Equal(fastTrack.OfflineAuthority.SyncLate,
+            Assert.IsType<RepairItemFact>(supView.Value).ExecutionTime?.FastTrack?.OfflineAuthority?.SyncLate);
         Assert.Equal(beforeLink.FileId, Assert.Single(fastTrack.OfflineAuthority.BeforeEvidence).FileId);
         Assert.Equal(afterLink.FileId, Assert.Single(fastTrack.OfflineAuthority.AfterEvidence).FileId);
         foreach (var fileId in new[] { beforeLink.FileId!.Value, afterLink.FileId!.Value })

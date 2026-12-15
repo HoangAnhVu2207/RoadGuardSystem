@@ -84,8 +84,8 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
         Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync(aPath)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await reporter.GetAsync(aPath)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await web.GetAsync(aPath)).StatusCode);
-        await Triage(supervisor, a.CaseId, project);
-        await Triage(supervisor, b.CaseId, project);
+        await AssignedCaseFixture.SeedAsync(sql, a.CaseId, project);
+        await AssignedCaseFixture.SeedAsync(sql, b.CaseId, project);
         Assert.Equal(HttpStatusCode.Forbidden, (await wrongPm.GetAsync(aPath)).StatusCode);
         var original = await Get(manager, aPath);
         Assert.Single((await Get(web, aPath)).GetProperty("items").EnumerateArray());
@@ -209,8 +209,8 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
         using var crewClient = await Client(factory, crew.Email!);
         using var anonymous = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         foreach (var item in new[] { source, first, second, far, missing, invalid })
-            await Triage(admin, item.CaseId, project);
-        await Triage(admin, foreign.CaseId, otherProject);
+            await AssignedCaseFixture.SeedAsync(sql, item.CaseId, project);
+        await AssignedCaseFixture.SeedAsync(sql, foreign.CaseId, otherProject);
 
         var path = $"/api/v1/projects/{project}/reports/{source.ReportId}/possible-matches";
         var url = path + $"?evidenceId={source.EvidenceId}&limit=1";
@@ -349,16 +349,6 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
         db.Entry(incident).Property<long>("Revision").CurrentValue = 1;
         await db.SaveChangesAsync();
         return (incident.Id, report.Id, now.AddMinutes(-3), evidenceId);
-    }
-
-    private async Task Triage(HttpClient supervisor, Guid caseId, Guid project)
-    {
-        var read = await supervisor.GetAsync($"/api/v1/cases/{caseId}");
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/cases/{caseId}/triage")
-        { Content = JsonContent.Create(new { projectId = project, verificationMethod = "EXISTING_EVIDENCE", reason = "Detail test" }) };
-        request.Headers.Add("If-Match", read.Headers.ETag!.Tag);
-        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
-        Assert.Equal(HttpStatusCode.OK, (await supervisor.SendAsync(request)).StatusCode);
     }
 
     private Task<RoadGuardSystem.BusinessObjects.Identity.ApplicationUser> User(UserRoleCode role) =>

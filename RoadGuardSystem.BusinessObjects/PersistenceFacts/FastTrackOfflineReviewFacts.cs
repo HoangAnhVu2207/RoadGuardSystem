@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using RoadGuardSystem.BusinessObjects.Repairs;
 
 namespace RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs;
@@ -28,5 +29,9 @@ public sealed record FastTrackOfflineReviewAvailabilityFact(bool Eligible, strin
     FastTrackOfflineReviewDecisionFact? CurrentDecision = null);
 
 public sealed record FastTrackOfflineAuthorityReviewFact(Guid AuthorityId, DateTimeOffset IssuedAt,
-    DateTimeOffset ExecutionExpiresAt, DateTimeOffset SyncDueAt, DateTimeOffset BatchReceivedAt, DateTimeOffset EvidenceDueAt,
-    NormalOfflineReviewedEvidenceFact[] BeforeEvidence, NormalOfflineReviewedEvidenceFact[] AfterEvidence);
+    DateTimeOffset ExecutionExpiresAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? SyncDueAt,
+    DateTimeOffset BatchReceivedAt, DateTimeOffset EvidenceDueAt,
+    NormalOfflineReviewedEvidenceFact[] BeforeEvidence, NormalOfflineReviewedEvidenceFact[] AfterEvidence,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? TaskDueAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SyncLate = null);

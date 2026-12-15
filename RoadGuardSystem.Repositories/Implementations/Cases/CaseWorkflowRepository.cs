@@ -5,6 +5,7 @@ using RoadGuardSystem.BusinessObjects.Auditing;
 using RoadGuardSystem.BusinessObjects.Candidates;
 using RoadGuardSystem.BusinessObjects.Cases;
 using RoadGuardSystem.BusinessObjects.Files;
+using RoadGuardSystem.BusinessObjects.Defects;
 using RoadGuardSystem.BusinessObjects.Reports;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Cases;
 using RoadGuardSystem.Repositories.Cases;
@@ -54,10 +55,16 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
     {
         await GuardAsync(actor, role, (command.SourceCaseVersions?.Keys ?? []).Append(command.CaseId).Distinct().ToArray(), command.ProjectId, projectAccess, ct);
         if (command.Action == "publish" && role != UserRoleCode.ProjectManager) Fail(403, "access_forbidden");
+        if (command.Action == "conclude" && role != UserRoleCode.ProjectManager) Fail(403, "access_forbidden");
         if (command.EvidenceIds is { Count: > 0 })
         {
-            var incident = await db.IncidentCases.AsNoTracking().SingleAsync(c => c.Id == command.CaseId, ct);
-            await ResolveEvidenceAsync(incident, command.EvidenceIds, ct);
+            var incident = await db.IncidentCases.SingleAsync(c => c.Id == command.CaseId, ct);
+            if (command.Action == "conclude" && await HasVerificationPointsAsync(incident.Id, ct))
+            {
+                var snapshot = await B4Verification.ReadAsync(db, incident, Version(incident), ct);
+                if (command.EvidenceIds.Except(snapshot.Decision.EvidenceIds).Any()) Fail(409, "source_not_ready");
+            }
+            else await ResolveEvidenceAsync(incident, command.EvidenceIds, ct);
         }
     }
 
@@ -92,7 +99,11 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
         await GuardAsync(actor, role, sourceIds.Append(command.CaseId).Distinct().ToArray(), command.ProjectId, projectAccess, ct);
         if (command.Action != "triage" && role != UserRoleCode.ProjectManager) Fail(403, "access_forbidden");
         var incident = await LoadAsync(command.CaseId, ct);
-        if (Version(incident) != command.ExpectedVersion) Fail(412, "concurrency_conflict");
+        B4Verification? verification = null;
+        if (command.Action == "conclude" && await HasVerificationPointsAsync(incident.Id, ct))
+            verification = await B4Verification.ReadAsync(db, incident, Version(incident), ct);
+        if ((verification?.Decision.Version ?? Version(incident)) != command.ExpectedVersion)
+            Fail(412, "concurrency_conflict");
         var now = DateTimeOffset.UtcNow;
         var resultCase = incident;
         CasePublication? publication = null;
@@ -105,7 +116,9 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
                     if (incident.ProjectId is null)
                     {
                         if (role != UserRoleCode.Supervisor) Fail(403, "access_forbidden");
-                        incident.Triage(command.ProjectId!.Value, command.Method!.Value, command.Reason, now);
+                        // Initial assignment must pin the route and the current location for every
+                        // report via W08. Legacy triage has no whole-Case evaluation token.
+                        Fail(422, "routing_required");
                     }
                     else
                     {
@@ -139,6 +152,7 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
                         incident.LinkReportsFrom(source, links.Where(l => l.CaseId == id).Select(l => l.ReportId).ToArray(), actor, command.Reason, now);
                         Bump(source); PersistHistory(source);
                     }
+                    await MovePointsAsync(sourceIds, incident, movedReports, ct);
                     foreach (var link in links) link.EndedAt = now;
                     await db.SaveChangesAsync(ct); // close old active links before inserting replacements; still the same transaction
                     foreach (var id in movedReports) db.Set<HuyCaseReportLink>().Add(new() { Id = Guid.NewGuid(), CaseId = incident.Id, ReportId = id, StartedAt = now });
@@ -153,7 +167,11 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
                     foreach (var link in oldLinks) link.EndedAt = now;
                     Bump(resultCase); Bump(incident); PersistHistory(incident);
                     await db.SaveChangesAsync(ct);
+                    await MovePointsAsync([incident.Id], resultCase, movedReports, ct);
                     foreach (var id in movedReports) db.Set<HuyCaseReportLink>().Add(new() { Id = Guid.NewGuid(), CaseId = resultCase.Id, ReportId = id, StartedAt = now });
+                    break;
+                case "conclude" when verification is not null:
+                    await StoreFieldConclusionAsync(incident, verification, command, now, ct);
                     break;
                 case "conclude":
                     if (command.Outcome != CaseConclusionOutcome.NeedsEvidence && incident.VerificationMethod != CaseVerificationMethod.ExistingEvidence)
@@ -206,6 +224,8 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
                             RepairProgressStatus = milestone?.Status,
                             RepairAcceptanceFingerprint = milestone?.AcceptanceFingerprint
                         });
+                        if (milestone?.Status == "ACCEPTED")
+                            await ReporterRepairProgress.NotifyCompletionAsync(db, recipient, publication.Id, now, correlation, ct);
                         foreach (var evidence in selected) db.Set<HuyPublicationEvidence>().Add(new()
                         {
                             PublicationId = publication.Id,
@@ -227,6 +247,55 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
             JsonSerializer.Serialize(new { caseId = incident.Id, resultCaseId = resultCase.Id }), command.Reason, "huy01.case", correlation, ["caseId", "resultCaseId"]));
         await db.SaveChangesAsync(ct);
         return new(await ProjectAsync(resultCase, role, ct), publication is null ? null : new(publication.Id, incident.Id, "PUBLISHED", Version(incident)));
+    }
+
+    private async Task MovePointsAsync(Guid[] sources, IncidentCase destination, IReadOnlyList<Guid> reports, CancellationToken ct)
+    {
+        if (!await ReporterVerificationPoint.IsAvailableAsync(db, ct)) return;
+        var moved = db.Set<ReporterVerificationPoint>().Where(p => sources.Contains(p.CaseId) && reports.Contains(p.ReportId));
+        var points = await moved.Select(p => new { p.Id, p.ReportId, p.ProjectId }).ToArrayAsync(ct);
+        var retained = destination.ActiveReportIds.Except(reports).ToArray();
+        var existing = await db.Set<ReporterVerificationPoint>().Where(p => p.CaseId == destination.Id &&
+            retained.Contains(p.ReportId)).Select(p => p.ReportId).Distinct().ToArrayAsync(ct);
+        if (points.Length == 0 && existing.Length == 0) return;
+        if (points.Any(p => p.ProjectId != destination.ProjectId) || retained.Length != existing.Length ||
+            reports.Except(points.Select(p => p.ReportId)).Any()) Fail(409, "reference_scope_conflict");
+        var ids = points.Select(p => p.Id).ToArray();
+        // A dispatched bundle pins the Case. Do not move it while the Crew or PM still owes a result.
+        if (await db.Set<ReporterFieldSource>().AnyAsync(s => ids.Contains(s.PointId) &&
+            (s.State == "ASSIGNED" || s.State == "PENDING_PM") &&
+            !db.Set<ReporterFieldSource>().Any(n => n.PointId == s.PointId && n.Revision > s.Revision), ct))
+            Fail(409, "source_conflict");
+        if (await moved.ExecuteUpdateAsync(x => x.SetProperty(p => p.CaseId, destination.Id), ct) != points.Length)
+            Fail(412, "concurrency_conflict");
+        await db.Set<PointDefectLink>().Where(l => ids.Contains(l.PointId) && l.EndedAt == null &&
+            sources.Contains(l.CaseId)).ExecuteUpdateAsync(x => x.SetProperty(l => l.CaseId, destination.Id), ct);
+    }
+
+    private async Task<bool> HasVerificationPointsAsync(Guid caseId, CancellationToken ct)
+        => await ReporterVerificationPoint.IsAvailableAsync(db, ct) &&
+            await db.Set<ReporterVerificationPoint>().AnyAsync(p => p.CaseId == caseId, ct);
+
+    private async Task StoreFieldConclusionAsync(IncidentCase incident, B4Verification snapshot, CaseCommand command,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var decision = snapshot.Decision;
+        var outcome = command.Outcome!.Value;
+        if (!decision.Allows(outcome, command.DefectIds!, command.EvidenceIds!)) Fail(409, "source_not_ready");
+        var conclusion = CaseConclusion.Create(Guid.NewGuid(), outcome, command.DefectIds!, command.EvidenceIds!, command.Reason, now);
+        incident.Conclude(conclusion, CaseConclusionPrerequisites.Create(decision.DefectIds, decision.EvidenceIds));
+        db.Add(conclusion).Property<Guid>("CaseId").CurrentValue = incident.Id;
+        foreach (var id in conclusion.DefectIds)
+            db.Add(new HuyConclusionDefect { ConclusionId = conclusion.Id, DefectId = id });
+        // Persist the FK parent first. The receipt transaction also owns the typed evidence and audit.
+        await db.SaveChangesAsync(ct);
+        var evidenceIds = conclusion.EvidenceIds.ToHashSet();
+        foreach (var source in snapshot.Sources)
+        foreach (var photo in source.Evidence.Where(e => evidenceIds.Contains(e.EvidenceId)))
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO dbo.CaseFieldConclusionEvidence (ConclusionId,EvidenceId,SourceId,FileId)
+                VALUES ({conclusion.Id},{photo.EvidenceId},{source.SourceRowId},{photo.FileId})
+                """, ct);
     }
 
     private async Task<IncidentCase> LoadAsync(Guid id, CancellationToken ct)

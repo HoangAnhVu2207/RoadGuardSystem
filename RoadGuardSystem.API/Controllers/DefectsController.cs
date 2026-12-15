@@ -12,7 +12,7 @@ namespace RoadGuardSystem.API.Controllers;
 
 [ApiController, ApiVersion("1.0"), Authorize]
 [Route("api/v{version:apiVersion}/projects/{projectId:guid}/defects")]
-public sealed class DefectsController(IDefectWorkflowService service) : ControllerBase
+public sealed partial class DefectsController(IDefectWorkflowService service) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(Guid projectId, [FromQuery] string? status,

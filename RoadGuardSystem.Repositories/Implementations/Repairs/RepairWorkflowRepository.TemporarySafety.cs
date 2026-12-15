@@ -23,7 +23,7 @@ public sealed partial class RepairWorkflowRepository
             {
                 await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
                 await CurrentProducerAuthority(actor, role, role, project, token);
-                await GuardItemResource(project, packageId, itemId, token);
+                await GuardItemResource(project, packageId, itemId, token, allowSafety: true);
                 var package = await LockedPackage(packageId, token);
                 var item = package.Items.Single(x => x.Id == itemId);
                 var formal = package.Obligations.Single(x => x.Id == item.ObligationId);
@@ -54,7 +54,7 @@ public sealed partial class RepairWorkflowRepository
 
     public Task<RepairWorkflowResult> AddTemporarySafetyAsync(TemporarySafetyObligationCommand command, CancellationToken token)
         => ProduceAsync(command.ActorId, command.Role, UserRoleCode.ProjectManager, command.ProjectId, command.Key,
-            SafetyObligationAddOperation, command, ct => GuardItemResource(command.ProjectId, command.PackageId, command.ItemId, ct), async ct =>
+            SafetyObligationAddOperation, command, ct => GuardItemResource(command.ProjectId, command.PackageId, command.ItemId, ct, allowSafety: true), async ct =>
             {
                 var package = await LockedPackage(command.PackageId, ct);
                 var item = package.Items.Single(x => x.Id == command.ItemId);

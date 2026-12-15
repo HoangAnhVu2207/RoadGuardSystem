@@ -21,7 +21,7 @@ public sealed partial class RoutingMapRepository
     private Task<string> RegistryVersionAsync(CancellationToken token) => new RoutingSourceVersions(db, files).RegistryVersionAsync(token);
     private Task<string> CaseSourceVersionAsync(Guid caseId, CancellationToken token) => new RoutingSourceVersions(db, files).CaseSourceVersionAsync(caseId, token);
 
-    private async Task<RoutingEvidencePin> EvidenceAsync(Guid caseId, Guid reportId, Guid? evidenceId, CancellationToken token)
+    private async Task<RoutingEvidencePin> EvidenceAsync(Guid caseId, Guid reportId, Guid? evidenceId, CancellationToken token, string? scopeVersion = null)
     {
         if (!await db.Set<HuyCaseReportLink>().AsNoTracking().AnyAsync(l => l.CaseId == caseId && l.ReportId == reportId && l.EndedAt == null, token))
             Fail(404, "not_found");
@@ -45,7 +45,7 @@ public sealed partial class RoutingMapRepository
         var caseVersion = await db.IncidentCases.Where(c => c.Id == caseId).Select(c => EF.Property<byte[]>(c, "RowVersion")).SingleAsync(token);
         var capture = evidence?.CaptureMetadata;
         return new(caseId, Convert.ToBase64String(caseVersion), reportId, Convert.ToBase64String(reportVersion), evidence?.Id,
-            evidence?.SupplementId, evidence?.FileId, evidence?.FileVersion, await CaseSourceVersionAsync(caseId, token),
+            evidence?.SupplementId, evidence?.FileId, evidence?.FileVersion, scopeVersion ?? await CaseSourceVersionAsync(caseId, token),
             capture?.Latitude, capture?.Longitude, capture?.AccuracyMeters,
             capture?.LocationSource.ToString().ToUpperInvariant() ?? "UNKNOWN", capture?.CapturedAt,
             evidence?.SupplementId is Guid supplement ? report.Supplements.Single(s => s.Id == supplement).ReceivedAt : report.ReceivedAt);

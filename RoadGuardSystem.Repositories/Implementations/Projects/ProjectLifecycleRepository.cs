@@ -6,6 +6,7 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Projects;
 using RoadGuardSystem.BusinessObjects.Repairs;
 using RoadGuardSystem.Repositories.Implementations.Reporting;
+using RoadGuardSystem.Repositories.Implementations.Repairs;
 using RoadGuardSystem.BusinessObjects.Auditing;
 using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Repositories.Integration;
@@ -127,6 +128,11 @@ public sealed partial class ProjectLifecycleRepository(RoadGuardDbContext db, Ti
                 Version = EF.Property<byte[]>(row, "RowVersion")
             }).ToArrayAsync(token);
         var defects = await db.Defects.AsNoTracking().Where(row => row.ProjectId == project).Select(row => row.Id).ToArrayAsync(token);
+        var normalProof = await NormalRepairAcceptance.ReadAsync(db, project, defects, token);
+        var resolvedByNormal = normalProof.Where(row => row.ObligationId.HasValue)
+            .Select(row => row.ObligationId!.Value).ToHashSet();
+        var confirmedNormalDefects = normalProof.Select(row => row.DefectId).ToHashSet();
+        var dispatchedNormal = await HasDispatchedNormalPackageAsync(project, null, token);
         var defectVersions = await db.Defects.AsNoTracking().Where(row => row.ProjectId == project)
             .Select(row => new { row.Id, row.Status, Version = EF.Property<byte[]>(row, "RowVersion") }).ToArrayAsync(token);
         var proved = history.Where(row => row.SourceDisposition == "TARGET_CONFIRMED" && !string.IsNullOrWhiteSpace(row.AuthoritySourceReference)).ToArray();
@@ -135,9 +141,9 @@ public sealed partial class ProjectLifecycleRepository(RoadGuardDbContext db, Ti
         var inventory = actions.Where(row => row.ProjectId == project && row.Kind == LD06ActionKind.OperationalClose).Any(row =>
             MatchesInventory(row.FactsJson, defects, obligations.Select(value => value.Id).ToArray())) || proved.Where(row => row.Kind == ProjectLifecycleFactKind.InventoryObservation).Any(row =>
             MatchesInventory(row.FactsJson, defects, obligations.Select(value => value.Id).ToArray())) &&
-            defects.All(id => obligations.Any(row => row.DefectId == id));
+            defects.All(id => obligations.Any(row => row.DefectId == id) || confirmedNormalDefects.Contains(id));
         var facts = obligations.Select(row => new ProjectLifecycleObligationFact(row.Id, row.Mandatory,
-            row.EffectiveResolutionDecisionId.HasValue || row.SafetyResolutionId.HasValue, Transfer(row.Id))).ToArray();
+            row.EffectiveResolutionDecisionId.HasValue || row.SafetyResolutionId.HasValue || resolvedByNormal.Contains(row.Id), Transfer(row.Id))).ToArray();
         var ownedIds = obligations.Where(row => (responsibilities.SingleOrDefault(r => r.ObligationId == row.Id)?.CurrentProjectId ?? project) == project)
             .Select(row => row.Id).ToArray();
         var ownedObligations = await db.Set<RepairObligation>().AsNoTracking().Include(row => row.Scope).Where(row => ownedIds.Contains(row.Id)).ToArrayAsync(token);
@@ -210,11 +216,13 @@ public sealed partial class ProjectLifecycleRepository(RoadGuardDbContext db, Ti
             transferable,
             safetyContexts = safetyContexts.OrderBy(row => row.ObligationId).ThenBy(row => row.ItemId).ThenBy(row => row.MeasureId)
         });
+        if (normalProof.Length != 0 || dispatchedNormal)
+            revision = JsonSerializer.Serialize(new { revision, normalProof, dispatchedNormal }, Json);
         var version = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(revision))).ToLowerInvariant();
         return new(project, completion ? "CONFIRMED" : "UNKNOWN", closed && inventory ?
             (projection.OperationallyClosed ? "CONFIRMED" : "BASIS_INVALIDATED") :
             actions.Any(row => row.ProjectId == project && row.Kind == LD06ActionKind.OperationalClose) ? "BASIS_INVALIDATED" : "UNKNOWN", warranty, true,
-            inventory ? "VERIFIED" : "UNKNOWN", inventory ? (projection.CanOperationallyClose ? "ELIGIBLE" : "BLOCKED") : "UNKNOWN",
+            inventory ? "VERIFIED" : "UNKNOWN", inventory ? (projection.CanOperationallyClose && !dispatchedNormal ? "ELIGIBLE" : "BLOCKED") : "UNKNOWN",
             projection.OutstandingMandatoryObligationIds.ToArray(), missing.ToArray(), output, version,
             actions.Select(row => new LD06ActionFact(row.Id, row.ProjectId, row.Kind.ToString(), row.ActorId, row.At, row.SourceActionId,
                 row.DefectId, row.LinkedDefectId, row.ObligationId, row.ReceivingProjectId, row.PriorRepairDecisionId, row.ScopeHash, row.FactsJson)).ToArray(),

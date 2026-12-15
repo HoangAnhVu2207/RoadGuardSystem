@@ -19,6 +19,7 @@ public sealed partial class UploadPersistenceService : IUploadRepository
     private readonly RoadGuardDbContext _context;
     private readonly IdempotencyOperationService _idempotency;
     private readonly IUploadObjectStorage _storage;
+    private readonly UploadVerificationSignal? _verificationSignal;
 
     public UploadPersistenceService(
         RoadGuardDbContext context,
@@ -71,7 +72,8 @@ public sealed partial class UploadPersistenceService : IUploadRepository
                     }
 
                     var capture = offline is null ? null : await OfflineUploads.GuardNewUploadAsync(offline, token);
-                    if (request.ProjectId is null)
+                    if (request.IsDroneMissionUpload) await GuardDroneUploadCreateAsync(request, token);
+                    else if (request.ProjectId is null)
                     {
                         if (request.Purpose == FileScope.ProjectHandoverStaging)
                             await GuardHandoverStagingAsync(request.ActorUserId, null, token);
@@ -127,6 +129,8 @@ public sealed partial class UploadPersistenceService : IUploadRepository
                         request.CorrelationId,
                         ["id", "fileId", "projectId", "purpose"]));
                     await _context.SaveChangesAsync(token);
+                    if (request.IsDroneMissionUpload)
+                        await BindDroneUploadAsync(request.TargetId!.Value, fileId, token);
                     if (capture is not null)
                     {
                         await OfflineUploads.BindCreatedFileAsync(capture, fileId, session.Id, now, token);
@@ -135,7 +139,8 @@ public sealed partial class UploadPersistenceService : IUploadRepository
                     return (session.Id, JsonSerializer.Serialize(ToView(session, request.ProjectId, request.TargetId)));
                 },
                 cancellationToken,
-                receiptAccessGuard: offline is not null ? token => GuardOfflineUploadReceiptAsync(offline, token) : request.ProjectId is null
+                receiptAccessGuard: request.IsDroneMissionUpload ? token => GuardDroneUploadCreateAsync(request, token)
+                    : offline is not null ? token => GuardOfflineUploadReceiptAsync(offline, token) : request.ProjectId is null
                     ? request.Purpose == FileScope.ProjectHandoverStaging
                         ? token => GuardHandoverStagingAsync(request.ActorUserId, null, token)
                         : token => GuardPrivateAsync(request.ActorUserId, null, token)
@@ -309,12 +314,12 @@ public sealed partial class UploadPersistenceService : IUploadRepository
                         throw new FileStorageException(FileStorageErrorCodes.StorageUnavailable, "Multipart recovery pending.");
                     if (current.Status != UploadSessionStatus.Uploading || PartUrlNow(now) >= current.ExpiresAt)
                         throw new UploadPartConflictException();
+                    var issued = await _context.UploadParts
+                        .Where(part => part.UploadSessionId == current.Id && partNumbers.Contains(part.PartNumber))
+                        .ToDictionaryAsync(part => part.PartNumber, token);
                     foreach (var partNumber in partNumbers)
                     {
-                        var row = await _context.UploadParts.SingleOrDefaultAsync(
-                            candidate => candidate.UploadSessionId == current.Id && candidate.PartNumber == partNumber,
-                            token);
-                        if (row is null)
+                        if (!issued.TryGetValue(partNumber, out var row))
                         {
                             row = UploadPart.Create(Guid.NewGuid(), current.Id, partNumber);
                             _context.UploadParts.Add(row);
@@ -476,12 +481,13 @@ public sealed partial class UploadPersistenceService : IUploadRepository
                         throw new UploadConcurrencyException();
                     }
 
+                    var issued = await _context.UploadParts.Where(part => part.UploadSessionId == session.Id)
+                        .ToDictionaryAsync(part => part.PartNumber, token);
                     session.StartVerification(request.ExpectedVersion, DateTimeOffset.UtcNow);
                     foreach (var completedPart in request.Parts)
                     {
-                        var part = await _context.UploadParts.SingleOrDefaultAsync(
-                            candidate => candidate.UploadSessionId == session.Id && candidate.PartNumber == completedPart.PartNumber,
-                            token) ?? throw new ArgumentException("Upload part was not issued.");
+                        if (!issued.TryGetValue(completedPart.PartNumber, out var part))
+                            throw new ArgumentException("Upload part was not issued.");
                         part.RecordCompletion(completedPart.ETag);
                     }
 
@@ -509,6 +515,7 @@ public sealed partial class UploadPersistenceService : IUploadRepository
 
             var view = JsonSerializer.Deserialize<UploadSessionPersistenceView>(outcome.OutcomeJson)
                 ?? throw new InvalidOperationException("Upload completion replay payload is invalid.");
+            if (outcome.Status == IdempotencyOperationStatus.Executed) _verificationSignal?.Notify(view.Id);
             return new(outcome.Status == IdempotencyOperationStatus.Replayed ? UploadPersistenceStatus.Replayed : UploadPersistenceStatus.Success, view);
         }
         catch (UploadNotFoundException)
@@ -668,13 +675,18 @@ public sealed partial class UploadPersistenceService : IUploadRepository
     public Task<Stream> OpenFileAsync(string objectKey, CancellationToken cancellationToken = default)
         => _storage.OpenReadAsync(objectKey, cancellationToken);
 
-    public async Task<IReadOnlyList<Guid>> GetVerifyingIdsAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<UploadVerificationCandidate>> GetVerifyingPageAsync(
+        UploadVerificationCandidate? after, CancellationToken cancellationToken = default)
     {
-        return await _context.UploadSessions
-            .Where(candidate => candidate.Status == UploadSessionStatus.Verifying)
+        var query = _context.UploadSessions.Where(candidate => candidate.Status == UploadSessionStatus.Verifying);
+        if (after is not null)
+            query = query.Where(item => item.ExpiresAt > after.ExpiresAt ||
+                (item.ExpiresAt == after.ExpiresAt && item.Id.CompareTo(after.Id) > 0));
+        return await query
             .OrderBy(candidate => candidate.ExpiresAt)
             .ThenBy(candidate => candidate.Id)
-            .Select(candidate => candidate.Id)
+            .Select(candidate => new UploadVerificationCandidate(candidate.Id, candidate.ExpiresAt))
+            .Take(UploadVerificationCandidate.PageSize)
             .ToListAsync(cancellationToken);
     }
 
@@ -690,6 +702,36 @@ public sealed partial class UploadPersistenceService : IUploadRepository
     }
 
     public async Task<UploadPersistenceStatus> VerifyAsync(Guid uploadId, CancellationToken cancellationToken = default)
+    {
+        // The SQL session owns the lock, so no transaction spans the object read. A terminated
+        // worker loses its session and the next scan can pick up the unchanged VERIFYING row.
+        var db = _context.Database;
+        await db.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            var resource = $"RoadGuard.UploadVerification.{uploadId:N}";
+            var claim = new Microsoft.Data.SqlClient.SqlParameter("@claim", System.Data.SqlDbType.Int)
+            {
+                Direction = System.Data.ParameterDirection.Output
+            };
+            await db.ExecuteSqlInterpolatedAsync(
+                $"EXEC {claim} = sys.sp_getapplock @Resource={resource}, @LockMode='Exclusive', @LockOwner='Session', @LockTimeout=0",
+                CancellationToken.None);
+            if ((int)claim.Value < 0) return UploadPersistenceStatus.Conflict;
+            try
+            {
+                return await VerifyClaimedAsync(uploadId, cancellationToken);
+            }
+            finally
+            {
+                await db.ExecuteSqlInterpolatedAsync(
+                    $"EXEC sys.sp_releaseapplock @Resource={resource}, @LockOwner='Session'", CancellationToken.None);
+            }
+        }
+        finally { await db.CloseConnectionAsync(); }
+    }
+
+    private async Task<UploadPersistenceStatus> VerifyClaimedAsync(Guid uploadId, CancellationToken cancellationToken)
     {
         var session = await _context.UploadSessions
             .FirstOrDefaultAsync(candidate => candidate.Id == uploadId && candidate.Status == UploadSessionStatus.Verifying, cancellationToken);

@@ -1,0 +1,486 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.ApiTests.Infrastructure;
+using RoadGuardSystem.BusinessObjects.Devices;
+using RoadGuardSystem.BusinessObjects.Identity;
+using RoadGuardSystem.BusinessObjects.Files;
+using RoadGuardSystem.Repositories;
+using RoadGuardSystem.Repositories.Implementations.Processing;
+using RoadGuardSystem.BusinessObjects.Projects;
+using RoadGuardSystem.BusinessObjects.Surveys;
+using Xunit;
+using static RoadGuardSystem.ApiTests.Infrastructure.CrewTaskRouteTestData;
+
+namespace RoadGuardSystem.ApiTests.Surveys;
+
+public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) : IClassFixture<AuthenticationSqlServerFixture>
+{
+    [Fact]
+    public async Task NineKilometresKeepWidthBreaksAndAllowSelectingTheTwentySixthDrone()
+    {
+        await using var db = sql.CreateDbContext();
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
+        var seed = await OfferNineKm(db, factory);
+        using var mobile = await Bearer(factory, seed.Operator.Email!);
+        var models = Enumerable.Range(1, 26).Select(_ => DroneDevice.Create(Guid.NewGuid(),
+            Guid.NewGuid().ToString("N"), DroneDeviceStatus.Active, "Same model")).ToArray();
+        db.AddRange(models);
+        await db.SaveChangesAsync();
+        var path = seed.Detail + "/eligible-drones?limit=25";
+        var first = await mobile.GetFromJsonAsync<JsonElement>(path);
+        var page = first.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(25, page.Length);
+        var second = await mobile.GetFromJsonAsync<JsonElement>(path + "&cursor=" + first.GetProperty("nextCursor").GetString());
+        var next = second.GetProperty("items")[0];
+        var cards = page.Append(next).ToArray();
+        Assert.Equal(26, cards.Select(d => d.GetProperty("droneId").GetGuid()).Distinct().Count());
+        Assert.Equal(26, cards.Select(d => d.GetProperty("displayName").GetString()).Distinct().Count());
+        await Accept(mobile, seed.Detail, next.GetProperty("droneId").GetGuid());
+        var detail = await mobile.GetFromJsonAsync<JsonElement>(seed.Detail);
+        var route = detail.GetProperty("route");
+        Assert.Equal(2, route.GetProperty("centerline").GetArrayLength());
+        Assert.Equal(new[] { (0, 2600, 3), (2600, 3400, 4), (3400, 9000, 5) },
+            route.GetProperty("sections").EnumerateArray().Select(s => (s.GetProperty("fromM").GetInt32(),
+                s.GetProperty("toM").GetInt32(), s.GetProperty("widthM").GetInt32())));
+        Assert.Equal(new[] { (0, 3000), (3000, 6000), (6000, 9000) },
+            detail.GetProperty("legs").EnumerateArray().Select(l => (l.GetProperty("fromM").GetInt32(), l.GetProperty("toM").GetInt32())));
+        foreach (var leg in detail.GetProperty("legs").EnumerateArray())
+        {
+            using var current = await mobile.GetAsync(seed.Detail);
+            var file = await SeedVideo(db, seed.Project, seed.Mission, seed.Operator.Id, (leg.GetProperty("toM").GetInt32() / 3000).ToString());
+            using var attached = await Post(mobile, $"{seed.Detail}/legs/{leg.GetProperty("legId").GetGuid()}/clips",
+                new { videoFileId = file, geometryVersion = "g1" }, Guid.NewGuid(), current.Headers.ETag!.Tag);
+            Assert.Equal(HttpStatusCode.Accepted, attached.StatusCode);
+        }
+        var coverage = await mobile.GetFromJsonAsync<JsonElement>(seed.Detail + "/coverage");
+        Assert.Equal(3, coverage.GetProperty("legs").GetArrayLength());
+        Assert.False(coverage.GetProperty("complete").GetBoolean());
+        var worker = new DroneClipSource(db);
+        for (var i = 0; i < 3; i++)
+        {
+            var job = Assert.IsType<DroneClipWork>(await worker.ClaimAsync(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1), default));
+            var leg = detail.GetProperty("legs").EnumerateArray().Single(l => l.GetProperty("legId").GetGuid() == job.LegId);
+            Assert.True(await worker.CompleteAsync(job, new("PASSED", null,
+                [new(leg.GetProperty("fromM").GetDecimal(), leg.GetProperty("toM").GetDecimal())]), DateTimeOffset.UtcNow, default));
+        }
+        using var web = await WebCookieTestClient.Login(factory, seed.Manager.Email!);
+        using var dashboard = await web.GetAsync(seed.Detail);
+        var summary = await dashboard.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(9000m, summary.GetProperty("roadCoveredM").GetDecimal());
+        Assert.False(summary.GetProperty("complete").GetBoolean());
+        using var confirmed = await Post(web, seed.Detail + "/strip-confirmations", new { reviewIds = ReviewIds(summary) },
+            Guid.NewGuid(), dashboard.Headers.ETag!.Tag, csrf: true);
+        confirmed.EnsureSuccessStatusCode();
+        Assert.True((await mobile.GetFromJsonAsync<JsonElement>(seed.Detail + "/coverage")).GetProperty("complete").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("sidecar")]
+    [InlineData("new")]
+    [InlineData("legacy")]
+    [InlineData("published")]
+    [InlineData("worker-error")]
+    public async Task MissingGpsOnlyAllowsReplacingTheRequestedMp4(string scenario)
+    {
+        await using var db = sql.CreateDbContext();
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
+        var seed = await OfferNineKm(db, factory);
+        using var mobile = await Bearer(factory, seed.Operator.Email!);
+        using var web = await WebCookieTestClient.Login(factory, seed.Manager.Email!);
+        await Accept(mobile, seed.Detail, seed.Drone);
+        using var current = await mobile.GetAsync(seed.Detail);
+        var video = await SeedVideo(db, seed.Project, seed.Mission, seed.Operator.Id, "a");
+        var path = $"{seed.Detail}/legs/{seed.Leg}/clips";
+        if (scenario == "sidecar")
+        {
+            using var rejected = await Post(mobile, path, new { videoFileId = video, geometryVersion = "g1",
+                telemetryFileId = Guid.NewGuid() }, Guid.NewGuid(), current.Headers.ETag!.Tag);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+            Assert.Equal("invalid_scope", (await rejected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+            return;
+        }
+        using var attached = await Post(mobile, path, new { videoFileId = video, geometryVersion = "g1" },
+            Guid.NewGuid(), current.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.Accepted, attached.StatusCode);
+        var previous = (await attached.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("clipId").GetGuid();
+        var body = new { legIds = new[] { seed.Leg }, reason = "Choose an original MP4 with GPS" };
+        if (scenario == "worker-error")
+        {
+            var worker = new DroneClipSource(db);
+            var time = DateTimeOffset.UtcNow;
+            for (var attempt = 1; attempt <= 3; attempt++, time = time.AddSeconds(31))
+            {
+                var job = Assert.IsType<DroneClipWork>(await worker.ClaimAsync(time, TimeSpan.FromMinutes(1), default));
+                Assert.Equal(previous, job.ClipId);
+                Assert.True(await worker.CompleteAsync(job, new("SYSTEM_RETRY", "MEDIA_SOURCE_UNAVAILABLE", []), time, default));
+                using var status = await mobile.GetAsync(seed.Detail + "/coverage");
+                var state = Assert.Single((await status.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("legs").EnumerateArray());
+                Assert.Equal(attempt == 3 ? "SYSTEM_ERROR" : "SYSTEM_RETRY", state.GetProperty("state").GetString());
+                using var blocked = await Post(web, seed.Detail + "/supplements", body, Guid.NewGuid(), status.Headers.ETag!.Tag, csrf: true);
+                Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+                Assert.Equal("source_not_ready", (await blocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+            }
+            return;
+        }
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE dbo.DroneMissionClips SET State=N'SUPPLEMENT_REQUIRED', Reason=N'NO_SUBTITLE_STREAM' WHERE Id={previous}
+            """);
+        var coverage = await mobile.GetFromJsonAsync<JsonElement>(seed.Detail + "/coverage");
+        Assert.Equal("NO_SUBTITLE_STREAM", Assert.Single(coverage.GetProperty("legs").EnumerateArray()).GetProperty("reason").GetString());
+        Assert.False(coverage.GetProperty("complete").GetBoolean());
+        var key = Guid.NewGuid();
+        using var requested = await Post(web, seed.Detail + "/supplements", body, key, attached.Headers.ETag!.Tag, csrf: true);
+        Assert.Equal(HttpStatusCode.OK, requested.StatusCode);
+        using var replay = await Post(web, seed.Detail + "/supplements", body, key, attached.Headers.ETag.Tag, csrf: true);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        if (scenario == "legacy")
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE dbo.DroneSupplementRequests SET Action=N'REPLACE_TELEMETRY' WHERE MissionId={seed.Mission}
+                """);
+        var requestId = await db.Database.SqlQuery<Guid>($"""
+            SELECT Id AS [Value] FROM dbo.DroneSupplementRequests WHERE MissionId={seed.Mission} AND IsOpen=1
+            """).SingleAsync();
+        using var open = await mobile.GetAsync(seed.Detail);
+        var request = Assert.Single((await open.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("supplements").EnumerateArray());
+        Assert.Equal("REPLACE_VIDEO", request.GetProperty("action").GetString());
+        Assert.Equal(previous, request.GetProperty("replacesClipId").GetGuid());
+        Assert.Equal(body.reason, request.GetProperty("reason").GetString());
+        var version = open.Headers.ETag!.Tag;
+        var sameContent = await SeedVideo(db, seed.Project, seed.Mission, seed.Operator.Id, "a");
+        using var duplicate = await Post(mobile, path, new { videoFileId = sameContent, geometryVersion = "g1", replacesClipId = previous },
+            Guid.NewGuid(), version);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        var replacement = await SeedVideo(db, seed.Project, seed.Mission, seed.Operator.Id, "b");
+        var replace = new { videoFileId = replacement, geometryVersion = "g1", replacesClipId = previous };
+        var replaceKey = Guid.NewGuid();
+        if (scenario == "published")
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                IF OBJECT_ID(N'dbo.AiMissionFrames', N'U') IS NULL CREATE TABLE dbo.AiMissionFrames(MissionId uniqueidentifier NOT NULL);
+                INSERT dbo.AiMissionFrames(MissionId) VALUES({seed.Mission});
+                """);
+            using var denied = await Post(mobile, path, replace, replaceKey, version);
+            Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+            Assert.Equal("source_conflict", (await denied.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+            Assert.Single((await mobile.GetFromJsonAsync<JsonElement>(seed.Detail)).GetProperty("supplements").EnumerateArray());
+            return;
+        }
+        using var saved = await Post(mobile, path, replace, replaceKey, version);
+        Assert.Equal(HttpStatusCode.Accepted, saved.StatusCode);
+        using var retried = await Post(mobile, path, replace, replaceKey, version);
+        Assert.Equal(HttpStatusCode.Accepted, retried.StatusCode);
+        Assert.Equal((await saved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("clipId").GetGuid(),
+            (await retried.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("clipId").GetGuid());
+        Assert.Equal(requestId, await db.Database.SqlQuery<Guid>($"""
+            SELECT Id AS [Value] FROM dbo.DroneSupplementRequests WHERE MissionId={seed.Mission} AND IsOpen=0
+            """).SingleAsync());
+        Assert.Empty((await mobile.GetFromJsonAsync<JsonElement>(seed.Detail)).GetProperty("supplements").EnumerateArray());
+        Assert.Equal(scenario == "legacy" ? "REPLACE_TELEMETRY" : "REPLACE_VIDEO", await db.Database.SqlQuery<string>($"""
+            SELECT Action AS [Value] FROM dbo.DroneSupplementRequests WHERE Id={requestId}
+            """).SingleAsync());
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.DroneMissionClips SET State=N'GPS_GAP' WHERE MissionId={seed.Mission} AND IsCurrent=1");
+    }
+
+    private sealed record MissionSeed(Guid Project, Guid Mission, string Detail, ApplicationUser Manager,
+        ApplicationUser Operator, Guid Drone, Guid Leg);
+
+    private async Task<MissionSeed> OfferNineKm(RoadGuardDbContext db, AuthenticationWebApplicationFactory factory)
+    {
+        var pm = await sql.CreateUserAsync($"b6pm-{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
+        var op = await sql.CreateUserAsync($"b6op-{Guid.NewGuid():N}", "Current1!", UserRoleCode.DroneOperator);
+        var project = Project.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), "B6", null, 32648, null, null, DateTimeOffset.UtcNow);
+        var since = new DateOnly(2000, 1, 1);
+        var drone = DroneDevice.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), DroneDeviceStatus.Active, "Same model");
+        db.AddRange(project, ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), project.Id, pm.Id, since), drone,
+            new ProjectMember { Id = Guid.NewGuid(), ProjectId = project.Id, UserId = op.Id,
+                RoleCode = op.RoleCode, Status = ProjectMemberStatus.Active, ValidFrom = since });
+        await db.SaveChangesAsync();
+        var route = Guid.NewGuid();
+        var sections = (await SeedSections(db, project.Id)).Append((await SeedSections(db, project.Id))[0]).ToArray();
+        await InstallSchema(db);
+        await SeedRoute(db, project.Id, route, "g1", sections, "[[105,10.75],[105.082,10.75]]");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE dbo.CrewTaskRouteSections SET FromM=CASE Ordinal WHEN 0 THEN 0 WHEN 1 THEN 2600 ELSE 3400 END,
+              ToM=CASE Ordinal WHEN 0 THEN 2600 WHEN 1 THEN 3400 ELSE 9000 END, WidthM=3+Ordinal
+              WHERE ProjectId={project.Id} AND RouteId={route}
+            """);
+        await InstallB6Async(db, project.Id, route, sections, [0, 2600, 3400, 9000]);
+        await SeedRouteProjection(db, project.Id, route, 9000);
+        using var web = await WebCookieTestClient.Login(factory, pm.Email!);
+        var collection = $"/api/v1/projects/{project.Id}/drone-missions";
+        var geometry = await web.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{project.Id}/routes/{route}");
+        var strip = Assert.Single(geometry.GetProperty("requiredStrips").EnumerateArray().Select(s => s.GetProperty("stripId").GetString()).Distinct());
+        var legs = new[] { 0, 3000, 6000 }.Select(fromM => new { legId = Guid.NewGuid(), fromM, toM = fromM + 3000, stripId = strip }).ToArray();
+        using var created = await Post(web, collection, new { routeId = route, operatorId = op.Id, geometryVersion = "g1",
+            legs, verificationTargets = Array.Empty<object>() }, Guid.NewGuid(), csrf: true);
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("missionId").GetGuid();
+        return new(project.Id, id, $"{collection}/{id}", pm, op, drone.Id, legs[0].legId);
+    }
+
+    private static async Task Accept(HttpClient mobile, string detail, Guid droneId)
+    {
+        using var initial = await mobile.GetAsync(detail);
+        using var accepted = await Post(mobile, detail + "/response", new { decision = "ACCEPT", droneId, reason = (string?)null },
+            Guid.NewGuid(), initial.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MissionKeepsFourLegsAndAStableOperatorResponse(bool accept)
+    {
+        await using var db = sql.CreateDbContext();
+        var pm = await sql.CreateUserAsync($"b6pm-{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
+        var op = await sql.CreateUserAsync($"b6op-{Guid.NewGuid():N}", "Current1!", UserRoleCode.DroneOperator);
+        var other = await sql.CreateUserAsync($"b6other-{Guid.NewGuid():N}", "Current1!", UserRoleCode.DroneOperator);
+        var project = Project.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), "B6", null, 32648, null, null, DateTimeOffset.UtcNow);
+        var since = new DateOnly(2000, 1, 1);
+        var drone = DroneDevice.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), DroneDeviceStatus.Active, "B6 fixture");
+        db.AddRange(project, ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), project.Id, pm.Id, since), drone);
+        foreach (var user in new[] { op, other })
+            db.Add(new ProjectMember { Id = Guid.NewGuid(), ProjectId = project.Id, UserId = user.Id,
+                RoleCode = user.RoleCode, Status = ProjectMemberStatus.Active, ValidFrom = since });
+        await db.SaveChangesAsync();
+        var route = Guid.NewGuid();
+        var sections = await SeedSections(db, project.Id);
+        await InstallSchema(db);
+        await SeedRoute(db, project.Id, route, "g1", sections);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE dbo.CrewTaskRouteSections SET FromM=CASE WHEN Ordinal=0 THEN 0 ELSE 2600 END,
+              ToM=CASE WHEN Ordinal=0 THEN 2600 ELSE 10000 END WHERE ProjectId={project.Id} AND RouteId={route}
+            """);
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
+        using var web = await WebCookieTestClient.Login(factory, pm.Email!);
+        var collection = $"/api/v1/projects/{project.Id}/drone-missions";
+        var ranges = new[] { (0, 3000), (3000, 6000), (6000, 9000), (9000, 10000) };
+        var legs = ranges.Select(r => new { legId = Guid.NewGuid(), fromM = r.Item1, toM = r.Item2, stripId = "A" }).ToArray();
+        var offer = new { routeId = route, operatorId = op.Id, geometryVersion = "g1", legs, verificationTargets = Array.Empty<object>() };
+        await InstallB6Async(db, project.Id, route, sections);
+        var routeJson = await web.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{project.Id}/routes/{route}");
+        Assert.Equal(2, routeJson.GetProperty("requiredStrips").GetArrayLength());
+        var key = Guid.NewGuid();
+        using var missingProjection = await Post(web, collection, offer, key, csrf: true);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, missingProjection.StatusCode);
+        Assert.Equal("route_projection_unavailable", (await missingProjection.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        await SeedRouteProjection(db, project.Id, route);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE dbo.DroneRouteProjectionProfiles SET MaxMeasureStepM=1E40 WHERE ProjectId={project.Id} AND RouteId={route}
+            """);
+        using var invalidProjection = await Post(web, collection, offer, key, csrf: true);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalidProjection.StatusCode);
+        Assert.Equal("route_projection_unavailable", (await invalidProjection.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE dbo.DroneRouteProjectionProfiles SET MaxMeasureStepM=120 WHERE ProjectId={project.Id} AND RouteId={route}
+            """);
+        using var created = await Post(web, collection, offer, key, csrf: true);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var offered = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var missionId = offered.GetProperty("missionId").GetGuid();
+        Assert.Equal("OFFERED", offered.GetProperty("state").GetString());
+        Assert.Equal(4, offered.GetProperty("legs").GetArrayLength());
+        using var replay = await Post(web, collection, offer, key, csrf: true);
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        Assert.Equal(missionId, (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("missionId").GetGuid());
+        var detail = $"{collection}/{missionId}";
+        using var mobile = await Bearer(factory, op.Email!);
+        using var outsider = await Bearer(factory, other.Email!);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(detail)).StatusCode);
+        using var initial = await mobile.GetAsync(detail);
+        initial.EnsureSuccessStatusCode();
+        Assert.Equal(missionId, (await initial.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("uploadTargetId").GetGuid());
+        var response = new { decision = accept ? "ACCEPT" : "DECLINE", droneId = accept ? (Guid?)drone.Id : null,
+            reason = accept ? null : "Unable to fly" };
+        using var responded = await Post(mobile, detail + "/response", response, Guid.NewGuid(), initial.Headers.ETag?.Tag);
+        Assert.Equal(HttpStatusCode.OK, responded.StatusCode);
+        using var restarted = await Bearer(factory, op.Email!);
+        var listing = await restarted.GetFromJsonAsync<JsonElement>("/api/v1/me/drone-missions");
+        Assert.Equal(accept ? "ACCEPTED" : "DECLINED", Assert.Single(listing.GetProperty("items").EnumerateArray()).GetProperty("state").GetString());
+        var dashboard = await web.GetFromJsonAsync<JsonElement>(detail);
+        Assert.Equal(4, dashboard.GetProperty("missingLegIds").GetArrayLength());
+        Assert.False(dashboard.GetProperty("complete").GetBoolean());
+        if (!accept)
+        {
+            using var declined = await restarted.GetAsync(detail);
+            using var blocked = await Post(restarted, $"{detail}/legs/{legs[0].legId}/clips",
+                new { videoFileId = Guid.NewGuid(), geometryVersion = "g1" }, Guid.NewGuid(), declined.Headers.ETag?.Tag);
+            Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+            return;
+        }
+
+        var firstKey = Guid.NewGuid();
+        object? firstUpload = null;
+        string? firstVersion = null;
+        for (var i = 0; i < legs.Length; i++)
+        {
+            using var current = await mobile.GetAsync(detail);
+            var file = await SeedVideo(db, project.Id, missionId, op.Id, (i + 1).ToString());
+            var payload = new { videoFileId = file, geometryVersion = "g1" };
+            var attachKey = i == 0 ? firstKey : Guid.NewGuid();
+            using var attached = await Post(mobile, $"{detail}/legs/{legs[i].legId}/clips", payload, attachKey, current.Headers.ETag?.Tag);
+            Assert.True(attached.StatusCode == HttpStatusCode.Accepted, await attached.Content.ReadAsStringAsync());
+            var clip = (await attached.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("clipId").GetGuid();
+            if (i == 0)
+            {
+                firstUpload = payload;
+                firstVersion = current.Headers.ETag?.Tag;
+                using var wrongLeg = await Post(mobile, $"{detail}/legs/{legs[1].legId}/clips", payload, firstKey, firstVersion);
+                Assert.Equal(HttpStatusCode.Conflict, wrongLeg.StatusCode);
+            }
+            var from = legs[i].fromM;
+            var to = legs[i].toM;
+            var flown = i == 2 ? $"[{{\"fromM\":{from},\"toM\":6200}},{{\"fromM\":6300,\"toM\":{to}}}]" :
+                $"[{{\"fromM\":{from},\"toM\":{to}}}]";
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.DroneMissionClips SET State=N'PASSED',Flown={flown} WHERE Id={clip}");
+        }
+        using var retry = await Post(mobile, $"{detail}/legs/{legs[0].legId}/clips", firstUpload!, firstKey, firstVersion);
+        Assert.Equal(HttpStatusCode.Accepted, retry.StatusCode);
+        using var incomplete = await web.GetAsync(detail);
+        var incompleteBody = await incomplete.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(9900m, incompleteBody.GetProperty("roadCoveredM").GetDecimal());
+        var supplementPayload = new { legIds = new[] { legs[2].legId }, reason = "Missing 100 m" };
+        var supplementKey = Guid.NewGuid();
+        using var noVersion = await Post(web, detail + "/supplements", supplementPayload, supplementKey, csrf: true);
+        Assert.Equal(HttpStatusCode.PreconditionRequired, noVersion.StatusCode);
+        using var staleVersion = await Post(web, detail + "/supplements", supplementPayload, supplementKey, created.Headers.ETag?.Tag, csrf: true);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, staleVersion.StatusCode);
+        using var supplement = await Post(web, detail + "/supplements", supplementPayload, supplementKey, incomplete.Headers.ETag?.Tag, csrf: true);
+        Assert.True(supplement.StatusCode == HttpStatusCode.OK, await supplement.Content.ReadAsStringAsync());
+        var added = Assert.Single((await supplement.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("supplementLegs").EnumerateArray());
+        Assert.Equal(6200m, added.GetProperty("fromM").GetDecimal());
+        Assert.Equal(6300m, added.GetProperty("toM").GetDecimal());
+        using var supplementReplay = await Post(web, detail + "/supplements", supplementPayload, supplementKey, incomplete.Headers.ETag?.Tag, csrf: true);
+        Assert.Equal(HttpStatusCode.OK, supplementReplay.StatusCode);
+        var replayedLeg = Assert.Single((await supplementReplay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("supplementLegs").EnumerateArray());
+        Assert.Equal(added.GetProperty("legId").GetGuid(), replayedLeg.GetProperty("legId").GetGuid());
+        using var beforeWidth = await web.GetAsync(detail);
+        var beforeWidthBody = await beforeWidth.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(9900m, beforeWidthBody.GetProperty("roadCoveredM").GetDecimal());
+        var reviewIds = ReviewIds(beforeWidthBody);
+        Assert.NotEmpty(reviewIds);
+        using var operatorConfirm = await Post(mobile, detail + "/strip-confirmations", new { reviewIds }, Guid.NewGuid(), beforeWidth.Headers.ETag?.Tag);
+        Assert.Equal(HttpStatusCode.Forbidden, operatorConfirm.StatusCode);
+        using var width = await Post(web, detail + "/strip-confirmations", new { reviewIds }, Guid.NewGuid(), beforeWidth.Headers.ETag?.Tag, csrf: true);
+        Assert.True(width.StatusCode == HttpStatusCode.OK, await width.Content.ReadAsStringAsync());
+        Assert.False((await width.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("complete").GetBoolean());
+        var progress = await mobile.GetFromJsonAsync<JsonElement>(detail + "/coverage");
+        Assert.Equal(4, progress.GetProperty("legs").GetArrayLength());
+        Assert.False(progress.GetProperty("complete").GetBoolean());
+
+        var childLeg = added.GetProperty("legId").GetGuid();
+        using var currentMission = await mobile.GetAsync(detail);
+        var mobileDetail = await currentMission.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(5, mobileDetail.GetProperty("legs").GetArrayLength());
+        Assert.Equal(childLeg, Assert.Single(mobileDetail.GetProperty("missingLegIds").EnumerateArray()).GetGuid());
+        var childVideo = await SeedVideo(db, project.Id, missionId, op.Id, "5");
+        using var attachedChild = await Post(mobile, $"{detail}/legs/{childLeg}/clips",
+            new { videoFileId = childVideo, geometryVersion = "g1" }, Guid.NewGuid(), currentMission.Headers.ETag?.Tag);
+        Assert.True(attachedChild.StatusCode == HttpStatusCode.Accepted, await attachedChild.Content.ReadAsStringAsync());
+        var childClip = (await attachedChild.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("clipId").GetGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.DroneMissionClips SET State=N'GPS_GAP',Reason=N'GPS_GAP' WHERE Id={childClip}");
+        using var duplicateChild = await Post(web, detail + "/supplements", supplementPayload, Guid.NewGuid(), attachedChild.Headers.ETag?.Tag, csrf: true);
+        Assert.Equal(HttpStatusCode.Conflict, duplicateChild.StatusCode);
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.DroneMissionClips SET State=N'VALIDATING',Reason=NULL WHERE Id={childClip}");
+        var worker = new DroneClipSource(db);
+        var work = Assert.IsType<DroneClipWork>(await worker.ClaimAsync(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1), default));
+        Assert.Equal(childClip, work.ClipId);
+        Assert.True(await worker.CompleteAsync(work, new("PASSED", null, [new DroneInterval(6200, 6300)]),
+            DateTimeOffset.UtcNow, default));
+
+        using var afterGps = await web.GetAsync(detail);
+        var afterGpsBody = await afterGps.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(10000m, afterGpsBody.GetProperty("roadCoveredM").GetDecimal());
+        Assert.Equal(9900m, afterGpsBody.GetProperty("roadWidthCoveredM").GetDecimal());
+        Assert.False(afterGpsBody.GetProperty("complete").GetBoolean());
+        var finalReviewIds = ReviewIds(afterGpsBody);
+        Assert.Single(finalReviewIds);
+        using var final = await Post(web, detail + "/strip-confirmations", new { reviewIds = finalReviewIds }, Guid.NewGuid(),
+            afterGps.Headers.ETag?.Tag, csrf: true);
+        Assert.True(final.StatusCode == HttpStatusCode.OK, await final.Content.ReadAsStringAsync());
+        Assert.True((await final.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("complete").GetBoolean());
+        var completed = await mobile.GetFromJsonAsync<JsonElement>(detail + "/coverage");
+        Assert.True(completed.GetProperty("complete").GetBoolean());
+        Assert.Equal(5, completed.GetProperty("legs").GetArrayLength());
+    }
+
+    private static Guid[] ReviewIds(JsonElement body) => body.GetProperty("pendingStripReviews").EnumerateArray()
+        .Select(review => review.GetProperty("reviewId").GetGuid()).ToArray();
+
+    private static async Task InstallB6Async(RoadGuardSystem.Repositories.RoadGuardDbContext db, Guid project, Guid route,
+        (Guid Id, Guid VersionId)[] sections, decimal[]? breaks = null)
+    {
+        breaks ??= [0, 2600, 10000];
+        var path = SchemaPath("RC4-BE-B6.schema.sql");
+        await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(path));
+        for (var i = 0; i < sections.Length; i++)
+        {
+            var from = breaks[i];
+            var to = breaks[i + 1];
+            var set = RoadSegmentSet.Create(Guid.NewGuid(), sections[i].VersionId);
+            var segment = RoadSegment.Create(Guid.NewGuid(), set.Id, sections[i].VersionId, 1);
+            var line = new NetTopologySuite.Geometries.GeometryFactory(new(), 32648)
+                .CreateLineString([new(0, 0), new((double)(to - from), 0)]);
+            segment.SetGeometry(0, (double)(to - from), 0, line);
+            db.AddRange(set, segment);
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT dbo.DroneRouteStrips(ProjectId,RouteId,GeometryVersion,SectionId,StripId,FromM,ToM)
+                VALUES({project},{route},{"g1"},{sections[i].Id},{"A"},{from},{to})
+                """);
+        }
+    }
+
+    private static Task<int> SeedRouteProjection(RoadGuardDbContext db, Guid project, Guid route, int length = 10000)
+        => db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT dbo.DroneRouteMeasurePoints(ProjectId,RouteId,GeometryVersion,MeasureM,Longitude,Latitude)
+            VALUES({project},{route},N'g1',0,105.00,10.75),({project},{route},N'g1',{length},105.09,10.75);
+            INSERT dbo.DroneRouteProjectionProfiles(ProjectId,RouteId,GeometryVersion,MaxCrossTrackM,
+                MaxSampleDistanceM,MaxMeasureStepM,BranchAmbiguityM)
+            VALUES({project},{route},N'g1',10,100,120,1);
+            """);
+
+    private static async Task<Guid> SeedVideo(RoadGuardDbContext db, Guid project, Guid mission, Guid actor, string marker)
+    {
+        var id = Guid.NewGuid();
+        var key = $"uploads/{id:N}";
+        var hash = string.Concat(Enumerable.Repeat(marker, 64));
+        var now = DateTimeOffset.UtcNow;
+        var session = UploadSession.Create(Guid.NewGuid(), id, actor, key, "SURVEY_VIDEO", "video/mp4", 1, hash, 1, now.AddHours(1));
+        db.AddRange(StoredFile.Create(id, key, "drone.mp4", "video/mp4", 1, hash, actor, now, null),
+            FileScope.Create(Guid.NewGuid(), id, project, mission, actor, "SURVEY_VIDEO", now), session);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.UploadSessions SET Status={(byte)UploadSessionStatus.Verified} WHERE Id={session.Id}");
+        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT dbo.DroneMissionUploadFiles(FileId,MissionId) VALUES({id},{mission})");
+        return id;
+    }
+
+    private static async Task<HttpClient> Bearer(AuthenticationWebApplicationFactory factory, string email)
+    {
+        var client = factory.CreateClient();
+        using var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { email, password = "Current1!" });
+        login.EnsureSuccessStatusCode();
+        var payload = await login.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", payload.GetProperty("accessToken").GetString());
+        return client;
+    }
+
+    private static Task<HttpResponseMessage> Post(HttpClient client, string path, object payload, Guid key,
+        string? etag = null, bool csrf = false)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(payload) };
+        request.Headers.Add("Idempotency-Key", key.ToString("D"));
+        if (etag is not null) request.Headers.TryAddWithoutValidation("If-Match", etag);
+        if (csrf) Assert.True(client.DefaultRequestHeaders.Contains("X-CSRF-TOKEN"));
+        return SendAndDispose(client, request);
+    }
+
+    private static async Task<HttpResponseMessage> SendAndDispose(HttpClient client, HttpRequestMessage request)
+    {
+        using (request) return await client.SendAsync(request);
+    }
+}

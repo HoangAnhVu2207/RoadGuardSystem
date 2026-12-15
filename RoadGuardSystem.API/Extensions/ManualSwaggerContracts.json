@@ -23017,7 +23017,8 @@
           "concurrency_conflict",
           "idempotency_key_reused",
           "invalid_policy_transition",
-          "project_not_active"
+          "project_not_active",
+          "catalog_mismatch"
         ],
         "description": "Current state, source, concurrency or idempotency conflict."
       },

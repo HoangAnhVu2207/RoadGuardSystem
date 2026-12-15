@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.BusinessObjects.Cases;
 using RoadGuardSystem.BusinessObjects.Reports;
 using RoadGuardSystem.Repositories.Cases;
 using RoadGuardSystem.Repositories.Files;
@@ -44,6 +45,51 @@ public sealed class CaseReportDetailsRepository(RoadGuardDbContext db, ICaseWork
                             s.Evidence.OrderBy(e => e.Id).Select(Evidence).ToArray())).ToArray());
             }).ToArray();
             return new CaseReportRows(rows, rows.Length == take);
+        }, token);
+
+    public Task<CasePreviewFile> PreviewAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId, Guid fileId,
+        Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token)
+        => InReadAsync<CasePreviewFile>(async () =>
+        {
+            await cases.GuardAsync(actor, role, [caseId], null, projectAccess, token);
+            var source = await (from link in db.Set<HuyCaseReportLink>().AsNoTracking()
+                                join incident in db.IncidentCases on link.CaseId equals incident.Id
+                                join report in db.Reports on link.ReportId equals report.Id
+                                where link.CaseId == caseId && link.ReportId == reportId && link.EndedAt == null
+                                    && incident.Status == IncidentCaseStatus.Unassigned && incident.ProjectId == null
+                                select new
+                                {
+                                    link.Id, report.ReporterUserId,
+                                    CaseVersion = EF.Property<byte[]>(incident, "RowVersion"),
+                                    ReportVersion = EF.Property<byte[]>(report, "RowVersion")
+                                }).SingleOrDefaultAsync(token);
+            if (source is null) throw new CaseWorkflowException(404, "not_found");
+
+            var originals = db.Reports.Where(r => r.Id == reportId).SelectMany(r => r.OriginalEvidence);
+            var supplements = db.Set<ReportSupplement>().Where(s => s.ReportId == reportId).SelectMany(s => s.Evidence);
+            var versions = await originals.Where(e => e.FileId == fileId).Select(e => e.FileVersion)
+                .Concat(supplements.Where(e => e.FileId == fileId).Select(e => e.FileVersion))
+                .ToArrayAsync(token);
+            if (versions.Length == 0) throw new CaseWorkflowException(404, "not_found");
+
+            var file = await (from stored in db.Files.AsNoTracking()
+                              join scope in db.FileScopes on stored.Id equals scope.FileId
+                              join upload in db.UploadSessions on stored.Id equals upload.FileId
+                              where stored.Id == fileId && upload.SupersededByUploadId == null
+                                  && stored.UploadedByUserId == source.ReporterUserId
+                                  && scope.OwnerUserId == source.ReporterUserId && upload.OwnerUserId == source.ReporterUserId
+                                  && scope.ProjectId == null && scope.TargetId == null
+                                  && scope.Purpose == "REPORT_PHOTO" && upload.Purpose == "REPORT_PHOTO"
+                                  && stored.StorageUri == upload.ObjectKey && stored.MimeType == upload.MediaType
+                              select new { stored.StorageUri, stored.MimeType, upload.Status, upload.RowVersion })
+                .SingleOrDefaultAsync(token);
+            if (file is null) throw new CaseWorkflowException(404, "not_found");
+            var version = Convert.ToBase64String(file.RowVersion);
+            if (file.Status != UploadSessionStatus.Verified || file.MimeType is not ("image/jpeg" or "image/png") ||
+                versions.Any(pinned => pinned != version))
+                throw new CaseWorkflowException(403, "evidence_forbidden");
+            return new(file.MimeType, file.StorageUri, new(source.Id, Convert.ToBase64String(source.CaseVersion),
+                Convert.ToBase64String(source.ReportVersion), version));
         }, token);
 
     public Task<CaseEvidenceContent> DownloadAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId,

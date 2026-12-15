@@ -289,6 +289,8 @@ public sealed partial class WebPmCoordinationHttpTests(AuthenticationSqlServerFi
     public async Task PolicyDiscoveryUsesActualDraftAndRevisionVersionsAndKeepsRevokedHistory()
     {
         var seed = await Seed();
+        await using (var db = sql.CreateDbContext())
+            await RoadGuardSystem.TestFixtures.FixedDefectCatalogFixture.SeedAsync(db);
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
         using var pm = await WebCookieTestClient.Login(factory, seed.Pm.Email!);
         using var wrong = await WebCookieTestClient.Login(factory, seed.Other.Email!);

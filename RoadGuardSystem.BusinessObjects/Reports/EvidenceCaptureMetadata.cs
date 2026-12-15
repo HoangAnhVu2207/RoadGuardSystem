@@ -12,6 +12,10 @@ public sealed class EvidenceCaptureMetadata
     public decimal? AccuracyMeters { get; private set; }
     public EvidenceLocationSource LocationSource { get; private set; }
 
+    public static bool IsReporterPin(EvidenceCaptureMetadata? value)
+        => value is { LocationSource: EvidenceLocationSource.Capture, Latitude: not null,
+            Longitude: not null, AccuracyMeters: >= 0 and <= 60 };
+
     public static EvidenceCaptureMetadata Create(
         DateTimeOffset? capturedAt,
         EvidenceLocationSource locationSource,

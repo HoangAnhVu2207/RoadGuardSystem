@@ -153,7 +153,8 @@ internal static class FastTrackOfflineReviewSource
         if (before.Length == 0)
             return ("repair_review_before_evidence_required", null, null);
         return (null, new(grant.AuthorityId, grant.IssuedAt, grant.ExecutionExpiresAt, grant.SyncDueAt,
-            a.Batch.ReceivedAt, a.Batch.ReceivedAt.AddHours(24), before, after), time);
+            a.Batch.ReceivedAt, a.Batch.ReceivedAt.AddHours(24), before, after, grant.TaskDueAt,
+            grant.TaskDueAt is { } dueAt ? a.Batch.ReceivedAt > dueAt : null), time);
     }
 
     internal static async Task<NormalOfflineReviewedEvidenceFact[]> ReadBeforeEvidenceAsync(RoadGuardDbContext db,

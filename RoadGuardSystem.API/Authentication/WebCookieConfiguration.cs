@@ -128,7 +128,7 @@ internal static class WebCookieConfiguration
                     Instance = context.Request.Path,
                     Type = "https://tools.ietf.org/html/rfc9110#section-15.5.2"
                 };
-                problem.Extensions["code"] = ApiErrorCodes.Unauthorized;
+                problem.Extensions["code"] = AuthenticationChallengeCodeAttribute.Resolve(context.HttpContext);
                 problem.Extensions["correlationId"] = context.HttpContext.Items[CorrelationIdMiddleware.CorrelationIdItemKey]?.ToString()
                     ?? Guid.NewGuid().ToString();
                 await context.Response.WriteAsJsonAsync(problem, options: null,

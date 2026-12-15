@@ -42,7 +42,8 @@ public sealed record OfflineOperationInput(int SchemaVersion, Guid OriginId, Gui
     string TaskVersion, string CorePayloadHash, Guid[] Dependencies, DateTimeOffset? ClaimedFinishedAt,
     FieldStartInput? FieldStart = null, FieldSubmissionInput? FieldSubmission = null,
     OfflineRepairPayload? Repair = null, FieldTaskActionInput? FieldAction = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflineTimeObservation? TimeObservation = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflineTimeObservation? TimeObservation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RoadGuardSystem.BusinessObjects.Inspections.CrewTaskCaptureDeclaration? CrewCapture = null)
 {
     // MVC validates the record properties without caching a positional constructor mapping.
     // JSON continues to use the positional constructor for the signed transport.
@@ -79,4 +80,4 @@ public sealed record OfflineBatchResult(Guid BatchId, OfflineItemResult[] Items,
     string LocalQueueInstruction = "KEEP_UNACKNOWLEDGED_OR_CONFLICTED_ITEMS",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflineFastTrackIntake? FastTrackOfflineIntake = null);
 public sealed record OfflineFastTrackIntake(Guid AuthorityId, DateTimeOffset AdmittedAt,
-    DateTimeOffset SyncDueAt, DateTimeOffset EvidenceDueAt);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? SyncDueAt, DateTimeOffset EvidenceDueAt);

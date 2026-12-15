@@ -11,6 +11,12 @@ public interface IRoutingMapService
         bool history, CancellationToken token);
     Task<RoutingResult> CandidatesAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId, Guid? evidenceId,
         int limit, string? cursor, CancellationToken token);
+    Task<RoutingResult> AssessReporterAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId, CancellationToken token);
+    Task<RoutingResult> VerificationInboxAsync(Guid actor, UserRoleCode role, Guid projectId, int limit, string? cursor, CancellationToken token);
+    Task<RoutingResult> VerificationAsync(Guid actor, UserRoleCode role, Guid caseId, CancellationToken token);
+    Task<RoutingResult> ReporterInboxAsync(Guid actor, UserRoleCode role, int limit, string? cursor, CancellationToken token);
+    Task<RoutingResult> AssignReporterAsync(Guid actor, UserRoleCode role, Guid caseId, string expectedVersion,
+        ReporterRoutingAssignment input, string key, Guid? correlation, CancellationToken token);
     Task<RoutingResult> HistoryAsync(Guid actor, UserRoleCode role, Guid caseId, int limit, string? cursor,
         CancellationToken token);
     Task<RoutingResult> DecideAsync(Guid actor, UserRoleCode role, Guid caseId, string expectedVersion, string key,

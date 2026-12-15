@@ -48,6 +48,7 @@ internal static class ND01OriginalWindowFixture
             : verifiedFile(source.Project, target, actor, purpose, mime);
         async Task<bool> Current(CancellationToken token) => await new ProjectScopeGuard(new ProjectMembershipReadModel(db), TimeProvider.System)
             .AuthorizeAsync(source.Crew, UserRoleCode.RepairCrew, source.Project, token) is not null;
+        await RoadGuardSystem.TestFixtures.FixedDefectCatalogFixture.SeedAsync(db);
         var policies = new RepairPolicyRepository(db, new IdempotencyOperationService(db), TimeProvider.System);
         var defect = await db.Defects.AsNoTracking().SingleAsync(row => row.Id == source.Defect);
         var draft = await policies.ExecuteAsync(new(source.Pm, UserRoleCode.ProjectManager, source.Project, "create", null,

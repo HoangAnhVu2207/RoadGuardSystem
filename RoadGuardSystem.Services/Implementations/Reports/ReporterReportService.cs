@@ -19,7 +19,18 @@ public sealed class ReporterReportService(IAnhHuyProducerService producer, IRepo
         if (!ReporterIntakeRequestNormalizer.TryNormalize(request, idempotencyKey, out var normalized, out var validationErrors))
             return new(ReporterReportCommandStatus.InvalidInput, null, validationErrors);
 
-        var preflight = await ResolveEvidenceAsync(actorUserId, role, normalized!.Evidence, cancellationToken);
+        var pin = normalized!.Evidence[0].CaptureMetadata;
+        if (!EvidenceCaptureMetadata.IsReporterPin(pin))
+        {
+            var field = pin.LocationSource == EvidenceLocationSource.Capture
+                ? "evidence[0].location.accuracyMeters" : "evidence[0].locationSource";
+            return new(ReporterReportCommandStatus.InvalidInput, null, new Dictionary<string, string[]>
+            {
+                [field] = ["The first photo requires CAPTURE GPS with accuracy from 0 to 60 metres."]
+            });
+        }
+
+        var preflight = await ResolveEvidenceAsync(actorUserId, role, normalized.Evidence, cancellationToken);
         if (preflight.Status != ReporterReportCommandStatus.Created) return new(preflight.Status);
         var receiptEvidence = preflight.Evidence!.Select(item => item.Reference).ToArray();
         try
@@ -30,7 +41,8 @@ public sealed class ReporterReportService(IAnhHuyProducerService producer, IRepo
                     var resolved = await ResolveEvidenceAsync(actorUserId, role, normalized.Evidence, token);
                     if (resolved.Status != ReporterReportCommandStatus.Created) throw new ReporterReportSourceException(resolved.Status);
                     var write = await repository.CreateAndSaveAsync(actorUserId, normalized.Description,
-                        resolved.Evidence!.Select(item => item.Reference).ToArray(), correlationId, token);
+                        resolved.Evidence!.Select((item, index) => index == 0 ? item.Reference : item.Reference.AsSupportingPhoto())
+                            .ToArray(), correlationId, token);
                     var response = ToDto(write);
                     return (write.Report.Id, JsonSerializer.Serialize(response));
                 }, cancellationToken, receiptAccessGuard: token =>

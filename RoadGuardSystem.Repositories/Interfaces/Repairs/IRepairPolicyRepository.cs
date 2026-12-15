@@ -15,5 +15,6 @@ public sealed record RepairPolicyResult(int Status, string? Code = null, RepairP
     bool Replayed = false);
 public interface IRepairPolicyRepository
 {
+    Task<ProjectFastTrackPolicyResult> ExecuteProjectPolicyAsync(ProjectFastTrackPolicyCommand command, CancellationToken cancellationToken);
     Task<RepairPolicyResult> ExecuteAsync(RepairPolicyCommand command, CancellationToken cancellationToken);
 }

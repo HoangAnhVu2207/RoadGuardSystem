@@ -85,6 +85,14 @@ public sealed class UploadService : IUploadService
             return new(UploadServiceStatus.Forbidden);
         }
 
+        var purpose = request.Purpose.Trim().ToUpperInvariant();
+        var droneAccess = request.TargetId is Guid target
+            ? await _repository.GetDroneUploadTargetAccessAsync(actorUserId, role, request.ProjectId.Value, target, purpose, cancellationToken)
+            : DroneUploadAccess.Legacy;
+        if (droneAccess == DroneUploadAccess.Denied) return new(UploadServiceStatus.Forbidden);
+        if (droneAccess == DroneUploadAccess.Allowed && purpose != "SURVEY_VIDEO")
+            return new(UploadServiceStatus.InvalidInput);
+
         if (request.Purpose.Trim().Equals(UploadAdmissionPolicy.MaintenanceBasis, StringComparison.OrdinalIgnoreCase) &&
             (role != UserRoleCode.Supervisor || request.TargetId != request.ProjectId))
             return new(UploadServiceStatus.Forbidden);
@@ -98,7 +106,8 @@ public sealed class UploadService : IUploadService
                 observation, true, cancellationToken)))
             return new(UploadServiceStatus.Forbidden);
 
-        if (IsSurveyPurpose(request.Purpose) && (role != UserRoleCode.DroneOperator || request.TargetId is not { } taskId ||
+        if (droneAccess == DroneUploadAccess.Legacy && IsSurveyPurpose(purpose) &&
+            (role != UserRoleCode.DroneOperator || request.TargetId is not { } taskId ||
             !await _repository.IsCurrentSurveyOperatorAsync(actorUserId, request.ProjectId.Value, taskId, true, cancellationToken)))
             return new(UploadServiceStatus.Forbidden);
 
@@ -108,6 +117,8 @@ public sealed class UploadService : IUploadService
 
         var now = _timeProvider.GetUtcNow();
         var normalized = Normalize(request);
+        var isDroneMission = droneAccess == DroneUploadAccess.Allowed;
+        var fingerprint = $"{normalized.Purpose}|{normalized.ProjectId}|{normalized.TargetId}|{normalized.FileName}|{normalized.MediaType}|{normalized.SizeBytes}|{normalized.ChecksumSha256}";
         var persistence = new UploadCreatePersistenceRequest(
             actorUserId,
             normalized.ProjectId!.Value,
@@ -120,8 +131,9 @@ public sealed class UploadService : IUploadService
             _options.PartSizeBytes,
             now.AddHours(_options.SessionLifetimeHours),
             idempotencyKey.Trim(),
-            Fingerprint($"{normalized.Purpose}|{normalized.ProjectId}|{normalized.TargetId}|{normalized.FileName}|{normalized.MediaType}|{normalized.SizeBytes}|{normalized.ChecksumSha256}"),
-            correlationId);
+            Fingerprint(isDroneMission ? $"DroneMission|{fingerprint}" : fingerprint),
+            correlationId,
+            isDroneMission);
         if (offline is null)
             return MapMutation(await _repository.CreateAsync(persistence, cancellationToken));
 
@@ -182,9 +194,8 @@ public sealed class UploadService : IUploadService
     {
         var session = await _repository.GetSessionAsync(uploadId, cancellationToken);
         if (session is null) return new(UploadServiceStatus.NotFound);
-        if (!IsOwnHandoverStaging(session, actorUserId, role) &&
-            !await _repository.IsCurrentOfflineFileActorAsync(actorUserId, role, session.FileId, cancellationToken) &&
-            !await CanAccessAssetAsync(actorUserId, role, session.ProjectId, session.Purpose, session.TargetId, false, cancellationToken)) return new(UploadServiceStatus.Forbidden);
+        if (!await CanAccessSessionAsync(actorUserId, role, session, false, cancellationToken))
+            return new(UploadServiceStatus.Forbidden);
         return new(UploadServiceStatus.Success, ToDto(session));
     }
 
@@ -199,9 +210,8 @@ public sealed class UploadService : IUploadService
         if (string.IsNullOrWhiteSpace(idempotencyKey) || request?.PartNumbers is null) return new(UploadServiceStatus.InvalidInput);
         var session = await _repository.GetSessionAsync(uploadId, cancellationToken);
         if (session is null) return new(UploadServiceStatus.NotFound);
-        if (!IsOwnHandoverStaging(session, actorUserId, role) &&
-            !await _repository.IsCurrentOfflineFileActorAsync(actorUserId, role, session.FileId, cancellationToken) &&
-            !await CanAccessAssetAsync(actorUserId, role, session.ProjectId, session.Purpose, session.TargetId, true, cancellationToken)) return new(UploadServiceStatus.Forbidden);
+        if (!await CanAccessSessionAsync(actorUserId, role, session, true, cancellationToken))
+            return new(UploadServiceStatus.Forbidden);
         var now = _timeProvider.GetUtcNow();
         var urlExpiresAt = now.AddMinutes(_options.SignedPutUrlLifetimeMinutes);
         if (urlExpiresAt > session.ExpiresAt)
@@ -255,10 +265,9 @@ public sealed class UploadService : IUploadService
         if (request?.Parts is null || string.IsNullOrWhiteSpace(idempotencyKey) || string.IsNullOrWhiteSpace(expectedVersion)) return new(UploadServiceStatus.InvalidInput);
         var session = await _repository.GetSessionAsync(uploadId, cancellationToken);
         if (session is null) return new(UploadServiceStatus.NotFound);
-        if (!IsOwnHandoverStaging(session, actorUserId, role) &&
-            !await _repository.IsCurrentOfflineFileActorAsync(actorUserId, role, session.FileId, cancellationToken) &&
-            !await CanAccessAssetAsync(actorUserId, role, session.ProjectId, session.Purpose, session.TargetId, true, cancellationToken,
-            requireActiveTask: session.Status is not ("VERIFYING" or "VERIFIED"))) return new(UploadServiceStatus.Forbidden);
+        if (!await CanAccessSessionAsync(actorUserId, role, session, true, cancellationToken,
+            requireActiveTask: session.Status is not ("VERIFYING" or "VERIFIED")))
+            return new(UploadServiceStatus.Forbidden);
         var result = await _repository.CompleteAsync(new UploadCompletePersistenceRequest(
             actorUserId,
             session.ProjectId,
@@ -276,9 +285,8 @@ public sealed class UploadService : IUploadService
     {
         var file = await _repository.GetFileMetadataAsync(fileId, cancellationToken);
         if (file is null) return new(UploadServiceStatus.NotFound);
-        if (webSession && !await CanReadWebFileAsync(role, file, cancellationToken))
+        if (!await CanReadFileAsync(actorUserId, role, file, webSession, cancellationToken))
             return new(UploadServiceStatus.Forbidden);
-        if (!await CanReadFileAsync(actorUserId, role, file, cancellationToken)) return new(UploadServiceStatus.Forbidden);
         return new(UploadServiceStatus.Success, File: ToDto(file), FilePurpose: file.Purpose);
     }
 
@@ -286,20 +294,19 @@ public sealed class UploadService : IUploadService
     {
         var file = await _repository.GetFileMetadataAsync(fileId, cancellationToken);
         if (file is null || file.Status != "VERIFIED") return new(UploadServiceStatus.NotFound);
-        if (webSession && !await CanReadWebFileAsync(role, file, cancellationToken))
+        if (!await CanReadFileAsync(actorUserId, role, file, webSession, cancellationToken))
             return new(UploadServiceStatus.Forbidden);
-        if (!await CanReadFileAsync(actorUserId, role, file, cancellationToken)) return new(UploadServiceStatus.Forbidden);
         try
         {
             var stream = await _repository.OpenFileAsync(file.ObjectKey, cancellationToken);
-            if (webSession || IsFieldPurpose(file.Purpose) || IsDiscoveryPhoto(file.Purpose) || file.Purpose is "AI_FRAME" or "AI_REAL_FRAME")
+            if (webSession || IsSurveyPurpose(file.Purpose) || IsFieldPurpose(file.Purpose) || IsDiscoveryPhoto(file.Purpose) ||
+                file.Purpose is "AI_FRAME" or "AI_REAL_FRAME")
             {
                 try
                 {
                     var fresh = await _repository.GetFileMetadataAsync(fileId, cancellationToken);
                     if (fresh is null || fresh.Status != "VERIFIED" || fresh.Version != file.Version ||
-                        (webSession && !await CanReadWebFileAsync(role, fresh, cancellationToken)) ||
-                        !await CanReadFileAsync(actorUserId, role, fresh, cancellationToken))
+                        !await CanReadFileAsync(actorUserId, role, fresh, webSession, cancellationToken))
                     { await stream.DisposeAsync(); return new(UploadServiceStatus.Forbidden); }
                 }
                 catch { await stream.DisposeAsync(); throw; }
@@ -332,8 +339,17 @@ public sealed class UploadService : IUploadService
               file.ProjectId is Guid project && file.TargetId == project &&
               (file.Purpose == UploadAdmissionPolicy.MaintenanceBasis || await _repository.IsHandoverDocumentFileAsync(project, file.Id, token))));
 
-    private async Task<bool> CanReadFileAsync(Guid actor, UserRoleCode role, FileMetadataPersistenceView file, CancellationToken token)
+    private async Task<bool> CanReadFileAsync(Guid actor, UserRoleCode role, FileMetadataPersistenceView file, bool webSession,
+        CancellationToken token)
     {
+        if (IsSurveyPurpose(file.Purpose))
+        {
+            var drone = await _repository.GetDroneUploadFileAccessAsync(actor, role, file.Id, uploadSession: false, token);
+            if (drone != DroneUploadAccess.Legacy)
+                return drone == DroneUploadAccess.Allowed && (!webSession || role == UserRoleCode.ProjectManager);
+        }
+        if (webSession && !await CanReadWebFileAsync(role, file, token)) return false;
+
         if (IsDiscoveryPhoto(file.Purpose))
         {
             if (_fieldDiscoveries is null || file.ProjectId is not Guid discoveryProject || file.TargetId is not Guid observation ||
@@ -365,7 +381,7 @@ public sealed class UploadService : IUploadService
         var file = await _repository.GetFileMetadataAsync(fileId, token);
         if (file is null || file.Status != "VERIFIED" || file.Purpose != "SURVEY_VIDEO" || file.Version != expectedVersion ||
             first < 0 || last < first || last >= file.SizeBytes) return new(UploadServiceStatus.NotFound);
-        if ((webSession && !await CanReadWebFileAsync(role, file, token)) || !await CanReadFileAsync(actor, role, file, token))
+        if (!await CanReadFileAsync(actor, role, file, webSession, token))
             return new(UploadServiceStatus.Forbidden);
         try
         {
@@ -374,13 +390,26 @@ public sealed class UploadService : IUploadService
             {
                 var fresh = await _repository.GetFileMetadataAsync(fileId, token);
                 if (fresh is null || fresh.Status != "VERIFIED" || fresh.Version != file.Version ||
-                    (webSession && !await CanReadWebFileAsync(role, fresh, token)) || !await CanReadFileAsync(actor, role, fresh, token))
+                    !await CanReadFileAsync(actor, role, fresh, webSession, token))
                 { await stream.DisposeAsync(); return new(UploadServiceStatus.Forbidden); }
                 return new(UploadServiceStatus.Success, File: ToDto(fresh), Content: stream);
             }
             catch { await stream.DisposeAsync(); throw; }
         }
         catch (FileStorageException) { return new(UploadServiceStatus.StorageUnavailable); }
+    }
+
+    private async Task<bool> CanAccessSessionAsync(Guid actor, UserRoleCode role, UploadSessionPersistenceView session,
+        bool mutation, CancellationToken token, bool requireActiveTask = true)
+    {
+        if (IsSurveyPurpose(session.Purpose))
+        {
+            var drone = await _repository.GetDroneUploadFileAccessAsync(actor, role, session.FileId, uploadSession: true, token);
+            if (drone != DroneUploadAccess.Legacy) return drone == DroneUploadAccess.Allowed;
+        }
+        return IsOwnHandoverStaging(session, actor, role) ||
+            await _repository.IsCurrentOfflineFileActorAsync(actor, role, session.FileId, token) ||
+            await CanAccessAssetAsync(actor, role, session.ProjectId, session.Purpose, session.TargetId, mutation, token, requireActiveTask);
     }
 
     private async Task<bool> CanAccessAssetAsync(Guid actorUserId, UserRoleCode role, Guid? projectId, string? purpose, Guid? targetId, bool mutation, CancellationToken cancellationToken, bool requireActiveTask = true)

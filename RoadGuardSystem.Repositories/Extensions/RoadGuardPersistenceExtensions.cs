@@ -172,6 +172,7 @@ public static class RoadGuardPersistenceExtensions
             new LocalFileContentStore(provider.GetRequiredService<IOptions<FileStorageOptions>>().Value));
         services.AddScoped<IFileRepository, FileRepository>();
         services.AddSingleton<IUploadObjectStorage, MinioUploadObjectStorage>();
+        services.AddSingleton<UploadVerificationSignal>();
         services.AddScoped<IUploadRepository, UploadPersistenceService>();
         services.AddScoped<IReporterEvidenceRepository, ReporterEvidencePersistenceService>();
         services.AddHuy01ReporterPersistence();

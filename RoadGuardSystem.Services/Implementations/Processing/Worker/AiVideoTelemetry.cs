@@ -11,14 +11,18 @@ public static class AiVideoTelemetry
 {
     public const int MaximumSrtBytes = 2 * 1024 * 1024;
     private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(250);
-    private static readonly Regex Timing = new(@"^(\d{2}):([0-5]\d):([0-5]\d),(\d{3})\s*-->\s*(\d{2}):([0-5]\d):([0-5]\d),(\d{3})$", RegexOptions.CultureInvariant, Timeout);
+    private static readonly Regex Timing = new(@"^([0-9]{2}):([0-5][0-9]):([0-5][0-9]),([0-9]{3})\s*-->\s*([0-9]{2}):([0-5][0-9]):([0-5][0-9]),([0-9]{3})$", RegexOptions.CultureInvariant, Timeout);
     private static readonly Regex Gps = new(@"(?<![A-Za-z])GPS\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)(?:\s*,\s*[-+]?\d+(?:\.\d+)?)?\s*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     private static readonly Regex Lat = new(@"\[(?:latitude|lat)\s*:\s*([-+]?\d+(?:\.\d+)?)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     private static readonly Regex Lon = new(@"\[(?:longitude|lon)\s*:\s*([-+]?\d+(?:\.\d+)?)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
 
     public static IReadOnlyList<AiDroneInterval> ParseSrt(string srt, long durationMs, long offsetMs, bool trimFinalCueToVideo = false)
+        => ParseSrt(srt, durationMs, offsetMs, trimFinalCueToVideo, MaximumSrtBytes);
+
+    internal static IReadOnlyList<AiDroneInterval> ParseSrt(string srt, long durationMs, long offsetMs,
+        bool trimFinalCueToVideo, int maximumBytes)
     {
-        if (string.IsNullOrWhiteSpace(srt) || Encoding.UTF8.GetByteCount(srt) > MaximumSrtBytes || durationMs <= 0 || offsetMs is < -86400000 or > 86400000)
+        if (string.IsNullOrWhiteSpace(srt) || Encoding.UTF8.GetByteCount(srt) > maximumBytes || durationMs <= 0 || offsetMs is < -86400000 or > 86400000)
             throw new ArgumentException("Invalid bounded SRT input.");
         var normalized = srt.TrimStart('\uFEFF').Replace("\r\n", "\n", StringComparison.Ordinal).Trim();
         var blocks = Regex.Split(normalized, @"\n(?:[ \t]*\n)+", RegexOptions.CultureInvariant, Timeout);

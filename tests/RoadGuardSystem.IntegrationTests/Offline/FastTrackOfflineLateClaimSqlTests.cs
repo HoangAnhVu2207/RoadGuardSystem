@@ -44,7 +44,7 @@ public sealed class FastTrackOfflineLateClaimSqlTests(IdentitySqlServerFixture s
         var previous = await db.Set<OfflineTaskSnapshot>().AsNoTracking().SingleAsync(x => x.Id == state.Operation.SnapshotId);
         var coverage = await db.Set<RoadCoverageMapping>().AsNoTracking().SingleAsync(x => x.ProjectId == binding.ProjectId);
         var issued = state.First.VerifiedOriginalAt!.Value;
-        var executionExpires = FastTrackOfflineAuthority.ExecutionDeadline(issued, state.Expiry, coverage.ApplicableToUtc);
+        var executionExpires = new[] { issued.AddHours(24), state.Expiry, coverage.ApplicableToUtc }.Min();
         var received = FastTrackOfflineAuthority.SyncDeadline(executionExpires);
         Assert.Equal(coverage.ApplicableToUtc, executionExpires);
         Assert.True(received > coverage.ApplicableToUtc);

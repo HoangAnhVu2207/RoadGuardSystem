@@ -213,6 +213,7 @@ public sealed class LD07RoadCoverageSqlTests(IdentitySqlServerFixture sql) : ICl
     {
         var source = await H4GenuineRepairSource.Seed(db, sql);
         var defect = await db.Defects.AsNoTracking().SingleAsync(row => row.Id == source.Defect);
+        await RoadGuardSystem.TestFixtures.FixedDefectCatalogFixture.SeedAsync(db);
         var policies = new RepairPolicyRepository(db, new IdempotencyOperationService(db), TimeProvider.System);
         var draft = await policies.ExecuteAsync(new(source.Pm, UserRoleCode.ProjectManager, source.Project, "create", null,
             new(defect.DefectTypeCode, "TEST_ONLY-checklist", [new("DepressionDepth", "mm", 0, 3)], [], "TEST_ONLY pinned policy"),

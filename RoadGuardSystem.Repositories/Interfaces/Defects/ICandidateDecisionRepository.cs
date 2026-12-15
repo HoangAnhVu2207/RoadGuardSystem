@@ -6,6 +6,14 @@ namespace RoadGuardSystem.Repositories.Defects;
 public sealed record CandidateTargetMatchFact(Guid DefectId, Guid ProjectId, Guid? RouteVersionId,
     Guid? SegmentId, string Version, IReadOnlyList<Guid> LinkedReportIds);
 
+// A measured ground point and its frame identity come from the mission producer, never drone GPS.
+public sealed record AiMissionFrame(Guid ProjectId, Guid MissionId, Guid CandidateId, Guid SourceId,
+    Guid RouteVersionId, Guid FrameFileId, Guid EvidenceId, string FrameFileVersion, decimal Latitude, decimal Longitude,
+    decimal AccuracyMeters, byte[] RowVersion);
+public sealed record AcceptedAiFrame(Guid DefectId, Guid CandidateId, Guid SourceId, Guid FrameFileId,
+    string FrameFileVersion, decimal Latitude, decimal Longitude, decimal AccuracyMeters, byte[] RowVersion, bool IsOrigin);
+public sealed record AiLinkTarget(string Version, RoadGuardSystem.aBusinessObjects.Commons.DefectSeverity Severity);
+
 public interface ICandidateDecisionRepository
 {
     Task<T?> ReadSnapshotConsistentlyAsync<T>(Func<CancellationToken, Task<T?>> read, CancellationToken ct) where T : class;
@@ -15,6 +23,10 @@ public interface ICandidateDecisionRepository
     Task<DefectSourcePage?> SourcesAsync(Guid project, Guid id, int limit, int afterKind, Guid afterId, CancellationToken ct);
     Task LockSourceAsync(Guid reportId, Guid expectedCase, CancellationToken ct);
     Task LockAiSourceAsync(Guid detectionId, CancellationToken ct);
+    Task<AiMissionFrame[]> PendingFramesAsync(Guid project, Guid mission, Guid? after, int limit, CancellationToken ct);
+    Task<AiMissionFrame> LockMissionFrameAsync(Guid project, Guid candidate, CancellationToken ct);
+    Task<AiLinkTarget> LockAiTargetAsync(Guid project, Guid route, Guid target, CancellationToken ct);
+    Task ConfirmAiDefectAsync(Guid actor, Guid defectId, AiMissionFrame frame, string reason, Guid? correlation, CancellationToken ct);
     Task<CandidateDecisionResponseFact> SaveRejectAsync(Guid actor, CandidateSourceFacts facts, CandidateCorrection? correction,
         string reason, Guid? correlation, CancellationToken ct);
     Task<CandidateDecisionResponseFact> SaveAcceptedAsync(Guid actor, CandidateSourceFacts facts,

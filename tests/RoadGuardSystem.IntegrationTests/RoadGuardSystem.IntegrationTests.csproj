@@ -41,6 +41,7 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\ND01OriginalWindowFixture.cs" Link="Infrastructure\ND01OriginalWindowFixture.cs" />
+    <Compile Include="..\Shared\FixedDefectCatalogFixture.cs" Link="Infrastructure\FixedDefectCatalogFixture.cs" />
   </ItemGroup>
 
 </Project>

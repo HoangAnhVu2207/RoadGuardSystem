@@ -8,6 +8,7 @@ using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Services.Authorization;
 using RoadGuardSystem.Services.Cases;
 using RoadGuardSystem.Services.Options;
+using RoadGuardSystem.Services.Reports;
 
 namespace RoadGuardSystem.Services.Implementations.Cases;
 
@@ -54,6 +55,41 @@ public sealed class RoutingMapService(IRoutingMapRepository repository, IProject
         int limit, string? cursor, CancellationToken token)
         => Run(async () => new(200, Value: await repository.CandidatesAsync(actor, role, caseId, reportId, evidenceId,
             limit, cursor, Access(actor, role), token)));
+    public Task<RoutingResult> AssessReporterAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId,
+        CancellationToken token)
+        => Run(async () => new(200, Value: await repository.AssessReporterAsync(actor, role, caseId, reportId, Access(actor, role), token)));
+
+    public Task<RoutingResult> VerificationInboxAsync(Guid actor, UserRoleCode role, Guid projectId, int limit, string? cursor, CancellationToken token)
+        => Run(async () => new(200, Value: await repository.VerificationInboxAsync(actor, role, projectId, limit, cursor, Access(actor, role), token)));
+
+    public Task<RoutingResult> VerificationAsync(Guid actor, UserRoleCode role, Guid caseId, CancellationToken token)
+        => Run(async () => new(200, Value: await repository.VerificationAsync(actor, role, caseId, Access(actor, role), token)));
+
+    public Task<RoutingResult> ReporterInboxAsync(Guid actor, UserRoleCode role, int limit, string? cursor, CancellationToken token)
+        => Run(async () => new(200, Value: await repository.ReporterInboxAsync(actor, role, limit, cursor, token)));
+
+    public Task<RoutingResult> AssignReporterAsync(Guid actor, UserRoleCode role, Guid caseId, string expectedVersion,
+        ReporterRoutingAssignment input, string key, Guid? correlation, CancellationToken token)
+        => Run(async () =>
+        {
+            if (role != UserRoleCode.Supervisor) return new(403, "access_forbidden");
+            if (input.ReportId == Guid.Empty || input.ProjectId == Guid.Empty || input.RouteId == Guid.Empty ||
+                string.IsNullOrWhiteSpace(input.EvaluationVersion) || input.EvaluationVersion.Length > 64)
+                return new(400, "validation_error");
+            if (key.Trim(' ').Length is < 1 or > 200 || key.Any(c => c is < ' ' or > '~')) return new(400, "validation_error");
+            var fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { caseId, expectedVersion, input }))).ToLowerInvariant();
+            var result = await Huy01CommandExecution.ExecuteAsync(
+                handler => idempotency.ExecuteSerializableAsync(actor, null, "case.routing.assign.v1", key.Trim(' '), fingerprint,
+                    handler, token, ct => repository.GuardReporterAsync(actor, role, caseId, input.ReportId, input.ProjectId, Access(actor, role), ct)),
+                async ct =>
+                {
+                    var assigned = await repository.AssignReporterAsync(actor, role, caseId, expectedVersion, input, correlation, Access(actor, role), ct);
+                    return (assigned.CaseId, JsonSerializer.Serialize(assigned));
+                }, exception => exception is CaseWorkflowException { Status: 412 });
+            return result.Status == IdempotencyOperationStatus.Conflict ? new(409, "idempotency_key_reused")
+                : new(200, Value: JsonSerializer.Deserialize<ReporterRoutingAssigned>(result.OutcomeJson));
+        });
+
     public Task<RoutingResult> HistoryAsync(Guid actor, UserRoleCode role, Guid caseId, int limit, string? cursor, CancellationToken token)
         => Run(async () => new(200, Value: await repository.HistoryAsync(actor, role, caseId, limit, cursor, Access(actor, role), token)));
     public Task<RoutingResult> DecideAsync(Guid actor, UserRoleCode role, Guid caseId, string expectedVersion, string key,

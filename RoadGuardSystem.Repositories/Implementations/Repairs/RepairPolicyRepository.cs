@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Auditing;
+using RoadGuardSystem.BusinessObjects.Catalogs;
 using RoadGuardSystem.BusinessObjects.Repairs;
 using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Repositories.Integration;
@@ -11,7 +12,7 @@ using RoadGuardSystem.Repositories.Repairs;
 
 namespace RoadGuardSystem.Repositories.Implementations.Repairs;
 
-public sealed class RepairPolicyRepository(RoadGuardDbContext db, IdempotencyOperationService receipts,
+public sealed partial class RepairPolicyRepository(RoadGuardDbContext db, IdempotencyOperationService receipts,
     TimeProvider clock) : IRepairPolicyRepository
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -69,6 +70,9 @@ public sealed class RepairPolicyRepository(RoadGuardDbContext db, IdempotencyOpe
                         row.Operation == operation && row.IdempotencyKey == command.Key, token)) throw new AlreadyCommitted();
                     if (!await db.Projects.AnyAsync(row => row.Id == command.ProjectId && row.Status == ProjectStatus.Active, token))
                         throw new Denied(409, "project_not_active");
+                    if (await ProjectFastTrackPolicySql.HasSchemaAsync(db, token) &&
+                        await ProjectFastTrackPolicySql.IsHeldAsync(db, command.ProjectId, token))
+                        throw new Denied(409, "policy_in_use");
                     var now = clock.GetUtcNow(); RepairPolicyRecord view;
                     if (command.Action == "create")
                     {
@@ -101,6 +105,14 @@ public sealed class RepairPolicyRepository(RoadGuardDbContext db, IdempotencyOpe
                         }
                         else
                         {
+                            if (draft.PublishedRevisionId is not null) throw new Denied(409, "invalid_policy_transition");
+                            var expectedCodes = FixedDefectCatalog.Codes.ToArray();
+                            var activeCodes = await db.DefectTypes.AsNoTracking()
+                                .Where(type => type.IsActive && expectedCodes.Contains(type.Code))
+                                .Select(type => type.Code)
+                                .ToArrayAsync(token);
+                            if (!FixedDefectCatalog.IsComplete(activeCodes)) throw new Denied(409, "catalog_mismatch");
+
                             // Project authority lock serializes revision allocation across this project's PMs.
                             var next = (await db.Set<RepairPolicyRevision>().Where(row => row.ProjectId == command.ProjectId)
                                 .Select(row => (int?)row.Revision).MaxAsync(token) ?? 0) + 1;

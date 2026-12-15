@@ -228,10 +228,12 @@ public sealed partial class RepairWorkflowRepository(RoadGuardDbContext db, Idem
             (row.ValidTo == null || row.ValidTo >= today)).OrderBy(row => row.Id).Select(row => (Guid?)row.Id).FirstOrDefaultAsync(token);
         if (role != UserRoleCode.Supervisor && member is null) Deny(403, "access_forbidden");
         var scope = await db.Set<RepairItem>().FromSqlInterpolated($"SELECT * FROM [RepairItems] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={item}")
-            .AsNoTracking().Select(row => new { row.ProjectId, row.ObligationId, row.Mode, PackageId = EF.Property<Guid?>(row, "PackageId") }).SingleOrDefaultAsync(token);
+            .AsNoTracking().Select(row => new { row.ProjectId, row.ObligationId, row.DefectId, row.Mode, PackageId = EF.Property<Guid?>(row, "PackageId") }).SingleOrDefaultAsync(token);
         if (scope is null || scope.PackageId != package ||
             !await db.Set<RepairPackage>().AnyAsync(row => row.Id == package && row.ProjectId == scope.ProjectId, token)) Deny(404, "not_found");
         if (await ObligationResponsibilityScope.ResolveAsync(db, scope.ObligationId, scope.ProjectId, token) != project) Deny(404, "not_found");
+        if (correction)
+            await GuardLegacyNormalMutationAsync(scope.ProjectId, scope.DefectId, scope.ObligationId, token);
         if (correction && role != (scope.Mode == RepairMode.Normal ? UserRoleCode.Supervisor : UserRoleCode.ProjectManager)) Deny(403, "access_forbidden");
         // No ProjectActive or DefectOpen predicate: current correction authority is independent of the invalidated close basis.
         return member;

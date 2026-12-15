@@ -20,6 +20,8 @@ public sealed partial class OfflineWorkflowRepository
     {
         if (command.Input is not OfflineSignedBatchData input)
             throw new ArgumentException("A signed batch is required.");
+        if (input.Operations?.Any(operation => operation?.Kind == "CREW_TASK_CAPTURE") == true)
+            return await SynchronizeCrewCapturesAsync(command, algorithms, currentGuard, input, cancellationToken);
         return await ProcessBatchAsync(command, algorithms, currentGuard, input, null, cancellationToken);
     }
 
@@ -28,7 +30,8 @@ public sealed partial class OfflineWorkflowRepository
         OfflineSignedBatchData input, OfflinePackageImportData? imported, CancellationToken cancellationToken)
     {
         if (db.Database.CurrentTransaction is not null) throw new InvalidOperationException("Offline batch processing owns per-item transactions.");
-        if (input.Operations is null || input.Operations.Length is < 1 or > 1000)
+        if (input.Operations is null || input.Operations.Length is < 1 or > 1000 ||
+            input.Operations.Any(operation => operation is null || operation.Kind == "CREW_TASK_CAPTURE"))
             throw new ArgumentException("A bounded signed batch is required.");
         var staged = await OwnTransactionAsync(async token =>
         {
@@ -426,7 +429,7 @@ public sealed partial class OfflineWorkflowRepository
         FastTrackOfflineAuthority? authority, DateTimeOffset receivedAt)
     {
         // Preserve the existing persisted expiry code required by the Late Claim scope trigger.
-        var code = authority is not null && receivedAt >= authority.SyncDueAt && IsFastTrackExpiryResult(result, kind)
+        var code = authority?.SyncDueAt is { } syncDueAt && receivedAt >= syncDueAt && IsFastTrackExpiryResult(result, kind)
             ? FastTrackOfflineWindow.SyncDeadlineExceeded : result.Code;
         return new(result.OriginId, kind, result.State, code, result.EffectId, canonicalId == Guid.Empty ? null : canonicalId,
             result.DurableAck, result.RecordedAt, result.TimeProvenance, result.SyncLateness, result.ClaimedFinishedAt,

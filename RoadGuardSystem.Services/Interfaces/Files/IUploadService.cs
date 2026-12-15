@@ -20,5 +20,5 @@ public interface IUploadService
     Task ProcessOneVerificationAsync(CancellationToken cancellationToken = default);
     Task<UploadServiceResult> DownloadRangeAsync(Guid actor, UserRoleCode role, Guid fileId, long first, long last,
         string expectedVersion, bool webSession, CancellationToken token = default);
-    Task ProcessOneVerificationInRoundAsync(UploadVerificationRound round, CancellationToken cancellationToken = default);
+    Task<RoadGuardSystem.Repositories.Files.UploadPersistenceStatus> ProcessOneVerificationInRoundAsync(UploadVerificationRound round, CancellationToken cancellationToken = default);
 }

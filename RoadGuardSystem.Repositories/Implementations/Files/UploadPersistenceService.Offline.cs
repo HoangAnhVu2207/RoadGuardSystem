@@ -53,7 +53,7 @@ public sealed partial class UploadPersistenceService
     private readonly IOfflineUploadAdmissionValidator? _offlineUploads;
     public UploadPersistenceService(RoadGuardDbContext db, IdempotencyOperationService receipts,
         IUploadObjectStorage storage, IOptions<UploadSessionOptions> options, TimeProvider clock,
-        IOfflineUploadAdmissionValidator offline, UploadVerificationSignal? signal = null) : this(db, receipts, storage, options, clock)
+        IOfflineUploadAdmissionValidator offline, IUploadVerificationSignal? signal = null) : this(db, receipts, storage, options, clock)
     {
         _offlineUploads = offline;
         _verificationSignal = signal;

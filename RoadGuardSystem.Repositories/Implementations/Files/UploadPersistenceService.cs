@@ -19,7 +19,7 @@ public sealed partial class UploadPersistenceService : IUploadRepository
     private readonly RoadGuardDbContext _context;
     private readonly IdempotencyOperationService _idempotency;
     private readonly IUploadObjectStorage _storage;
-    private readonly UploadVerificationSignal? _verificationSignal;
+    private readonly IUploadVerificationSignal? _verificationSignal;
 
     public UploadPersistenceService(
         RoadGuardDbContext context,
@@ -515,7 +515,8 @@ public sealed partial class UploadPersistenceService : IUploadRepository
 
             var view = JsonSerializer.Deserialize<UploadSessionPersistenceView>(outcome.OutcomeJson)
                 ?? throw new InvalidOperationException("Upload completion replay payload is invalid.");
-            if (outcome.Status == IdempotencyOperationStatus.Executed) _verificationSignal?.Notify(view.Id);
+            // The transaction has committed, or the request was authorized as a replay.
+            if (view.Status == "VERIFYING") _verificationSignal?.Notify(view.Id);
             return new(outcome.Status == IdempotencyOperationStatus.Replayed ? UploadPersistenceStatus.Replayed : UploadPersistenceStatus.Success, view);
         }
         catch (UploadNotFoundException)

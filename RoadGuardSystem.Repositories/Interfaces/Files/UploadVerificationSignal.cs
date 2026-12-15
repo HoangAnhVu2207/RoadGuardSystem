@@ -3,7 +3,7 @@ using System.Threading.Channels;
 namespace RoadGuardSystem.Repositories.Files;
 
 // Best-effort wakeups only. A full channel or process restart is covered by the SQL scan.
-public sealed class UploadVerificationSignal
+public sealed class UploadVerificationSignal : IUploadVerificationSignal
 {
     private readonly Channel<Guid> _ready = Channel.CreateBounded<Guid>(64);
 

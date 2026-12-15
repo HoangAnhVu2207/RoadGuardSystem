@@ -173,6 +173,7 @@ public static class RoadGuardPersistenceExtensions
         services.AddScoped<IFileRepository, FileRepository>();
         services.AddSingleton<IUploadObjectStorage, MinioUploadObjectStorage>();
         services.AddSingleton<UploadVerificationSignal>();
+        services.AddSingleton<IUploadVerificationSignal>(provider => provider.GetRequiredService<UploadVerificationSignal>());
         services.AddScoped<IUploadRepository, UploadPersistenceService>();
         services.AddScoped<IReporterEvidenceRepository, ReporterEvidencePersistenceService>();
         services.AddHuy01ReporterPersistence();

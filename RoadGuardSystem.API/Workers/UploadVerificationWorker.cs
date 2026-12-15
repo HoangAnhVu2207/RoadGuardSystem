@@ -7,17 +7,17 @@ namespace RoadGuardSystem.API.Workers;
 public sealed class UploadVerificationWorker : BackgroundService
 {
     private const int DefaultPollIntervalSeconds = 5;
+    private static readonly TimeSpan BatchDuration = TimeSpan.FromSeconds(2);
     private static readonly Action<ILogger, Exception?> LogIterationFailure = LoggerMessage.Define(
-        LogLevel.Error,
-        new EventId(1, "UploadVerificationIterationFailed"),
+        LogLevel.Error, new EventId(1, "UploadVerificationIterationFailed"),
         "Upload verification worker iteration failed.");
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<UploadVerificationWorker> _logger;
     private readonly TimeSpan _pollInterval;
-    private readonly UploadVerificationSignal _signal;
+    private readonly IUploadVerificationSignal _signal;
 
     public UploadVerificationWorker(IServiceScopeFactory scopeFactory, ILogger<UploadVerificationWorker> logger,
-        IConfiguration configuration, IHostEnvironment environment, UploadVerificationSignal signal)
+        IConfiguration configuration, IHostEnvironment environment, IUploadVerificationSignal signal)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
@@ -30,33 +30,58 @@ public sealed class UploadVerificationWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var round = new UploadVerificationRound(_pollInterval, TimeProvider.System);
         var sinceScan = Stopwatch.StartNew();
-        Guid? signaledId = null;
         while (!stoppingToken.IsCancellationRequested)
         {
-            var round = new UploadVerificationRound(signaledId);
-            do
+            var batch = Stopwatch.StartNew();
+            var needsWake = false;
+            for (var attempt = 0; attempt < 20 && batch.Elapsed < BatchDuration; attempt++)
             {
-                var resolved = false;
+                var invoked = false;
                 try
                 {
                     await using var scope = _scopeFactory.CreateAsyncScope();
                     var service = scope.ServiceProvider.GetRequiredService<IUploadService>();
-                    resolved = true;
+                    invoked = true;
                     await service.ProcessOneVerificationInRoundAsync(round, stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
                 catch (Exception exception)
                 {
                     LogIterationFailure(_logger, exception);
-                    if (!resolved) break; // No candidate advanced. Retry on the next wakeup.
+                    if (!invoked || !round.AttemptedCandidate)
+                    {
+                        // Back off on discovery or DI failure. Candidate failures continue the page.
+                        needsWake = true;
+                        sinceScan.Restart();
+                        break;
+                    }
+                }
+
+                if (!round.HasMore)
+                {
+                    needsWake = true;
+                    break;
                 }
             }
-            while (round.HasMore && !stoppingToken.IsCancellationRequested);
 
-            // New commits can wake an idle worker, but cannot push the next recovery scan back.
-            if (signaledId is null) sinceScan.Restart();
-            signaledId = await _signal.WaitAsync(_pollInterval - sinceScan.Elapsed, stoppingToken);
+            if (!needsWake)
+            {
+                await Task.Yield();
+                continue;
+            }
+
+            var hint = await _signal.WaitAsync(_pollInterval - sinceScan.Elapsed, stoppingToken);
+            if (hint is { } uploadId)
+            {
+                round.Prioritize(uploadId);
+            }
+            else
+            {
+                round.RefreshCandidates();
+                sinceScan.Restart();
+            }
         }
     }
 }

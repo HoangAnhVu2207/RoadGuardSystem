@@ -52,7 +52,12 @@ public sealed partial class FieldInspectionWorkflowRepository
         };
     }
 
-    private sealed record CrewTaskScope(CrewTaskDefect[] Defects, CrewTaskTarget[] Targets, CrewTaskEvidence[] Evidence);
+    private sealed record CrewTaskScope(CrewTaskDefect[] Defects, CrewTaskTarget[] Targets, CrewTaskEvidence[] Evidence,
+        CrewMeasurementDefectStamp[]? MeasurementStamp = null, CrewMeasurementRule[]? MeasurementRules = null);
+    private sealed class CrewTaskValidation(int status, string code, CrewTaskIssue[] issues) : Exception
+    {
+        public CrewTaskResponse Result { get; } = new(status, code, Issues: issues);
+    }
     private sealed class CrewRouteBusy(Guid heldByTaskId) : Exception
     {
         public Guid HeldByTaskId { get; } = heldByTaskId;
@@ -130,6 +135,11 @@ public sealed partial class FieldInspectionWorkflowRepository
                 catch (ExistingReceipt) when (attempt == 0) { db.ChangeTracker.Clear(); }
             }
         }
+        catch (CrewTaskValidation exception)
+        {
+            db.ChangeTracker.Clear();
+            return exception.Result;
+        }
         catch (Denied exception)
         {
             db.ChangeTracker.Clear();
@@ -138,7 +148,8 @@ public sealed partial class FieldInspectionWorkflowRepository
         catch (CrewRouteBusy exception)
         {
             db.ChangeTracker.Clear();
-            return new(409, "route_busy", HeldByTaskId: exception.HeldByTaskId);
+            return new(409, "route_busy", HeldByTaskId: exception.HeldByTaskId,
+                Issues: command.Action == CrewTaskAction.Assign ? [new("route", "routeId", "route_busy")] : null);
         }
     }
 
@@ -216,6 +227,12 @@ public sealed partial class FieldInspectionWorkflowRepository
             await GuardCrewResultBatchAsync(task, (CrewResultBatchInput)command.Input!, ct);
         if (command.Action == CrewTaskAction.CaptureAdmission)
             await GuardCrewCaptureAsync(command, task, ct);
+        var incidentDevice = command.Input as ICrewIncidentDeviceInput ??
+            (command.Input as CrewIncidentAction)?.Input as ICrewIncidentDeviceInput;
+        if (incidentDevice is not null &&
+            (task.AssignmentId != incidentDevice.AssignmentId || task.DeviceId != incidentDevice.DeviceId ||
+             (await CurrentCrewDeviceAsync(task.ProjectId, command.ActorId, incidentDevice.DeviceId, ct))?.Id != task.DeviceRegistrationId))
+            Deny(409, "assignment_revoked");
         return task;
     }
 
@@ -227,6 +244,8 @@ public sealed partial class FieldInspectionWorkflowRepository
                 UpdateCrewOfferAsync(command, task!, now, ct),
             CrewTaskAction.ResultBatch => SubmitCrewResultBatchAsync(task!, (CrewResultBatchInput)command.Input!, now, ct),
             CrewTaskAction.CaptureAdmission => AdmitCrewCaptureAsync(command, task!, now, ct),
+            CrewTaskAction.ReportIncident or CrewTaskAction.RequestIncidentVerification or CrewTaskAction.SubmitIncidentVerification or
+                CrewTaskAction.ConcludeIncident => WriteCrewIncidentAsync(command, task!, now, ct),
             CrewTaskAction.Complete or CrewTaskAction.SubmitNormal => FinishCrewTaskAsync(command, task!, now, ct),
             CrewTaskAction.Review => ReviewCrewResultAsync(command, now, ct),
             CrewTaskAction.WithdrawNormalPackage or CrewTaskAction.LinkNormalRecurrence or

@@ -132,7 +132,7 @@ public sealed partial class CrewTasksController(IFieldInspectionWorkflowService 
     private async Task<IActionResult> Run(CrewTaskAction action, Guid? project, Guid? task, object? input, CancellationToken token)
     {
         var result = await Execute(action, project, task, input, token);
-        if (result.Code is not null) return Error(result.Status, result.Code, result.HeldByTaskId);
+        if (result.Code is not null) return Error(result.Status, result.Code, result.HeldByTaskId, result.Issues);
         SetCrewHeaders(result);
         if (action == CrewTaskAction.Create && result.ResourceId is { } id)
             Response.Headers.Location = $"/api/v1/projects/{project:D}/crew-tasks/{id:D}";
@@ -152,11 +152,12 @@ public sealed partial class CrewTasksController(IFieldInspectionWorkflowService 
             Request.Headers["Idempotency-Key"].FirstOrDefault(), Request.Headers.IfMatch.FirstOrDefault(), preparation), token);
     }
 
-    private ObjectResult Error(int status, string code, Guid? heldByTaskId = null)
+    private ObjectResult Error(int status, string code, Guid? heldByTaskId = null, CrewTaskIssue[]? issues = null)
     {
         Response.Headers.CacheControl = "private, no-store";
         var details = new ProblemDetails { Status = status, Title = "Crew task request failed", Instance = Request.Path };
         details.Extensions["code"] = code;
+        if (issues is { Length: > 0 }) details.Extensions["issues"] = issues;
         if (heldByTaskId.HasValue) details.Extensions["heldByTaskId"] = heldByTaskId.Value;
         details.Extensions["correlationId"] = HttpContext.Items[CorrelationIdMiddleware.CorrelationIdItemKey]?.ToString()
             ?? Guid.NewGuid().ToString();

@@ -4,6 +4,8 @@ using Microsoft.Extensions.Options;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Auditing;
 using RoadGuardSystem.BusinessObjects.Files;
+using RoadGuardSystem.BusinessObjects.Inspections;
+using RoadGuardSystem.Repositories.Implementations.Inspections;
 using RoadGuardSystem.Repositories.Files;
 using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Repositories.Implementations.Offline;
@@ -25,6 +27,11 @@ public sealed partial class UploadPersistenceService
             var crew = capture is null && role == UserRoleCode.RepairCrew
                 ? await OfflineAdmissionValidator.FindCrewUploadByFileAsync(_context, fileId, ct) : null;
             if (capture is null && (crew is null || crew.CrewId != actor)) return false;
+            if (crew?.Purpose == CrewTaskCaptureDeclaration.CurrentConditionPurpose &&
+                (!await CrewIncidentCaptureScope.HasSchemaAsync(_context, ct) ||
+                 !await CrewIncidentCaptureScope.IsOpenAttemptAsync(_context, crew.ProjectId, crew.TaskId,
+                     crew.AssignmentId, crew.Round, crew.ClientResultId, crew.CapturedAt, ct)))
+                return false;
             var project = capture?.ProjectId ?? crew!.ProjectId;
             var task = capture?.TaskId ?? crew!.TaskId;
             var admission = capture?.AdmissionId ?? crew!.AdmissionId;
@@ -96,7 +103,7 @@ public sealed partial class UploadPersistenceService
         var source = await _context.UploadSessions.AsNoTracking().SingleOrDefaultAsync(row => row.Id == uploadId, token)
             ?? throw new UploadNotFoundException();
         await OfflineUploads.GuardCommittedUploadAsync(request, source.FileId, source.Id, token);
-        if (source.Purpose is not ("BEFORE" or "AFTER") || !source.IsRestartableMultipartFailure() ||
+        if (source.Purpose is not ("BEFORE" or "AFTER" or CrewTaskCaptureDeclaration.CurrentConditionPurpose) || !source.IsRestartableMultipartFailure() ||
             _fieldClock.GetUtcNow() >= source.ExpiresAt)
             throw new UploadNotFoundException();
 

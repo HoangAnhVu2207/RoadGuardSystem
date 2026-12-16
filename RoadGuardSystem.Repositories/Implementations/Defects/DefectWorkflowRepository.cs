@@ -12,7 +12,7 @@ using RoadGuardSystem.Repositories.Models.Huy01;
 
 namespace RoadGuardSystem.Repositories.Implementations.Defects;
 
-public sealed partial class DefectWorkflowRepository(RoadGuardDbContext db) : IDefectWorkflowRepository
+public sealed partial class DefectWorkflowRepository(RoadGuardDbContext db, TimeProvider? clock = null) : IDefectWorkflowRepository
 {
     public async Task<DefectTypeOptionFact[]> ListActiveTypesAsync(CancellationToken token)
     {

@@ -33,5 +33,7 @@ public sealed record CrewTaskDeadlineInput([property: JsonRequired] DateTimeOffs
 public sealed record CrewTaskListQuery(Guid? RouteId, string? Cursor, int Limit, Guid? CrewId = null);
 public sealed record CrewTaskPoint(double Latitude, double Longitude, double? AccuracyMeters);
 public sealed record CrewTaskDefect(Guid DefectId, string Code, CrewTaskPoint Point, Guid[] PhotoFileIds, string Severity);
+public sealed record CrewTaskIssue(string Section, string Field, string Reason, Guid? DefectId = null);
+
 public sealed record CrewTaskEvidence(Guid FileId, Guid SourceId);
 public sealed record CrewTaskTarget(Guid PointId, Guid? SourceResultId, CrewTaskPoint Point, Guid? CaseId, Guid? ReportId);

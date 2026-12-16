@@ -1,5 +1,11 @@
 # Nhật ký thay đổi Backend
 
+## 17/12/2026 · PM11 đo nhiều lỗi và phục hồi hồ sơ Crew
+
+- Web chọn nhiều lỗi VERIFIED cùng tuyến cho một Crew. BE kiểm lại từng dòng lúc giao và trả `issues` tại vị trí PM cần xử lý. M05 trả quy tắc số đo ghim theo phân công. Mobile tính m³ ổ gà từ ba kích thước và dùng M08 để đối soát các lỗi còn thiếu.
+- Bộ BEFORE đã khóa gặp mất tệp vĩnh viễn có thể mở sự cố trên cùng nhiệm vụ. PM yêu cầu cùng Crew xác minh hiện trạng và kết luận riêng. Chỉ nhận ảnh hiện trạng mới đúng lượt, giữ lịch sử và quyền đọc nội bộ. [Bàn giao Web, Mobile và ca QA](../handoff/2026-12-17-pm11/README.md)
+- Nghiệp vụ PM11 đang ở worktree nhánh `anh`. Xem hồ sơ kiểm thử để phân biệt kết quả SQL/API cô lập với nghiệm thu thiết bị và môi trường máy chủ. [Kế hoạch PM11](../superpowers/plans/2026-12-17-pm11-crew.md)
+
 ## 16/12/2026 · Tuyến giao việc R4 và vị trí quay B6
 
 - Tuyến có mã ổn định dùng cho Crew, Reporter và Operator. BE tự tạo từ bộ phân đoạn đã công bố khi dự án chưa có tuyến và các đoạn tạo thành một đường liên tục duy nhất. PM có thể chọn thứ tự và chiều cho dự án cũ hoặc có nhánh, rồi đọc mã thật qua danh sách tuyến hoặc W39.

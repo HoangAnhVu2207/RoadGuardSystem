@@ -89,9 +89,25 @@ public sealed partial class FieldInspectionWorkflowRepository
 
             CrewResultEntryInput? entry;
             try { entry = content.Deserialize<CrewResultEntryInput>(Json); }
+            catch (JsonException exception) when (scope.MeasurementRules is not null && MeasurementFormatIssue(exception.Path) is { } issue)
+            {
+                receiptsForBatch[index] = new(id, null, null, "REJECTED", "validation_error", null,
+                    Issues: [issue], RecoveryAction: "REBUILD");
+                continue;
+            }
             catch (JsonException) { entry = null; }
+            var incident = await MatchCrewIncidentAsync(task, entry, ct);
+            if (incident is not null && !IsOriginalCrewIncidentResult(incident, entry!))
+            {
+                receiptsForBatch[index] = new(id, null, null, "REJECTED", "photo_set_locked", entry!.LocalDefectId);
+                continue;
+            }
             receiptsForBatch[index] = entry is null ? new(id, null, null, "REJECTED", "validation_error", null) :
-                await AcceptCrewResultAsync(task, scope, route, centerline, policy, normalRound, entry, entryHash, now, ct);
+                await AcceptCrewResultAsync(task, scope, route, centerline, policy, normalRound, entry, content, entryHash, now, ct);
+            var receipt = receiptsForBatch[index];
+            if (incident is not null && receipt.Status == "ACCEPTED")
+                await RecoverCrewIncidentAsync(task, incident, receipt, now, ct);
+            await RecordCrewIncidentCandidateAsync(task, input.BatchId, entry, receipt, ct);
         }
 
         var outcome = new CrewBatchView(input.BatchId, receiptsForBatch, task.Status == CrewTaskState.Submitted,
@@ -105,11 +121,13 @@ public sealed partial class FieldInspectionWorkflowRepository
 
     private async Task<CrewResultReceipt> AcceptCrewResultAsync(CrewTaskRow task, CrewTaskScope scope, CrewTaskRouteSnapshot route,
         CrewResultCoordinate[] centerline, ProjectFastTrackPolicyRevision policy, CrewNormalRound? normalRound,
-        CrewResultEntryInput entry, string entryHash, DateTimeOffset now, CancellationToken ct)
+        CrewResultEntryInput entry, JsonElement content, string entryHash, DateTimeOffset now, CancellationToken ct)
     {
-        CrewResultReceipt Reject(string code, string status = "REJECTED") =>
-            new(entry.ClientResultId, null, null, status, code, entry.LocalDefectId);
+        CrewResultReceipt Reject(string code, string status = "REJECTED", CrewResultIssue[]? issues = null,
+            string? recovery = null) =>
+            new(entry.ClientResultId, null, null, status, code, entry.LocalDefectId, Issues: issues, RecoveryAction: recovery);
 
+        var hasMeasurementRules = scope.MeasurementRules is not null;
         var normal = entry.Kind == "NORMAL";
         var fast = entry.Kind == "FAST_TRACK";
         var verification = entry.Kind == "VERIFICATION" || fast && entry.VerificationTargetId.HasValue;
@@ -131,7 +149,7 @@ public sealed partial class FieldInspectionWorkflowRepository
                 entry.Code is null && !entry.PerformedAt.HasValue && !entry.FinishedAt.HasValue,
             "VERIFICATION" => task.Kind == "FIELD" && target is not null && entry.Outcome is "CONFIRMED" or "NO_DEFECT" or "INSUFFICIENT",
             "FAST_TRACK" => (task.Kind != "NORMAL" || isNew) && (!verification || target is not null) &&
-                entry.Code is not null && entry.Measurements is not null && entry.PerformedAt.HasValue && entry.FinishedAt.HasValue,
+                entry.Code is not null && (hasMeasurementRules || entry.Measurements is not null) && entry.PerformedAt.HasValue && entry.FinishedAt.HasValue,
             "NORMAL" => task.Kind == "NORMAL" && defect is not null && entry.Round == task.Round &&
                 (normalRound is null || roundItem is not null) &&
                 !entry.LocalDefectId.HasValue && !entry.VerificationTargetId.HasValue && entry.PerformedAt.HasValue && entry.FinishedAt.HasValue,
@@ -149,6 +167,38 @@ public sealed partial class FieldInspectionWorkflowRepository
             target is not null && await CrewResults(task, task.Round).AnyAsync(row => row.VerificationTargetId == target.PointId, ct))
             return Reject("photo_set_locked");
 
+        var measurements = entry.Measurements;
+        var code = entry.Code ?? defect?.Code;
+        if (hasMeasurementRules && (fast || normal || entry.Kind == "OBSERVATION"))
+        {
+            if (defect is not null && code != defect.Code)
+                return Reject("validation_error", issues: [new("defect", "code", "type_mismatch")], recovery: "REBUILD");
+            if (code == "REPAIR_PATCH" && (fast || normal) ||
+                fast && (code is "OBLIQUE_CRACK" or "ALLIGATOR_CRACK" || entry.Outcome == "NO_DEFECT"))
+                return Reject("validation_error", issues: [new("result", "kind", "not_allowed")]);
+
+            // An approved repair already has a measurement. Validate any resubmitted values.
+            var needsMeasurement = !normal || measurements is not null;
+            if (needsMeasurement && (entry.Kind != "OBSERVATION" || entry.Outcome != "NO_DEFECT"))
+            {
+                var rule = scope.MeasurementRules!.SingleOrDefault(rule => rule.Code == code);
+                if (rule is null)
+                    return Reject("validation_error", issues: [new("measurements", "ruleVersion", "unsupported")]);
+
+                var formatIssue = ValidateCrewMeasurementWireFormat(rule, content);
+                if (formatIssue is not null)
+                    return Reject("validation_error", issues: [formatIssue], recovery: "REBUILD");
+                var validation = CrewMeasurementRules.Validate(rule, measurements);
+                if (validation.Issues.Length != 0)
+                    return Reject("validation_error", issues: validation.Issues, recovery: "REBUILD");
+                measurements = validation.Measurements;
+            }
+            else
+            {
+                measurements = null;
+            }
+        }
+
         var afterInput = entry.After ?? [];
         if (entry.Before is null || !CrewResultRules.IsValidPhotoCount(entry.Before.Length) ||
             ((normal || fast) ? !CrewResultRules.IsValidPhotoCount(afterInput.Length) : afterInput.Length != 0) ||
@@ -156,7 +206,8 @@ public sealed partial class FieldInspectionWorkflowRepository
             return Reject("photo_set_incomplete");
         if (!await HasCrewCaptureSchemaAsync(ct)) Deny(503, "service_unavailable");
         var (before, beforeError) = await ResolveCrewPhotosAsync(task, entry, entry.Before, "BEFORE", now, ct);
-        if (beforeError is not null) return Reject(beforeError);
+        if (beforeError is not null)
+            return Reject(beforeError, recovery: fast && beforeError == "photo_set_incomplete" ? "CHECK_BEFORE_SOURCE" : null);
         var (after, afterError) = await ResolveCrewPhotosAsync(task, entry, afterInput, "AFTER", now, ct);
         if (afterError is not null) return Reject(afterError);
         var lastBefore = before.Max(photo => photo.CapturedAt);
@@ -179,7 +230,7 @@ public sealed partial class FieldInspectionWorkflowRepository
             var warrantyEnd = CrewSectionWarranty(route, measuredPoint, defect, target);
             if (warrantyEnd is null) return Reject("gps_invalid");
             var startBefore = new[] { task.EndsAt, warrantyEnd.Value, policy.ValidUntil ?? DateTimeOffset.MaxValue }.Min();
-            fastTrack = new(policy, task.RevisionId!.Value, entry.Code!, entry.Measurements!, lastBefore, startBefore);
+            fastTrack = new(policy, task.RevisionId!.Value, entry.Code!, measurements!, lastBefore, startBefore);
         }
         else if (normal && (entry.PerformedAt < lastBefore || entry.PerformedAt > after.Min(photo => photo.CapturedAt) ||
             entry.FinishedAt < entry.PerformedAt || entry.FinishedAt > after.Max(photo => photo.CapturedAt)))
@@ -192,7 +243,8 @@ public sealed partial class FieldInspectionWorkflowRepository
             normal ? new(defect!.Point.Latitude, defect.Point.Longitude) : null, fastTrack));
         if (result.ErrorCode is not null) return Reject(result.ErrorCode);
         // A pending upload must not hide permanent errors elsewhere in this row.
-        if (before.Concat(after).Any(photo => photo.AwaitingVerification)) return Reject("file_not_ready", "RETRY");
+        if (before.Concat(after).Any(photo => photo.AwaitingVerification))
+            return Reject("file_not_ready", "RETRY", recovery: hasMeasurementRules ? "RETRY" : null);
 
         var resultId = Guid.NewGuid();
         var defectId = defect?.DefectId;
@@ -201,11 +253,11 @@ public sealed partial class FieldInspectionWorkflowRepository
 
         var pointId = target?.PointId ?? (measuredPoint is null ? null : (Guid?)Guid.NewGuid());
         var timing = CrewTiming(task.EndsAt, null, now);
-        var measurements = result.FastTrackEvaluation?.VolumeM3 is { } volume && entry.Measurements is { } measured
-            ? measured with { VolumeM3 = volume } : entry.Measurements;
+        if (result.FastTrackEvaluation?.VolumeM3 is { } volume && measurements is not null)
+            measurements = measurements with { VolumeM3 = volume };
         var resultJson = JsonSerializer.Serialize(new
         {
-            Code = entry.Code ?? defect?.Code, Measurements = measurements, Point = measuredPoint, Before = before.Select(p =>
+            Code = code, Measurements = measurements, Point = measuredPoint, Before = before.Select(p =>
                 new { p.FileId, p.CaptureOriginId, p.Capture }), After = after.Select(p => new { p.FileId, p.CaptureOriginId, p.CapturedAt }),
             EvidenceRefs = before.Concat(after).Select(p => new CrewTaskEvidence(p.FileId, p.OriginId)),
             Timing = timing, entry.Outcome, entry.Note, result.NormalWarnings
@@ -225,6 +277,36 @@ public sealed partial class FieldInspectionWorkflowRepository
         if (target?.CaseId is not null)
             await RecordFieldResultAsync(task, target, resultId, entry, before.Concat(after).Select(p => p.FileId).ToArray(), ct);
         return new(entry.ClientResultId, resultId, defectId, "ACCEPTED", null, entry.LocalDefectId, timing);
+    }
+
+    private static CrewResultIssue? MeasurementFormatIssue(string? path)
+    {
+        const string prefix = "$.measurements";
+        if (string.Equals(path, prefix, StringComparison.OrdinalIgnoreCase))
+            return new("measurements", "measurements", "invalid_format");
+        if (path?.StartsWith(prefix + ".", StringComparison.OrdinalIgnoreCase) != true)
+            return null;
+
+        var field = path[(prefix.Length + 1)..].Split('.')[0];
+        return new("measurements", JsonNamingPolicy.CamelCase.ConvertName(field), "invalid_format");
+    }
+
+    private static CrewResultIssue? ValidateCrewMeasurementWireFormat(CrewMeasurementRule rule, JsonElement content)
+    {
+        // Legacy assignments may deserialize integer strings. Versioned forms require integer millimetres as JSON numbers.
+        var measurements = content.EnumerateObject().LastOrDefault(property =>
+            property.NameEquals("measurements") || string.Equals(property.Name, "measurements", StringComparison.OrdinalIgnoreCase));
+        if (measurements.Value.ValueKind != JsonValueKind.Object) return null;
+
+        foreach (var property in measurements.Value.EnumerateObject())
+        {
+            var field = rule.RequiredFields.FirstOrDefault(field =>
+                field is "lengthMm" or "widthMm" or "depthMm" &&
+                string.Equals(field, property.Name, StringComparison.OrdinalIgnoreCase));
+            if (field is not null && property.Value.ValueKind is not (JsonValueKind.Number or JsonValueKind.Null))
+                return new("measurements", field, "invalid_format");
+        }
+        return null;
     }
 
     private async Task<(CrewResolvedPhoto[] Photos, string? Error)> ResolveCrewPhotosAsync(CrewTaskRow task, CrewResultEntryInput entry,

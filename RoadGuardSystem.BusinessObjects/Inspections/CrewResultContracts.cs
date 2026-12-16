@@ -37,5 +37,9 @@ public sealed record CrewTaskSubmitNormalInput([property: JsonRequired] Guid Ass
 public sealed record CrewTaskProgressQuery(Guid? AssignmentId, int? Round, Guid? BatchId);
 public sealed record CrewResultTiming(DateTimeOffset DueAt, DateTimeOffset? FinishedAt, DateTimeOffset ReceivedAt,
     bool? WorkLate, bool SyncLate, string? LateReason = null);
+public sealed record CrewMeasurementRule(string Code, string[] RequiredFields, IReadOnlyDictionary<string, string> Units, int RuleVersion);
+public sealed record CrewResultIssue(string Section, string Field, string Reason);
 public sealed record CrewResultReceipt(Guid ClientResultId, Guid? ResultId, Guid? DefectId, string Status,
-    string? Code, Guid? LocalDefectId, CrewResultTiming? Timing = null);
+    string? Code, Guid? LocalDefectId, CrewResultTiming? Timing = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CrewResultIssue[]? Issues = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecoveryAction = null);

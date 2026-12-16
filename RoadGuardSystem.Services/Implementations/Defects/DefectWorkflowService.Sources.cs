@@ -32,7 +32,8 @@ public sealed partial class DefectWorkflowService
                 row.Id, row.Code, Point(row.Point), row.Evidence.Select(p => p.FileId).Distinct().ToArray(),
                 row.SourceIds, row.Status.ToString().ToUpperInvariant(), row.Version, row.Severity.ToString().ToUpperInvariant(),
                 row.Evidence.Select(p => new ProjectEvidenceReferenceDto(p.SourceId, p.FileId)).ToArray(),
-                row.AcceptedPackageId, row.PreviousDefectId, row.PriorPackageId, row.PriorAttemptId)).ToArray();
+                row.AcceptedPackageId, row.PreviousDefectId, row.PriorPackageId, row.PriorAttemptId,
+                row.MeasurementBlockReason is null, row.MeasurementBlockReason)).ToArray();
             var next = page.Rows.Length > offset + items.Length ? Cursor(items[^1].DefectId) : null;
             return new(200, Value: new(items, page.Version, next));
         }

@@ -25,10 +25,15 @@ public sealed partial class CandidateDecisionRepository
             """).SingleOrDefaultAsync(ct);
     }
 
-    public static async Task<AcceptedAiFrame[]> AcceptedMissionFramesAsync(RoadGuardDbContext db,
-        Guid project, Guid routeVersionId, CancellationToken ct)
+    public static Task<AcceptedAiFrame[]> AcceptedMissionFramesAsync(RoadGuardDbContext db,
+        Guid project, Guid routeVersionId, CancellationToken ct) =>
+        AcceptedMissionFramesAsync(db, project, [routeVersionId], ct);
+
+    internal static async Task<AcceptedAiFrame[]> AcceptedMissionFramesAsync(RoadGuardDbContext db,
+        Guid project, Guid[] routeVersionIds, CancellationToken ct)
     {
-        if (!await HasMissionFramesAsync(db, ct)) return [];
+        if (routeVersionIds.Length == 0 || !await HasMissionFramesAsync(db, ct)) return [];
+        var sectionIds = System.Text.Json.JsonSerializer.Serialize(routeVersionIds);
         return await db.Database.SqlQuery<AcceptedAiFrame>($"""
             SELECT l.DefectId, m.CandidateId, m.SourceId, m.FrameFileId, m.FrameFileVersion,
                    m.Latitude, m.Longitude, m.AccuracyMeters, m.RowVersion,
@@ -41,7 +46,8 @@ public sealed partial class CandidateDecisionRepository
             JOIN dbo.CandidateSourceHeads h ON h.SourceKind=l.SourceKind AND h.SourceId=l.SourceId
                 AND h.ProjectId=l.ProjectId AND h.DecisionId=l.DecisionId
             JOIN dbo.Defects f ON f.Id=l.DefectId AND f.ProjectId=m.ProjectId AND f.RoadSectionVersionId=m.RouteVersionId
-            WHERE m.ProjectId={project} AND m.RouteVersionId={routeVersionId} AND f.Status={(byte)DefectStatus.Verified}
+            JOIN OPENJSON({sectionIds}) WITH (Id uniqueidentifier '$') sections ON sections.Id=m.RouteVersionId
+            WHERE m.ProjectId={project} AND f.Status={(byte)DefectStatus.Verified}
             """).ToArrayAsync(ct);
     }
 

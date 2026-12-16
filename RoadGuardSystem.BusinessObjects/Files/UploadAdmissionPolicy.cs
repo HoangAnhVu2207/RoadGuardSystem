@@ -18,7 +18,7 @@ public static class UploadAdmissionPolicy
         var mime = mediaType.Trim().ToLowerInvariant();
         return purpose.Trim().ToUpperInvariant() switch
         {
-            "REPORT_PHOTO" or "BEFORE" or "AFTER" or "MEASUREMENT" or FieldDiscovery.PhotoPurpose
+            "REPORT_PHOTO" or "BEFORE" or "AFTER" or "MEASUREMENT" or FieldDiscovery.PhotoPurpose or CrewTaskCaptureDeclaration.CurrentConditionPurpose
                 when mime is "image/jpeg" or "image/png" => PhotoMaxBytes,
             "SURVEY_VIDEO" when mime == "video/mp4" => VideoMaxBytes,
             "TELEMETRY" when mime == "application/x-subrip" => TelemetryMaxBytes,

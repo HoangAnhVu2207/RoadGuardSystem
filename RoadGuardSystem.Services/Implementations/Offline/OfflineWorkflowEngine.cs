@@ -130,7 +130,7 @@ public static class OfflineWorkflowEngine
     private static bool ValidCrewCapture(CrewTaskCaptureDeclaration capture)
         => capture.RevisionId != Guid.Empty && capture.TimeAnchorId != Guid.Empty && capture.Round > 0 &&
             capture.ClientResultId != Guid.Empty && capture.CaptureOriginId != Guid.Empty &&
-            capture.Purpose is "BEFORE" or "AFTER" && capture.CapturedAt != default &&
+            capture.Purpose is "BEFORE" or "AFTER" or CrewTaskCaptureDeclaration.CurrentConditionPurpose && capture.CapturedAt != default &&
             capture.MediaType is "image/jpeg" or "image/png" && capture.SizeBytes is > 0 and <= 20 * 1024 * 1024 &&
             capture.ChecksumSha256 is { Length: 64 } && capture.ChecksumSha256.All(ch =>
                 ch is (>= 'a' and <= 'f') or (>= '0' and <= '9')) &&

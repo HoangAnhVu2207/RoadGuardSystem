@@ -1,5 +1,13 @@
 # Kiểm tra hiện trường và số đo Crew
 
+## PM11 · Giao đo và xử lý sự cố đang mở
+
+PM chọn lỗi VERIFIED trong cùng tuyến, lập một nháp MEASURE và giao một Crew. W14 cho biết dòng nào chọn được. W20 đọc lại toàn bộ phạm vi trong giao dịch. Nếu điểm, loại, severity, tập ảnh hoặc điều kiện của lỗi thay đổi, Web dùng `issues` để giữ nguyên nháp và đánh dấu dòng cần xem lại.
+
+Crew nhận online sau khi tải đủ gói, rồi có thể làm offline. Quy tắc M05 đi theo phân công. Ổ gà dùng dài × rộng × sâu tính từ mm để ra m³. Nứt dọc/ngang/xiên dùng chiều dài và độ mở. Nứt da cá sấu dùng diện tích ảnh hưởng `areaM2`. M08 dùng kết quả đã được BE chấp nhận để xác định phần còn thiếu. Lô trễ vẫn được xét và lịch sử ghi trễ.
+
+Nếu bộ BEFORE đã khóa mất tệp vĩnh viễn, Crew báo sự cố trong nhiệm vụ đang mở. PM yêu cầu chụp 3–5 ảnh hiện trạng theo lượt xác minh. Kết luận PM tạo biên nhận nội bộ riêng. Quy trình nghiệm thu NORMAL và công bố cho Reporter vẫn căn cứ đợt Supervisor xác nhận. [Hợp đồng và luồng PM11](../../handoff/2026-12-17-pm11/README.md)
+
 ## Ảnh trước sửa và hạn giao việc
 
 PM chọn `KEEP_NEW` cho phát hiện của Crew khi lần nộp mới nhất có ít nhất một ảnh `BEFORE` đã `VERIFIED`, đúng phát hiện và dự án. Thiếu ảnh trả `409 field_observation_before_photo_required` và hồ sơ ở `PENDING_PM` để PM có thể yêu cầu bổ sung.

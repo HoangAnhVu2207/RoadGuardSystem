@@ -1,0 +1,121 @@
+contract: RG-PM11
+client: WEB
+spec: openapi.yaml
+status: PM11_LOCAL_HANDOFF
+baseline: ROADGUARD-WEB-MOBILE-DOT-06-IMPLEMENT/WEB
+exampleStatus: MOCK
+entrypoints:
+  PM: [measurementScope, taskDetail, results]
+  Supervisor: [taskDetail, results]
+externalOperations:
+  W02: Đọc chính sách hiện hành của dự án và lấy expectedRevisionId sau khi PM xác nhận.
+  W39: Đọc lại hình học và phiên bản tuyến khi lỗi ở nhóm route.
+  W40: Đọc lại danh sách Crew đủ điều kiện của dự án khi mở hoặc sửa phân công.
+defaults:
+  commands: Dùng phiên Web và X-CSRF-TOKEN. Giữ form và khóa nút trong khi gửi.
+  retry: Khi mất phản hồi, gửi lại cùng body, If-Match và Idempotency-Key. Dùng khóa mới khi người dùng sửa ý định.
+  stale: Khi 412, đọc lại đúng tài nguyên, cho PM đối chiếu và xác nhận lại.
+  fallback: Khi thiếu issues, hiển thị lỗi theo code. Giữ correlationId để đối soát.
+screens:
+- id: measurementScope
+  title: Chọn lỗi cần đo
+  roles: [PM]
+  onEnter:
+  - operationId: W14
+    when: Đọc kho theo routeId. Tôn trọng phân trang và giữ lựa chọn theo defectId.
+  actions:
+  - event: Lưu nháp giao đo
+    operationId: W19
+    to: taskDetail
+    guard: PM xác nhận các dòng đủ điều kiện trên cùng một tuyến.
+    request: Gửi kind=MEASURE, routeId, defectIds, verificationTargets=[] và endsAt.
+    success: Dùng taskId của HTTP 201 và mở W18.
+    failure: Với issues, dùng section, field và defectId để mở đúng điều khiển. Giữ lựa chọn hợp lệ và đọc lại W14 khi lỗi ở một dòng.
+  rules:
+  - Dùng canAssignMeasurement để bật lựa chọn và measurementBlockReason để giải thích.
+  - Nếu BE cũ thiếu cờ, chỉ gợi ý dòng VERIFIED có tọa độ hợp lệ và để BE xác thực.
+  - Giữ các lựa chọn hợp lệ, kể cả giữa các trang. Chỉ thay đổi phạm vi khi PM xác nhận.
+- id: taskDetail
+  title: Chi tiết nhiệm vụ
+  roles: [PM, Supervisor]
+  onEnter:
+  - operationId: W18
+    when: Đọc trạng thái nhiệm vụ, phiên bản, pendingCount và các thao tác được cấp.
+  actions:
+  - event: Giao nhiệm vụ
+    operationId: W20
+    roles: [PM]
+    guard: W18.actions chứa ASSIGN và PM đã xác nhận Crew cùng phiên bản chính sách.
+    request: Gửi crewId, expectedRevisionId, If-Match từ ETag W18 và Idempotency-Key.
+    success: HTTP 200 với OFFERED. Đọc lại W18 để cập nhật phân công.
+    onIssues:
+      defects: Dùng defectId và field để đánh dấu dòng, mở đúng bộ lọc hoặc vị trí bản đồ. Đọc lại W14 và W18. Giữ lựa chọn hợp lệ.
+      route: Đọc W39. Với route_busy, cho mở heldByTaskId qua W18 nếu có quyền.
+      policy: Đọc W02 và yêu cầu PM xác nhận lại phiên bản.
+      crew: Đọc W40 và giữ phần còn lại của bản nháp.
+      schedule: Giữ form và chuyển tiêu điểm về endsAt. PM sửa thời hạn rồi lập W19 mới.
+      task: Đọc W18. Với snapshot_outdated, giữ lựa chọn hợp lệ để PM lập W19 mới.
+    failure: task_scope_changed giữ nhiệm vụ DRAFT. Chỉ lập nháp mới khi PM xác nhận phạm vi hoặc dữ liệu nháp cần đổi.
+  - event: Mở sự cố
+    to: incident
+    roles: [PM]
+    guard: W18 trả incidentId trong incidents.
+  - event: Xem kết quả
+    operationId: W22
+    to: results
+    when: Mở kết quả nghiệp vụ của nhiệm vụ theo taskId.
+- id: incident
+  title: Xác minh hiện trạng
+  roles: [PM]
+  onEnter:
+  - operationId: W18
+    when: Dùng incidents và history của đúng incidentId. Dùng actions để hiện lệnh.
+  states:
+    OPEN: Hiện lý do, lỗi nguồn và vị trí nếu có. PM yêu cầu Crew xác minh khi được cấp thao tác.
+    VERIFY_REQUIRED: Hiện lượt verificationAttemptId đang chờ Crew nộp ảnh hiện trạng.
+    REVIEW_REQUIRED: PM đọc bộ ảnh của lượt xác minh, kết luận hoặc yêu cầu lượt mới theo actions.
+    CONCLUDED: Hiện quyết định và lý do trong lịch sử. Đọc lại W18 để cập nhật pendingCount.
+    RECOVERED: Hiện việc đồng bộ hồ sơ gốc. Mở W22 khi đã có kết quả.
+  actions:
+  - event: Yêu cầu xác minh hoặc yêu cầu lại
+    operationId: W18IncidentRequestVerification
+    guard: actions chứa REQUEST_VERIFICATION.
+    request: Gửi reason, If-Match là incidents[].version đặt trong dấu ngoặc kép và Idempotency-Key.
+    success: Dùng verificationAttemptId mới ở VERIFY_REQUIRED và đọc lại W18 để cập nhật lịch sử.
+  - event: Mở từng ảnh hiện trạng
+    operationId: M06
+    request: Dùng fileId từ conditionEvidence hoặc ảnh xác minh trong lịch sử, với cookie phiên PM.
+    next:
+      operationId: CrewTaskEvidenceContent
+      request: Dùng nguyên contentUrl từ M06 với cookie phiên PM. Khi URL hết hạn, đọc lại M06.
+  - event: Kết luận hiện trạng
+    operationId: W18IncidentConclude
+    guard: actions chứa CONCLUDE.
+    request: Gửi decision, reason và severity nếu lỗi mới cần chuyển NORMAL, cùng If-Match của sự cố và Idempotency-Key.
+    decisions: [CONDITION_REPAIRED, NEEDS_NORMAL]
+    success: Đọc lại W18. Với NEEDS_NORMAL, dùng lỗi trong kho khi có thể lập NORMAL.
+  rules:
+  - Hiện tiến độ cho Supervisor ở W18. Chỉ PM mở thẻ và ảnh của sự cố.
+  - Với 409 hoặc 412, đọc lại W18 và giữ lý do đang nhập. Chỉ gửi lại sau khi PM xác nhận.
+  - Kết luận ghi hiện trạng và xử lý nghĩa vụ. Phê duyệt khối lượng và công bố Reporter tiếp tục theo luồng tương ứng.
+- id: results
+  title: Duyệt kết quả nghiệp vụ
+  roles: [PM, Supervisor]
+  onEnter:
+  - operationId: W22
+    when: Đọc theo taskId và phân trang bằng cursor.
+  actions:
+  - event: Duyệt kết quả đồng bộ
+    operationId: W23
+    roles: [PM]
+    guard: Dòng kết quả có resultId và có quyền duyệt theo Đợt 06.
+    request: Gửi If-Match từ phiên bản dòng W22 và Idempotency-Key.
+    when: VERIFY_AGAIN trả sourceResultId và pointId. Giữ chúng để PM lập FIELD qua W19 khi tuyến sẵn sàng.
+    success: Đọc lại W22 và W18.
+acceptanceExamples:
+- id: pm11-measure-scope-changed
+  status: MOCK
+  flow: Sau W19, D02 được xử lý và vị trí D04 thay đổi. W20 trả 409 task_scope_changed với hai issues. Đánh dấu đúng hai dòng, giữ ba dòng còn lại và xác nhận W18 vẫn DRAFT.
+- id: pm11-fast-track-incident
+  status: MOCK
+  flow: Sau lỗi CHECK_BEFORE_SOURCE ở M07 với hồ sơ FAST_TRACK, đọc W18 lần lượt qua OPEN, VERIFY_REQUIRED, REVIEW_REQUIRED và CONCLUDED hoặc RECOVERED. Kiểm quyền ảnh và If-Match của sự cố.

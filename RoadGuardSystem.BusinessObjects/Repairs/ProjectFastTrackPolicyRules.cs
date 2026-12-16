@@ -99,8 +99,8 @@ public static class ProjectFastTrackPolicyRules
             return new(false, "INPUT");
 
         // Three positive Int32 factors fit in decimal exactly. Moving the decimal point preserves all nine fractional digits.
-        var volume = (decimal)measurements.LengthMm.Value * measurements.WidthMm.Value * measurements.DepthMm.Value / 1_000_000_000m;
-        var volumeText = volume.ToString("F9", CultureInfo.InvariantCulture);
+        var volume = PotholeVolume(measurements.LengthMm.Value, measurements.WidthMm.Value, measurements.DepthMm.Value);
+        var volumeText = FormatPotholeVolume(volume);
 
         if (measurements.VolumeM3 is not null &&
             (!TryPositiveDecimal(measurements.VolumeM3, 9, out var suppliedVolume) || suppliedVolume != volume))
@@ -133,7 +133,12 @@ public static class ProjectFastTrackPolicyRules
 
     private static bool ValidIdentifier(string? value) => !string.IsNullOrWhiteSpace(value) && value == value.Trim();
 
-    private static bool TryPositiveDecimal(string? value, int maxScale, out decimal result)
+    internal static decimal PotholeVolume(int length, int width, int depth) =>
+        (decimal)length * width * depth / 1_000_000_000m;
+
+    internal static string FormatPotholeVolume(decimal volume) => volume.ToString("F9", CultureInfo.InvariantCulture);
+
+    internal static bool TryPositiveDecimal(string? value, int maxScale, out decimal result)
     {
         result = 0;
         if (string.IsNullOrEmpty(value))

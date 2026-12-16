@@ -11,7 +11,8 @@ public sealed partial class FieldInspectionWorkflowService
         bool allowed = action switch
         {
             CrewTaskAction.Inbox or CrewTaskAction.Accept or CrewTaskAction.Decline or CrewTaskAction.Bundle or
-                CrewTaskAction.CaptureAdmission or CrewTaskAction.ResultBatch or
+                CrewTaskAction.CaptureAdmission or CrewTaskAction.ResultBatch or CrewTaskAction.ReportIncident or
+                CrewTaskAction.SubmitIncidentVerification or
                 CrewTaskAction.Progress or CrewTaskAction.Complete or CrewTaskAction.SubmitNormal => command.Role == UserRoleCode.RepairCrew,
             CrewTaskAction.Get or CrewTaskAction.Evidence => command.Role is UserRoleCode.ProjectManager or UserRoleCode.Supervisor or UserRoleCode.RepairCrew,
             CrewTaskAction.List or CrewTaskAction.Results or CrewTaskAction.ListNormalPackages or

@@ -1,0 +1,472 @@
+openapi: 3.1.0
+info:
+  title: RoadGuard Mobile Crew PM11
+  version: '2026-12-17'
+  description: Bổ sung PM11 cho OpenAPI Mobile DOT06. Các trường và thao tác ngoài phạm vi thay đổi tiếp tục tra ở hợp đồng DOT06.
+x-base-openapi: ROADGUARD-WEB-MOBILE-DOT-06-IMPLEMENT/MOBILE/openapi.yaml
+security: [{bearerAuth: []}]
+paths:
+  /api/v1/uploads/{uploadId}/cancel:
+    post:
+      operationId: M07CancelLostBefore
+      summary: Hủy phiên của ảnh BEFORE mất vĩnh viễn
+      description: Endpoint upload hiện có. Trong PM11, Crew chỉ dùng cho phiên BEFORE mình sở hữu còn PENDING hoặc UPLOADING sau khi kiểm ảnh đã mất vĩnh viễn và BE chưa có bản đã xác minh. Giữ nguyên fileId và khai báo nguồn đã ký để đối chiếu M07. Gửi lại cùng uploadId có thể nhận cùng trạng thái khi vẫn đủ quyền.
+      parameters:
+        - {name: uploadId, in: path, required: true, schema: {$ref: '#/components/schemas/Uuid'}}
+      responses:
+        '200':
+          description: Phiên đã hủy.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, failureCode]
+                properties:
+                  id: {$ref: '#/components/schemas/Uuid'}
+                  status: {const: FAILED}
+                  failureCode: {const: upload_cancelled}
+              example: {id: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa, status: FAILED, failureCode: upload_cancelled}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /api/v1/projects/{projectId}/crew-tasks/{taskId}/bundle:
+    parameters: [{$ref: '#/components/parameters/Project'}, {$ref: '#/components/parameters/Task'}]
+    get:
+      operationId: M05
+      summary: Đọc cấu hình đo đã ghim và chuẩn bị tài liệu
+      parameters:
+        - {name: assignmentId, in: query, required: true, schema: {$ref: '#/components/schemas/Uuid'}}
+        - {name: deviceId, in: query, description: Bắt buộc khi OFFERED., schema: {$ref: '#/components/schemas/Uuid'}}
+      responses:
+        '200':
+          description: Bộ gói của lần phân công. Có preparationToken khi OFFERED.
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  preparationToken: {type: string}
+                  evidenceRefs: {type: array, items: {$ref: '#/components/schemas/Evidence'}}
+                  measurementRules:
+                    type: [array, 'null']
+                    items: {$ref: '#/components/schemas/MeasurementRule'}
+                    description: Snapshots cũ có thể thiếu trường hoặc trả null.
+              example:
+                measurementRules:
+                  - {code: POTHOLE, requiredFields: [lengthMm, widthMm, depthMm], units: {lengthMm: mm, widthMm: mm, depthMm: mm, volumeM3: m3}, ruleVersion: 1}
+                  - {code: ALLIGATOR_CRACK, requiredFields: [areaM2], units: {areaM2: m2}, ruleVersion: 1}
+        '409': {$ref: '#/components/responses/Problem'}
+  /api/v1/projects/{projectId}/crew-tasks/{taskId}/evidence/{fileId}:
+    parameters:
+      - {$ref: '#/components/parameters/Project'}
+      - {$ref: '#/components/parameters/Task'}
+      - {name: fileId, in: path, required: true, schema: {$ref: '#/components/schemas/Uuid'}}
+    get:
+      operationId: M06
+      summary: Lấy liên kết tệp và checksum
+      parameters:
+        - {name: X-Crew-Preparation, in: header, description: Dùng token từ M05 khi chuẩn bị OFFERED., schema: {type: string}}
+      responses:
+        '200':
+          description: Tải contentUrl với cùng X-Crew-Preparation. Khi chuẩn bị, binary được mã hóa và trả X-Crew-Receipt ở phản hồi byte.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [contentUrl, expiresAt, mediaType, checksumSha256]
+                properties:
+                  contentUrl: {type: string, format: uri-reference}
+                  expiresAt: {type: string, format: date-time}
+                  mediaType: {type: string}
+                  checksumSha256: {$ref: '#/components/schemas/Sha256'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /api/v1/projects/{projectId}/crew-tasks/{taskId}/accept:
+    parameters: [{$ref: '#/components/parameters/Project'}, {$ref: '#/components/parameters/Task'}]
+    post:
+      operationId: M03
+      summary: Nhận việc sau khi chuẩn bị tệp
+      parameters: [{$ref: '#/components/parameters/Idempotency'}, {$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assignmentId, deviceId, preparationToken, preparedFiles]
+              properties:
+                assignmentId: {$ref: '#/components/schemas/Uuid'}
+                deviceId: {$ref: '#/components/schemas/Uuid'}
+                preparationToken: {type: string}
+                preparedFiles:
+                  type: array
+                  items:
+                    type: object
+                    required: [fileId, sha256, receipt]
+                    properties:
+                      fileId: {$ref: '#/components/schemas/Uuid'}
+                      sha256: {$ref: '#/components/schemas/Sha256'}
+                      receipt: {type: string}
+      responses:
+        '200':
+          description: Đã nhận. activationKey giải mã byte chuẩn bị; giữ trong vùng riêng.
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  activationKey: {type: string, contentEncoding: base64}
+                  snapshotId: {$ref: '#/components/schemas/Uuid'}
+                  timeAnchorId: {$ref: '#/components/schemas/Uuid'}
+                  round: {type: integer, minimum: 1}
+                  serverTime: {type: string, format: date-time}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /api/v1/projects/{projectId}/crew-tasks/{taskId}/result-batches:
+    parameters: [{$ref: '#/components/parameters/Project'}, {$ref: '#/components/parameters/Task'}]
+    post:
+      operationId: M07
+      summary: Gửi số đo, ảnh và kết quả theo lô
+      description: 'Luồng thông thường đợi tệp xác minh. Khi đã sửa Fast Track mà ảnh BEFORE mất vĩnh viễn, gửi code loại lỗi, fileId thật từ phiên đã hủy và captureOriginId gốc. BE có thể trả REJECTED với code photo_set_incomplete và recoveryAction CHECK_BEFORE_SOURCE. Giữ beforeLock để báo sự cố riêng.'
+      parameters: [{$ref: '#/components/parameters/Idempotency'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ResultBatch'}
+      responses:
+        '200':
+          description: Kiểm từng receipt. Một lô có thể có cả ACCEPTED, RETRY và REJECTED.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BatchReceipts'}
+              examples:
+                missingMeasurement:
+                  value:
+                    batchId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                    receipts:
+                      - clientResultId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+                        status: REJECTED
+                        code: validation_error
+                        issues: [{section: measurements, field: depthMm, reason: required}]
+                        recoveryAction: REBUILD
+                lostBeforeSource:
+                  value:
+                    batchId: cccccccc-cccc-4ccc-8ccc-cccccccccccc
+                    receipts:
+                      - clientResultId: dddddddd-dddd-4ddd-8ddd-dddddddddddd
+                        status: REJECTED
+                        code: photo_set_incomplete
+                        recoveryAction: CHECK_BEFORE_SOURCE
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+  /api/v1/projects/{projectId}/crew-tasks/{taskId}/progress:
+    parameters: [{$ref: '#/components/parameters/Project'}, {$ref: '#/components/parameters/Task'}]
+    get:
+      operationId: M08
+      summary: Đối chiếu kết quả, phần thiếu và sự cố
+      parameters:
+        - {name: assignmentId, in: query, schema: {$ref: '#/components/schemas/Uuid'}}
+        - {name: round, in: query, schema: {type: integer, minimum: 1}}
+        - {name: batchId, in: query, schema: {$ref: '#/components/schemas/Uuid'}}
+      responses:
+        '200':
+          description: Tiến độ từ BE. Dùng version hoặc ETag của nhiệm vụ cho M09 và M10.
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: string}
+                  receivedIds: {$ref: '#/components/schemas/UuidList'}
+                  pendingDefectIds: {$ref: '#/components/schemas/UuidList'}
+                  pendingVerificationTargetIds: {$ref: '#/components/schemas/UuidList'}
+                  requiredResultIds: {$ref: '#/components/schemas/UuidList'}
+                  submitted: {type: boolean}
+                  routeReleased: {type: boolean}
+                  batches: {type: array, items: {$ref: '#/components/schemas/BatchReceipts'}}
+                  incidents: {type: array, items: {$ref: '#/components/schemas/Incident'}}
+        '409': {$ref: '#/components/responses/Problem'}
+  /api/v1/projects/{projectId}/crew-tasks/{taskId}/complete:
+    parameters: [{$ref: '#/components/parameters/Project'}, {$ref: '#/components/parameters/Task'}]
+    post:
+      operationId: M09
+      summary: Kết thúc MEASURE, SURVEY hoặc FIELD
+      parameters: [{$ref: '#/components/parameters/Idempotency'}, {$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assignmentId, resultIds, zeroFindings, finishedAt]
+              properties:
+                assignmentId: {$ref: '#/components/schemas/Uuid'}
+                resultIds: {$ref: '#/components/schemas/UuidList'}
+                zeroFindings: {type: boolean}
+                finishedAt: {type: string, format: date-time}
+                lateReason: {type: [string, 'null']}
+      responses:
+        '200':
+          description: Đã kết thúc chuyến và trả trạng thái tuyến.
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /api/v1/projects/{projectId}/crew-tasks/{taskId}/submit-normal:
+    parameters: [{$ref: '#/components/parameters/Project'}, {$ref: '#/components/parameters/Task'}]
+    post:
+      operationId: M10
+      summary: Nộp đúng danh sách kết quả NORMAL của vòng hiện hành
+      parameters: [{$ref: '#/components/parameters/Idempotency'}, {$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assignmentId, round, resultIds, finishedAt]
+              properties:
+                assignmentId: {$ref: '#/components/schemas/Uuid'}
+                round: {type: integer, minimum: 1}
+                resultIds: {$ref: '#/components/schemas/UuidList'}
+                finishedAt: {type: string, format: date-time}
+                lateReason: {type: [string, 'null']}
+      responses:
+        '200':
+          description: Đã nộp để duyệt theo quy trình NORMAL.
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+  /api/v1/projects/{projectId}/crew-tasks/{taskId}/incidents:
+    parameters: [{$ref: '#/components/parameters/Project'}, {$ref: '#/components/parameters/Task'}]
+    post:
+      operationId: M07IncidentReport
+      summary: Báo mất vĩnh viễn chứng cứ BEFORE sau khi đã sửa Fast Track
+      parameters: [{$ref: '#/components/parameters/Idempotency'}, {$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assignmentId, deviceId, round, batchId, clientResultId, reason, beforeCaptureOriginIds]
+              properties:
+                assignmentId: {$ref: '#/components/schemas/Uuid'}
+                deviceId: {$ref: '#/components/schemas/Uuid'}
+                round: {type: integer, minimum: 1}
+                batchId: {$ref: '#/components/schemas/Uuid'}
+                clientResultId: {$ref: '#/components/schemas/Uuid'}
+                reason: {enum: [BEFORE_FILE_CORRUPTED, BEFORE_FILE_LOST, BEFORE_PROOF_UNUSABLE]}
+                beforeCaptureOriginIds:
+                  type: array
+                  minItems: 3
+                  maxItems: 5
+                  uniqueItems: true
+                  items: {$ref: '#/components/schemas/Uuid'}
+                beforeLock:
+                  type: [object, 'null']
+                  required: [lockedAt, signature]
+                  properties:
+                    lockedAt: {type: string, format: date-time}
+                    signature: {type: string, contentEncoding: base64}
+      responses:
+        '201':
+          description: Sự cố OPEN. Header ETag ở đây là phiên bản sự cố.
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/Incident'}}}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+  /api/v1/projects/{projectId}/crew-tasks/{taskId}/incidents/{incidentId}/submit-verification:
+    parameters:
+      - {$ref: '#/components/parameters/Project'}
+      - {$ref: '#/components/parameters/Task'}
+      - {name: incidentId, in: path, required: true, schema: {$ref: '#/components/schemas/Uuid'}}
+    post:
+      operationId: M07IncidentSubmitVerification
+      summary: Nộp ảnh hiện trạng của lần xác minh hiện hành
+      description: If-Match lấy từ version của chính incident. Nguồn v3 dùng CURRENT_CONDITION và clientResultId bằng verificationAttemptId.
+      parameters: [{$ref: '#/components/parameters/Idempotency'}, {$ref: '#/components/parameters/IfMatch'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assignmentId, deviceId, verificationAttemptId, photos]
+              properties:
+                assignmentId: {$ref: '#/components/schemas/Uuid'}
+                deviceId: {$ref: '#/components/schemas/Uuid'}
+                verificationAttemptId: {$ref: '#/components/schemas/Uuid'}
+                photos: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/Photo'}}
+      responses:
+        '200':
+          description: Đã chuyển REVIEW_REQUIRED.
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/Incident'}}}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Project: {name: projectId, in: path, required: true, schema: {$ref: '#/components/schemas/Uuid'}}
+    Task: {name: taskId, in: path, required: true, schema: {$ref: '#/components/schemas/Uuid'}}
+    Idempotency: {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+    IfMatch: {name: If-Match, in: header, required: true, schema: {type: string}}
+  headers:
+    ETag: {schema: {type: string}}
+  responses:
+    Problem:
+      description: Giữ dữ liệu cục bộ và xử lý theo code, correlationId và thao tác hiện hành.
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            properties:
+              status: {type: integer}
+              code: {type: string}
+              correlationId: {type: string}
+  schemas:
+    Uuid: {type: string, format: uuid}
+    NullableUuid: {type: [string, 'null'], format: uuid}
+    UuidList: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/Uuid'}}
+    Sha256: {type: string, pattern: '^[a-fA-F0-9]{64}$'}
+    DecimalText:
+      type: string
+      pattern: '^[0-9]+(\.[0-9]{1,28})?$'
+      description: Số dương dạng chuỗi, dùng dấu chấm và tối đa 28 chữ số có nghĩa.
+    Evidence:
+      type: object
+      properties:
+        fileId: {$ref: '#/components/schemas/Uuid'}
+        captureOriginId: {$ref: '#/components/schemas/Uuid'}
+        originId: {$ref: '#/components/schemas/Uuid'}
+    Capture:
+      type: object
+      required: [latitude, longitude, accuracyMeters, capturedAt]
+      properties:
+        latitude: {type: number, minimum: -90, maximum: 90}
+        longitude: {type: number, minimum: -180, maximum: 180}
+        accuracyMeters: {type: number, minimum: 0, maximum: 60}
+        capturedAt: {type: string, format: date-time}
+    Photo:
+      type: object
+      required: [fileId, captureOriginId]
+      properties:
+        fileId: {$ref: '#/components/schemas/Uuid'}
+        captureOriginId: {$ref: '#/components/schemas/Uuid'}
+        capturedAt: {type: [string, 'null'], format: date-time}
+        capture: {oneOf: [{$ref: '#/components/schemas/Capture'}, {type: 'null'}]}
+    MeasurementRule:
+      type: object
+      required: [code, requiredFields, units, ruleVersion]
+      properties:
+        code: {type: string}
+        requiredFields: {type: array, items: {type: string}, uniqueItems: true}
+        units: {type: object, additionalProperties: {type: string}}
+        ruleVersion: {type: integer, minimum: 1}
+    Measurements:
+      type: object
+      description: Bắt buộc theo measurementRules của M05. BE tự tính m³ ổ gà. Nứt dọc, ngang và xiên dùng lengthM và maxOpeningMm, ALLIGATOR_CRACK dùng areaM2.
+      properties:
+        lengthMm: {type: integer, minimum: 1, maximum: 2147483647}
+        widthMm: {type: integer, minimum: 1, maximum: 2147483647}
+        depthMm: {type: integer, minimum: 1, maximum: 2147483647}
+        lengthM: {$ref: '#/components/schemas/DecimalText'}
+        maxOpeningMm: {$ref: '#/components/schemas/DecimalText'}
+        areaM2: {$ref: '#/components/schemas/DecimalText', description: Diện tích nứt da cá sấu tính bằng m²., examples: ['2.125']}
+        volumeM3: {type: string, pattern: '^[0-9]+(\.[0-9]{1,9})?$'}
+        checklist: {type: object, additionalProperties: {type: [boolean, 'null']}}
+    ResultBatch:
+      type: object
+      required: [assignmentId, deviceId, snapshotId, revisionId, timeAnchorId, batchId, entries]
+      properties:
+        assignmentId: {$ref: '#/components/schemas/Uuid'}
+        deviceId: {$ref: '#/components/schemas/Uuid'}
+        snapshotId: {$ref: '#/components/schemas/Uuid'}
+        revisionId: {$ref: '#/components/schemas/Uuid'}
+        timeAnchorId: {$ref: '#/components/schemas/Uuid'}
+        batchId: {$ref: '#/components/schemas/Uuid'}
+        entries:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [clientResultId, kind, before]
+            properties:
+              clientResultId: {$ref: '#/components/schemas/Uuid'}
+              kind: {enum: [OBSERVATION, FAST_TRACK, VERIFICATION, NORMAL]}
+              code: {type: [string, 'null']}
+              defectId: {$ref: '#/components/schemas/NullableUuid'}
+              localDefectId: {$ref: '#/components/schemas/NullableUuid'}
+              verificationTargetId: {$ref: '#/components/schemas/NullableUuid'}
+              before: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/Photo'}}
+              after: {type: [array, 'null'], maxItems: 5, items: {$ref: '#/components/schemas/Photo'}}
+              point: {oneOf: [{$ref: '#/components/schemas/Capture'}, {type: 'null'}]}
+              measurements: {description: "NORMAL đã duyệt có thể bỏ số đo. Lỗi mới cần đo và Fast Track áp dụng quy tắc ghim.", oneOf: [{$ref: '#/components/schemas/Measurements'}, {type: 'null'}]}
+              outcome: {type: [string, 'null']}
+              note: {type: [string, 'null']}
+              round: {type: [integer, 'null']}
+              performedAt: {type: [string, 'null'], format: date-time}
+              finishedAt: {type: [string, 'null'], format: date-time}
+    BatchReceipts:
+      type: object
+      required: [batchId, receipts]
+      properties:
+        batchId: {$ref: '#/components/schemas/Uuid'}
+        receipts:
+          type: array
+          items:
+            type: object
+            required: [clientResultId, status]
+            properties:
+              clientResultId: {$ref: '#/components/schemas/Uuid'}
+              resultId: {$ref: '#/components/schemas/NullableUuid'}
+              defectId: {$ref: '#/components/schemas/NullableUuid'}
+              localDefectId: {$ref: '#/components/schemas/NullableUuid'}
+              status: {enum: [ACCEPTED, RETRY, REJECTED]}
+              code: {type: [string, 'null']}
+              issues:
+                type: array
+                items:
+                  type: object
+                  required: [section, field, reason]
+                  properties:
+                    section: {type: string}
+                    field: {type: string}
+                    reason: {type: string}
+              recoveryAction:
+                type: string
+                examples: [RETRY, REBUILD, CHECK_BEFORE_SOURCE]
+    Incident:
+      type: object
+      required: [incidentId, clientResultId, state, actions, version]
+      properties:
+        incidentId: {$ref: '#/components/schemas/Uuid'}
+        clientResultId: {$ref: '#/components/schemas/Uuid'}
+        defectId: {$ref: '#/components/schemas/NullableUuid'}
+        localDefectId: {$ref: '#/components/schemas/NullableUuid'}
+        verificationTargetId: {$ref: '#/components/schemas/NullableUuid'}
+        state: {enum: [OPEN, VERIFY_REQUIRED, REVIEW_REQUIRED, CONCLUDED, RECOVERED]}
+        reason: {type: string}
+        rejectionCode: {type: string}
+        decision: {type: [string, 'null']}
+        code: {type: string}
+        beforeLockProven: {type: boolean}
+        verificationAttemptId: {$ref: '#/components/schemas/NullableUuid'}
+        requestedAt: {type: [string, 'null'], format: date-time}
+        point:
+          type: [object, 'null']
+          properties:
+            latitude: {type: number}
+            longitude: {type: number}
+            accuracyMeters: {type: [number, 'null']}
+        conditionEvidence: {type: array, items: {$ref: '#/components/schemas/Evidence'}}
+        actions: {type: array, items: {type: string}}
+        version: {type: string}

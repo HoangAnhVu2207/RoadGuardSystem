@@ -91,6 +91,96 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
         Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
     }
 
+    [Fact]
+    public async Task SignedCurrentConditionRequiresFreshCaptureForOpenAttemptBeforeAdmission()
+    {
+        await using var db = fixture.CreateDbContext();
+        var device = Guid.NewGuid();
+        using var keys = OfflineDeviceKeys.Generate(Guid.NewGuid(), device.ToString("D"));
+        var seed = await SeedAsync(db, device, keys);
+        await ExecuteSchemaAsync(db, "RC4-PM11.schema.sql");
+        await ExecuteSchemaAsync(db, "RC4-PM11.schema.sql");
+        var requestedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var attemptId = Guid.NewGuid();
+        var incidentId = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO dbo.CrewTaskIncidents (Id, ProjectId, TaskId, AssignmentId, Round,
+                ClientResultId, LocalDefectId, DefectCode, State, Reason, RejectionCode, BeforeLockProven,
+                BeforeOriginIds, SourceIds, VerificationAttemptId, RequestedAt, [Version])
+            VALUES ({incidentId}, {seed.Project}, {seed.Task}, {seed.Capture.AssignmentId}, 1,
+                {seed.Capture.ClientResultId}, {Guid.NewGuid()}, 'POTHOLE', 'VERIFY_REQUIRED',
+                'EVIDENCE_LOST', 'photo_set_incomplete', 1, '[]', '[]', {attemptId}, {requestedAt}, 2)
+            """);
+
+        await using var factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString);
+        using var crew = await LoginAsync(factory, seed.CrewEmail);
+        var root = $"/api/v1/projects/{seed.Project}";
+        var syncPath = root + "/offline/sync";
+        var admissionPath = root + $"/crew-tasks/{seed.Task}/capture-admissions";
+
+        CrewTaskCaptureAdmissionInput Input(Guid id, DateTimeOffset at) =>
+            seed.Capture with { ClientResultId = id, OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(),
+                Purpose = "CURRENT_CONDITION", CapturedAt = at };
+
+        Task<HttpResponseMessage> SubmitSourceAsync(CrewTaskCaptureAdmissionInput input)
+        {
+            var capture = new CrewTaskCaptureDeclaration(input.RevisionId, input.TimeAnchorId, 1, input.ClientResultId,
+                input.CaptureOriginId, input.Purpose, input.CapturedAt, 10.77, 106.701, 60, "image/png", 1024, input.ChecksumSha256);
+            var operation = new OfflineOperationInput(3, input.OriginId, input.OriginId, "CREW_TASK_CAPTURE", seed.Crew,
+                input.DeviceId, input.SnapshotId, seed.Task, input.AssignmentId, "AQAAAAAAAAA=",
+                OfflineWorkflowEngine.CrewCaptureCoreHash(capture), [], null, CrewCapture: capture);
+            var batchId = Guid.NewGuid();
+            var manifest = OfflineWorkflowEngine.CanonicalManifest(seed.Project, batchId, seed.Registration,
+                [OfflineWorkflowEngine.Describe(operation)]);
+            return PostAsync(crew, syncPath, new OfflineSignedBatchInput(batchId, seed.Registration,
+                [operation], OfflinePackageAuthentication.SignClaim(manifest, keys)), Guid.NewGuid());
+        }
+
+        using var unbound = await SubmitSourceAsync(Input(seed.Capture.ClientResultId, requestedAt));
+        await AssertProblemAsync(unbound, HttpStatusCode.UnprocessableEntity, "invalid_origin");
+        using var stale = await SubmitSourceAsync(Input(attemptId, requestedAt.AddTicks(-1)));
+        await AssertProblemAsync(stale, HttpStatusCode.UnprocessableEntity, "invalid_origin");
+        Assert.Equal(0, await CountSourcesAsync(db, seed.Project));
+
+        var current = Input(attemptId, requestedAt);
+        using var accepted = await SubmitSourceAsync(current);
+        await ReadBodyAsync(accepted, HttpStatusCode.OK);
+        var admissionKey = Guid.NewGuid();
+        using var admitted = await PostAsync(crew, admissionPath, current, admissionKey);
+        var receipt = await ReadBodyAsync(admitted, HttpStatusCode.Created);
+
+        var upload = new { purpose = "CURRENT_CONDITION", projectId = seed.Project, targetId = seed.Task,
+            fileName = "current.png", mediaType = "image/png", sizeBytes = 1024, checksumSha256 = current.ChecksumSha256 };
+        var offlineUpload = new { admissionId = receipt.GetProperty("admissionId").GetGuid(), current.CaptureOriginId, upload };
+        using var direct = await PostAsync(crew, "/api/v1/uploads", upload, Guid.NewGuid());
+        await AssertProblemAsync(direct, HttpStatusCode.Forbidden, "access_forbidden");
+        using var created = await PostAsync(crew, "/api/v1/offline/uploads", offlineUpload, Guid.NewGuid());
+        var session = await ReadBodyAsync(created, HttpStatusCode.Created);
+        var uploadPath = $"/api/v1/uploads/{session.GetProperty("id").GetGuid()}";
+        var filePath = $"/api/v1/files/{session.GetProperty("fileId").GetGuid()}";
+        using var manager = await LoginAsync(factory, seed.ManagerEmail);
+        using var managerSession = await manager.GetAsync(uploadPath);
+        using var managerFile = await manager.GetAsync(filePath);
+        await AssertProblemAsync(managerSession, HttpStatusCode.Forbidden, "access_forbidden");
+        await AssertProblemAsync(managerFile, HttpStatusCode.Forbidden, "access_forbidden");
+        using var ownSession = await crew.GetAsync(uploadPath);
+        await ReadBodyAsync(ownSession, HttpStatusCode.OK);
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE dbo.CrewTaskIncidents SET State='REVIEW_REQUIRED' WHERE Id={incidentId}
+            """);
+        using var closedSession = await crew.GetAsync(uploadPath);
+        await AssertProblemAsync(closedSession, HttpStatusCode.Forbidden, "access_forbidden");
+        using var afterClose = await SubmitSourceAsync(Input(attemptId, requestedAt));
+        await AssertProblemAsync(afterClose, HttpStatusCode.UnprocessableEntity, "invalid_origin");
+        using var lateAdmission = await PostAsync(crew, admissionPath, current, Guid.NewGuid());
+        await AssertProblemAsync(lateAdmission, HttpStatusCode.UnprocessableEntity, "invalid_origin");
+        using var replay = await PostAsync(crew, admissionPath, current, admissionKey);
+        Assert.Equal(receipt.GetProperty("admissionId").GetGuid(),
+            (await ReadBodyAsync(replay, HttpStatusCode.Created)).GetProperty("admissionId").GetGuid());
+        Assert.Equal(1, await CountSourcesAsync(db, seed.Project));
+    }
+
     private static Task<int> CountSourcesAsync(RoadGuardDbContext db, Guid project) =>
         db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM dbo.CrewTaskCaptureSources WHERE ProjectId={project}").SingleAsync();
 

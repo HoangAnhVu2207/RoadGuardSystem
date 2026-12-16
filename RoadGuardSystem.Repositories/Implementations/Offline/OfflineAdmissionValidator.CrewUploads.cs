@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.BusinessObjects.Inspections;
+using RoadGuardSystem.Repositories.Implementations.Inspections;
 using RoadGuardSystem.Repositories.Files;
 using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Repositories.Integration;
@@ -15,6 +17,9 @@ public sealed partial class OfflineAdmissionValidator
         public Guid SourceId { get; set; }
         public Guid ProjectId { get; set; }
         public Guid TaskId { get; set; }
+        public Guid AssignmentId { get; set; }
+        public int Round { get; set; }
+        public Guid ClientResultId { get; set; }
         public Guid CaptureOriginId { get; set; }
         public Guid CrewId { get; set; }
         public Guid? FileId { get; set; }
@@ -36,7 +41,7 @@ public sealed partial class OfflineAdmissionValidator
     {
         if (!await HasCrewUploadStorageAsync(db, token)) return null;
         return await db.Database.SqlQuery<CrewUploadBinding>($"""
-            SELECT a.Id AS AdmissionId, s.Id AS SourceId, s.ProjectId, s.TaskId, s.CaptureOriginId, s.CrewId,
+            SELECT a.Id AS AdmissionId, s.Id AS SourceId, s.ProjectId, s.TaskId, s.AssignmentId, s.Round, s.ClientResultId, s.CaptureOriginId, s.CrewId,
                 u.FileId, s.Purpose, s.MediaType, s.ChecksumSha256, s.SizeBytes, s.CapturedAt
             FROM dbo.CrewTaskCaptureUploads u
             JOIN dbo.CrewTaskCaptureAdmissions a ON a.Id=u.AdmissionId
@@ -62,8 +67,8 @@ public sealed partial class OfflineAdmissionValidator
                 (m.ValidTo == null || m.ValidTo >= today), token))
             throw new OfflineAdmissionRejectedException(403, "access_forbidden");
 
-        return await _context.Database.SqlQuery<CrewUploadBinding>($"""
-            SELECT a.Id AS AdmissionId, s.Id AS SourceId, s.ProjectId, s.TaskId, s.CaptureOriginId, s.CrewId,
+        var binding = await _context.Database.SqlQuery<CrewUploadBinding>($"""
+            SELECT a.Id AS AdmissionId, s.Id AS SourceId, s.ProjectId, s.TaskId, s.AssignmentId, s.Round, s.ClientResultId, s.CaptureOriginId, s.CrewId,
                 u.FileId, s.Purpose, s.MediaType, s.ChecksumSha256, s.SizeBytes, s.CapturedAt
             FROM dbo.CrewTaskCaptureAdmissions a WITH (HOLDLOCK)
             JOIN dbo.CrewTaskCaptureSources s ON s.Id=a.SourceId
@@ -85,6 +90,12 @@ public sealed partial class OfflineAdmissionValidator
                      WHERE result.ProjectId=s.ProjectId AND result.TaskId=s.TaskId AND result.AssignmentId=s.AssignmentId
                        AND result.Round=s.Round AND result.ClientResultId=s.ClientResultId)))
             """).SingleOrDefaultAsync(token) ?? throw new OfflineAdmissionRejectedException(403, "access_forbidden");
+        if (needsOpenResult && binding.Purpose == CrewTaskCaptureDeclaration.CurrentConditionPurpose &&
+            (!await CrewIncidentCaptureScope.HasSchemaAsync(_context, token) ||
+             !await CrewIncidentCaptureScope.IsOpenAttemptAsync(_context, project, task, binding.AssignmentId,
+                 binding.Round, binding.ClientResultId, binding.CapturedAt, token)))
+            throw new OfflineAdmissionRejectedException(403, "access_forbidden");
+        return binding;
     }
 
     private static void VerifyCrewUploadDeclaration(CrewUploadBinding binding, UploadCreatePersistenceRequest upload)

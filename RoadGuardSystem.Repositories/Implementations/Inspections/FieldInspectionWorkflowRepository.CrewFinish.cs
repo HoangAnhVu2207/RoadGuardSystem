@@ -16,6 +16,8 @@ public sealed partial class FieldInspectionWorkflowRepository
         if (round < 1 || round > task.Round || input.BatchId == Guid.Empty) Deny(400, "validation_error");
         if (task.AcceptedAt is null) Deny(409, "assignment_revoked");
 
+        var incidents = await ReadCrewIncidentsAsync(task, round, ct);
+        var concluded = task.Kind == "NORMAL" ? [] : incidents.Where(row => row.State == "CONCLUDED").ToArray();
         var normalRound = await ReadCrewNormalRoundAsync(task, round, ct);
         var rows = await CrewResults(task, round).OrderBy(row => row.Id).ToArrayAsync(ct);
         var batches = CrewBatches(task, round);
@@ -28,10 +30,10 @@ public sealed partial class FieldInspectionWorkflowRepository
         var nextRound = normalRound is not null && round < task.Round ? round + 1 : (int?)null;
         return new(200, Value: new
         {
-            TaskId = task.Id, ReceivedIds = rows.Select(row => row.Id).ToArray(),
-            PendingDefectIds = pending is null ? MissingCrewDefects(scope, rows) :
+            TaskId = task.Id, ReceivedIds = rows.Select(row => row.Id).Concat(concluded.Select(row => row.Id)).ToArray(),
+            PendingDefectIds = pending is null ? MissingCrewDefects(scope, rows, concluded) :
                 pending.Where(item => item.Kind == "NORMAL").Select(item => item.DefectId).ToArray(),
-            PendingVerificationTargetIds = task.Kind == "FIELD" ? MissingCrewTargets(scope, rows) :
+            PendingVerificationTargetIds = task.Kind == "FIELD" ? MissingCrewTargets(scope, rows, concluded) :
                 pending?.Where(item => item.Kind == "VERIFICATION").Select(item => item.PointId!.Value).ToArray() ?? [],
             RequiredResultIds = received,
             ReworkDefectIds = normalRound?.Items.Where(item => item.Kind == "NORMAL" && item.PreviousAttemptId.HasValue)
@@ -43,6 +45,7 @@ public sealed partial class FieldInspectionWorkflowRepository
             RoundDueAt = normalRound?.Row.DueAt ?? task.EndsAt,
             Timing = normalRound?.Row.Timing is { } timing ? Decode<CrewResultTiming>(timing) : null,
             History = rows.Select(row => new { ResultId = row.Id, Timing = ExistingCrewReceipt(row).Timing }),
+            Incidents = incidents.Select(row => CrewIncidentView(row, command.Role, task.Status == CrewTaskState.Accepted && round == task.Round)),
             task.AssignmentId, Round = round, Batches = batchRows.Select(b => new
             {
                 b.BatchId, Decode<CrewBatchView>(b.Outcome).Receipts
@@ -68,6 +71,9 @@ public sealed partial class FieldInspectionWorkflowRepository
             Deny(422, "validation_error");
         if (normal && normalInput!.Round != task.Round) Deny(409, missingCode);
 
+        var incidents = await ReadCrewIncidentsAsync(task, task.Round, ct);
+        if (incidents.Any(row => row.Open)) Deny(409, missingCode);
+        var concluded = normal ? [] : incidents.Where(row => row.State == "CONCLUDED").ToArray();
         var scope = Decode<CrewTaskScope>(task.WorkScope);
         var normalRound = await ReadCrewNormalRoundAsync(task, task.Round, ct);
         var rows = await CrewResults(task, task.Round).ToArrayAsync(ct);
@@ -80,17 +86,19 @@ public sealed partial class FieldInspectionWorkflowRepository
         else
         {
             if (normal) rows = rows.Where(row => row.Kind == "NORMAL").ToArray();
-            if (MissingCrewDefects(scope, rows).Length != 0 || MissingCrewTargets(scope, rows).Length != 0)
+            if (MissingCrewDefects(scope, rows, concluded).Length != 0 || MissingCrewTargets(scope, rows, concluded).Length != 0)
                 Deny(409, missingCode);
         }
-        if (ids.Length != rows.Length || !ids.ToHashSet().SetEquals(rows.Select(row => row.Id)))
+        var expectedIds = rows.Select(row => row.Id).Concat(concluded.Select(row => row.Id)).ToArray();
+        if (ids.Length != expectedIds.Length || !ids.ToHashSet().SetEquals(expectedIds))
             Deny(409, missingCode);
-        if ((normal || fieldInput?.ZeroFindings != true) && rows.Length == 0 ||
-            fieldInput?.ZeroFindings == true && (task.Kind != "SURVEY" || rows.Length != 0))
+        if ((normal || fieldInput?.ZeroFindings != true) && expectedIds.Length == 0 ||
+            fieldInput?.ZeroFindings == true && (task.Kind != "SURVEY" || expectedIds.Length != 0))
             Deny(409, missingCode);
 
         var provenFinishes = rows.Select(row => ExistingCrewReceipt(row).Timing?.FinishedAt).ToArray();
-        var provenFinish = rows.Length != 0 && provenFinishes.All(value => value.HasValue) && provenFinishes.Max() == finishedAt
+        var provenFinish = concluded.Length == 0 && rows.Length != 0 && provenFinishes.All(value => value.HasValue) &&
+            provenFinishes.Max() == finishedAt
             ? finishedAt : null;
         var timing = CrewTiming(normalRound?.Row.DueAt ?? task.EndsAt, provenFinish, now,
             string.IsNullOrWhiteSpace(reason) ? null : reason.Trim());
@@ -119,11 +127,15 @@ public sealed partial class FieldInspectionWorkflowRepository
         return new(200, Value: payload, Version: task.Tag, ResourceId: task.Id);
     }
 
-    private static Guid[] MissingCrewTargets(CrewTaskScope scope, CrewSyncedRow[] rows) =>
-        scope.Targets.Where(target => !rows.Any(row => row.VerificationTargetId == target.PointId))
+    private static Guid[] MissingCrewTargets(CrewTaskScope scope, CrewSyncedRow[] rows, CrewIncidentRow[]? concluded = null) =>
+        scope.Targets.Where(target => !rows.Any(row => row.VerificationTargetId == target.PointId) &&
+            concluded?.Any(row => row.VerificationTargetId == target.PointId) != true)
             .Select(target => target.PointId).ToArray();
 
-    private static Guid[] MissingCrewDefects(CrewTaskScope scope, CrewSyncedRow[] rows) =>
-        scope.Defects.Where(defect => !rows.Any(row => row.DefectId == defect.DefectId))
+    private static Guid[] MissingCrewDefects(CrewTaskScope scope, CrewSyncedRow[] rows, CrewIncidentRow[]? concluded = null) =>
+        scope.Defects.Where(defect => !rows.Any(row => row.DefectId == defect.DefectId &&
+            (scope.MeasurementRules is null || row.Kind == "FAST_TRACK" || row.Kind == "OBSERVATION" &&
+             (!Decode<JsonElement>(row.ResultJson).TryGetProperty("outcome", out var outcome) || outcome.GetString() != "NO_DEFECT"))) &&
+            concluded?.Any(row => row.DefectId == defect.DefectId) != true)
             .Select(defect => defect.DefectId).ToArray();
 }

@@ -1,7 +1,9 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Offline;
+using RoadGuardSystem.Repositories.Implementations.Inspections;
 using RoadGuardSystem.Repositories.Offline;
 
 namespace RoadGuardSystem.Repositories.Implementations.Offline;
@@ -117,6 +119,12 @@ public sealed partial class OfflineWorkflowRepository
                           AND AssignmentId={operation.AssignmentId} AND Round={capture.Round}
                           AND ClientResultId={capture.ClientResultId}
                         """).AnyAsync(token))
+                    throw new OfflineAdmissionRejectedException(422, "invalid_origin");
+
+                if (capture.Purpose == CrewTaskCaptureDeclaration.CurrentConditionPurpose &&
+                    (!await CrewIncidentCaptureScope.HasSchemaAsync(db, token) ||
+                     !await CrewIncidentCaptureScope.IsOpenAttemptAsync(db, command.ProjectId, operation.TaskId,
+                         operation.AssignmentId, capture.Round, capture.ClientResultId, capture.CapturedAt, token)))
                     throw new OfflineAdmissionRejectedException(422, "invalid_origin");
 
                 sourceId = Guid.NewGuid();

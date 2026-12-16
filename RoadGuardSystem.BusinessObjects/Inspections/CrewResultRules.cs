@@ -137,6 +137,13 @@ public static class CrewResultRules
         public bool Eligible => GpsValid && InsideEnds && DistanceMeters is double distance && !Beyond(distance, RouteLimitMeters);
     }
 
+    public static bool WithinEvidencePoint(CrewResultGps gps, CrewResultCoordinate anchor)
+    {
+        if (!ValidGps(gps) || !ValidCoordinate(anchor.Latitude, anchor.Longitude)) return false;
+        var distance = UnitVector.From(gps.Latitude, gps.Longitude).DistanceTo(UnitVector.From(anchor.Latitude, anchor.Longitude));
+        return !Beyond(distance, RouteLimitMeters);
+    }
+
     public static bool WithinPinnedRoute(CrewResultGps gps, IReadOnlyList<CrewResultCoordinate>? route)
         => AssessPinnedRoute(gps, route).Eligible;
 

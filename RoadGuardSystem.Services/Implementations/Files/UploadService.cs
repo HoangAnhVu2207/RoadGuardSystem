@@ -20,7 +20,7 @@ public sealed class UploadService : IUploadService
     private static readonly HashSet<string> Purposes = new(StringComparer.Ordinal)
     {
         "REPORT_PHOTO", "BEFORE", "AFTER", "MEASUREMENT", "SURVEY_VIDEO", "TELEMETRY", "ROUTE_SOURCE", "DOCUMENT",
-        UploadAdmissionPolicy.MaintenanceBasis, FieldDiscovery.PhotoPurpose
+        UploadAdmissionPolicy.MaintenanceBasis, FieldDiscovery.PhotoPurpose, CrewTaskCaptureDeclaration.CurrentConditionPurpose
     };
 
     private readonly IUploadRepository _repository;
@@ -59,9 +59,10 @@ public sealed class UploadService : IUploadService
         OfflineUploadCreateRequestDto request, string idempotencyKey, Guid? correlationId, CancellationToken cancellationToken = default)
     {
         if (request is null || request.AdmissionId == Guid.Empty || request.CaptureOriginId == Guid.Empty ||
-            request.Upload is null || request.Upload.TargetId is null || !IsFieldPurpose(request.Upload.Purpose) ||
+            request.Upload is null || request.Upload.TargetId is null ||
+            !(IsFieldPurpose(request.Upload.Purpose) || role == UserRoleCode.RepairCrew && IsIncidentPhoto(request.Upload.Purpose)) ||
             request.RestartUploadId == Guid.Empty || (request.RestartUploadId.HasValue &&
-                request.Upload.Purpose?.Trim().ToUpperInvariant() is not ("BEFORE" or "AFTER")) ||
+                request.Upload.Purpose?.Trim().ToUpperInvariant() is not ("BEFORE" or "AFTER" or CrewTaskCaptureDeclaration.CurrentConditionPurpose)) ||
             role is not (UserRoleCode.ProjectManager or UserRoleCode.RepairCrew)) return Task.FromResult(new UploadServiceResult(UploadServiceStatus.InvalidInput));
         return CreateCoreAsync(actorUserId, role, request.Upload, idempotencyKey, correlationId, request, cancellationToken);
     }
@@ -86,6 +87,7 @@ public sealed class UploadService : IUploadService
         }
 
         var purpose = request.Purpose.Trim().ToUpperInvariant();
+        if (offline is null && IsIncidentPhoto(purpose)) return new(UploadServiceStatus.Forbidden);
         var droneAccess = request.TargetId is Guid target
             ? await _repository.GetDroneUploadTargetAccessAsync(actorUserId, role, request.ProjectId.Value, target, purpose, cancellationToken)
             : DroneUploadAccess.Legacy;
@@ -299,7 +301,7 @@ public sealed class UploadService : IUploadService
         try
         {
             var stream = await _repository.OpenFileAsync(file.ObjectKey, cancellationToken);
-            if (webSession || IsSurveyPurpose(file.Purpose) || IsFieldPurpose(file.Purpose) || IsDiscoveryPhoto(file.Purpose) ||
+            if (webSession || IsSurveyPurpose(file.Purpose) || IsFieldPurpose(file.Purpose) || IsDiscoveryPhoto(file.Purpose) || IsIncidentPhoto(file.Purpose) ||
                 file.Purpose is "AI_FRAME" or "AI_REAL_FRAME")
             {
                 try
@@ -423,6 +425,7 @@ public sealed class UploadService : IUploadService
                     mutation && requireActiveTask, cancellationToken);
         if (IsFieldPurpose(purpose)) return targetId is Guid fieldTask &&
             await _repository.IsCurrentFieldActorAsync(actorUserId, role, scopedProjectId, fieldTask, purpose!.Trim().ToUpperInvariant(), mutation && requireActiveTask, cancellationToken);
+        if (IsIncidentPhoto(purpose)) return false;
         if (!IsSurveyPurpose(purpose)) return true;
         if (!mutation && role is UserRoleCode.Supervisor or UserRoleCode.ProjectManager) return true;
         return role == UserRoleCode.DroneOperator && targetId is { } taskId &&
@@ -434,6 +437,9 @@ public sealed class UploadService : IUploadService
             session.OwnerUserId == actor;
 
     private static bool IsFieldPurpose(string? purpose) => purpose?.Trim().ToUpperInvariant() is "BEFORE" or "AFTER" or "MEASUREMENT";
+
+    private static bool IsIncidentPhoto(string? purpose) =>
+        string.Equals(purpose?.Trim(), CrewTaskCaptureDeclaration.CurrentConditionPurpose, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsDiscoveryPhoto(string? purpose) =>
         string.Equals(purpose?.Trim(), FieldDiscovery.PhotoPurpose, StringComparison.OrdinalIgnoreCase);

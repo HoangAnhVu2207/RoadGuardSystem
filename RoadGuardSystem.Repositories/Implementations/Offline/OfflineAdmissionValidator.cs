@@ -496,6 +496,8 @@ public sealed partial class OfflineAdmissionValidator : IOfflineFieldAdmissionVa
             return new(crew.ProjectId, crew.TaskId, crew.AdmissionId, crew.SourceId, crew.CaptureOriginId,
                 crew.CrewId, crew.CrewId, null, crew.ChecksumSha256, crew.Purpose, crew.MediaType, crew.CapturedAt, "{}");
         }
+        if (request.Upload.Purpose == CrewTaskCaptureDeclaration.CurrentConditionPurpose)
+            throw new OfflineAdmissionRejectedException(403, "access_forbidden");
         var admission = await _context.Set<OfflineOperationAdmission>().FromSqlInterpolated(
             $"SELECT * FROM [OfflineOperationAdmissions] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={request.AdmissionId} AND [ProjectId]={request.ProjectId}")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken)
@@ -583,6 +585,8 @@ public sealed partial class OfflineAdmissionValidator : IOfflineFieldAdmissionVa
             await VerifyCommittedCrewUploadAsync(crew, request.Upload, fileId, uploadSessionId, cancellationToken);
             return;
         }
+        if (request.Upload.Purpose == CrewTaskCaptureDeclaration.CurrentConditionPurpose)
+            throw new OfflineAdmissionRejectedException(403, "access_forbidden");
         var admission = await _context.Set<OfflineOperationAdmission>().FromSqlInterpolated(
             $"SELECT * FROM [OfflineOperationAdmissions] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={request.AdmissionId} AND [ProjectId]={request.ProjectId}")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken)

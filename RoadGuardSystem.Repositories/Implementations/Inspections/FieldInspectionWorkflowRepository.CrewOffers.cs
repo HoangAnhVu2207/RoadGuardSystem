@@ -13,27 +13,42 @@ public sealed partial class FieldInspectionWorkflowRepository
     private async Task<CrewTaskResponse> CreateCrewTaskAsync(CrewTaskCommand command, CrewTaskDraftInput input,
         DateTimeOffset now, CancellationToken ct)
     {
+        if (input.Kind == "MEASURE")
+        {
+            if (input.DefectIds is not { Length: > 0 })
+                throw new CrewTaskValidation(422, "validation_error", [new("defects", "defectIds", "empty")]);
+            var duplicates = input.DefectIds.GroupBy(id => id).Where(group => group.Count() > 1)
+                .Select(group => group.Key).Order().Select(id => DefectIssue(id, "duplicate")).ToArray();
+            if (duplicates.Length != 0) throw new CrewTaskValidation(422, "validation_error", duplicates);
+            if (input.DefectIds.Contains(Guid.Empty))
+                throw new CrewTaskValidation(422, "validation_error", [new("defects", "defectIds", "out_of_scope")]);
+        }
+
         var correctScope = input.Kind switch
         {
-            "SURVEY" => input.DefectIds is { Length: 0 } && input.VerificationTargets is { Length: 0 },
-            "MEASURE" => input.DefectIds is { Length: > 0 } && input.VerificationTargets is { Length: 0 },
+            "SURVEY" or "MEASURE" => input.DefectIds is not null && (input.Kind == "MEASURE" || input.DefectIds.Length == 0) &&
+                input.VerificationTargets is { Length: 0 },
             "FIELD" => input.DefectIds is { Length: 0 } && input.VerificationTargets is { Length: > 0 },
             _ => false
         };
-        if (!correctScope || input.EndsAt <= now || input.RouteId == Guid.Empty ||
-            input.DefectIds.Any(id => id == Guid.Empty) || input.DefectIds.Distinct().Count() != input.DefectIds.Length ||
-            input.VerificationTargets.Any(t => t is null || t.PointId == Guid.Empty) ||
+        if (!correctScope || input.VerificationTargets.Any(t => t is null || t.PointId == Guid.Empty) ||
             input.VerificationTargets.Select(t => t.PointId).Distinct().Count() != input.VerificationTargets.Length)
             Deny(422, "validation_error");
+        if (input.EndsAt <= now)
+            throw new CrewTaskValidation(422, "validation_error", [new("schedule", "endsAt", "deadline_elapsed")]);
+        if (input.RouteId == Guid.Empty)
+            throw new CrewTaskValidation(422, "validation_error", [new("route", "routeId", "route_unavailable")]);
 
         var project = command.ProjectId!.Value;
         if (!await ProjectFastTrackPolicySql.HasSchemaAsync(db, ct)) Deny(503, "service_unavailable");
         if ((await ProjectFastTrackPolicySql.StateAsync(db, project, now, ct)).Policy is null)
-            Deny(409, "policy_incomplete");
+            throw new CrewTaskValidation(409, "policy_incomplete", [new("policy", "expectedRevisionId", "policy_incomplete")]);
         var route = await CrewTaskRouteResolver.ReadAsync(db, project, input.RouteId, ct);
-        if (route is null) Deny(422, "invalid_scope");
-        if (!route.SourceCurrent) Deny(409, "geometry_version_mismatch");
-        var scope = await ResolveCrewScopeAsync(project, route, input, ct);
+        if (route is null)
+            throw new CrewTaskValidation(422, "invalid_scope", [new("route", "routeId", "route_unavailable")]);
+        if (!route.SourceCurrent)
+            throw new CrewTaskValidation(409, "geometry_version_mismatch", [new("route", "geometryVersion", "geometry_changed")]);
+        var scope = await ResolveCrewScopeAsync(project, route, input, ct, now);
 
         var task = new CrewTaskRow
         {
@@ -139,16 +154,33 @@ public sealed partial class FieldInspectionWorkflowRepository
 
     private async Task OfferToCrewAsync(CrewTaskRow task, CrewTaskAssignInput assignment, DateTimeOffset now, CancellationToken ct)
     {
-        if (task.Status != CrewTaskState.Draft || task.EndsAt <= now || assignment.ExpectedRevisionId == Guid.Empty ||
-            !await IsEligibleCrewAsync(task.ProjectId, assignment.CrewId, now, ct))
-            Deny(422, "validation_error");
+        if (task.Status != CrewTaskState.Draft)
+            throw new CrewTaskValidation(422, "validation_error", [new("task", "taskId", "not_draft")]);
+        if (task.EndsAt <= now)
+            throw new CrewTaskValidation(422, "validation_error", [new("schedule", "endsAt", "deadline_elapsed")]);
+        if (assignment.ExpectedRevisionId == Guid.Empty)
+            throw new CrewTaskValidation(422, "validation_error", [new("policy", "expectedRevisionId", "required")]);
+        if (!await IsEligibleCrewAsync(task.ProjectId, assignment.CrewId, now, ct))
+            throw new CrewTaskValidation(422, "validation_error", [new("crew", "crewId", "crew_ineligible")]);
 
         var route = await CrewTaskRouteResolver.ReadAsync(db, task.ProjectId, task.RouteId, ct);
-        if (route is null || route.WarrantyEndsAt <= now || route.Sections.All(section => section.WarrantyEndsAt <= now))
-            Deny(422, "validation_error");
-        if (!route.SourceCurrent) Deny(409, "geometry_version_mismatch");
-        // The form was built against these sections. A geometry revision requires a fresh scope.
-        if (JsonSerializer.Serialize(route, Json) != task.RouteSnapshot) Deny(422, "validation_error");
+        if (route is null)
+            throw new CrewTaskValidation(422, "validation_error", [new("route", "routeId", "route_unavailable")]);
+        if (route.WarrantyEndsAt <= now || route.Sections.All(section => section.WarrantyEndsAt <= now))
+            throw new CrewTaskValidation(422, "validation_error", [new("route", "routeId", "warranty_expired")]);
+        if (!route.SourceCurrent)
+            throw new CrewTaskValidation(409, "geometry_version_mismatch", [new("route", "geometryVersion", "geometry_changed")]);
+
+        var isMeasurement = task.Kind == "MEASURE";
+        var currentRoute = JsonSerializer.Serialize(route, Json);
+        var geometryChanged = isMeasurement
+            ? CrewRouteWithoutWarranty(route) != CrewRouteWithoutWarranty(Decode<CrewTaskRouteSnapshot>(task.RouteSnapshot))
+            : currentRoute != task.RouteSnapshot;
+        if (geometryChanged)
+            throw new CrewTaskValidation(422, "validation_error", [new("route", "geometryVersion", "geometry_changed")]);
+        var scope = Decode<CrewTaskScope>(task.WorkScope);
+        if (isMeasurement)
+            await RevalidateMeasurementScopeAsync(task, scope, route, now, ct);
         if (await CrewRouteHolderAsync(task.ProjectId, task.RouteId, ct) is Guid holder)
             throw new CrewRouteBusy(holder);
 
@@ -156,13 +188,24 @@ public sealed partial class FieldInspectionWorkflowRepository
             INSERT INTO dbo.CrewTaskRouteHolds (ProjectId, RouteId, TaskId) VALUES ({task.ProjectId}, {task.RouteId}, {task.Id})
             """, ct);
         var pin = await ProjectFastTrackPolicyPins.AssignAsync(db, task.ProjectId, task.Id, assignment.ExpectedRevisionId, now, ct);
+        if (pin.Code is "policy_incomplete" or "stale_policy")
+            throw new CrewTaskValidation(409, pin.Code, [new("policy", "expectedRevisionId", pin.Code)]);
         if (pin.Code is not null) Deny(pin.Code == "service_unavailable" ? 503 : 409, pin.Code);
+        task.RouteSnapshot = currentRoute;
+        task.WorkScope = JsonSerializer.Serialize(scope with { MeasurementRules = CrewMeasurementRules.VersionOne() }, Json);
         task.State = "OFFERED";
         task.AssignmentId = Guid.NewGuid();
         task.CrewId = assignment.CrewId;
         task.RevisionId = assignment.ExpectedRevisionId;
         task.AssignedAt = now;
     }
+
+    private static string CrewRouteWithoutWarranty(CrewTaskRouteSnapshot route) =>
+        JsonSerializer.Serialize(route with
+        {
+            WarrantyEndsAt = default,
+            Sections = route.Sections.Select(s => s with { WarrantyEndsAt = default }).ToArray()
+        }, Json);
 
     private Task<bool> IsEligibleCrewAsync(Guid project, Guid crew, DateTimeOffset now, CancellationToken ct) =>
         CrewTaskRouteResolver.EligibleAssignees(db, project, UserRoleCode.RepairCrew, now).AnyAsync(x => x.Id == crew, ct);
@@ -184,7 +227,7 @@ public sealed partial class FieldInspectionWorkflowRepository
                 AssignmentId={task.AssignmentId}, RevisionId={task.RevisionId}, AssignedAt={task.AssignedAt},
                 AcceptedAt={task.AcceptedAt}, DeviceRegistrationId={task.DeviceRegistrationId}, DeviceId={task.DeviceId},
                 SnapshotId={task.SnapshotId}, TimeAnchorId={task.TimeAnchorId}, TransferCount={task.TransferCount},
-                Round={task.Round}, Timing={task.Timing}, [Version]={task.Version}
+                Round={task.Round}, Timing={task.Timing}, RouteSnapshot={task.RouteSnapshot}, WorkScope={task.WorkScope}, [Version]={task.Version}
             WHERE ProjectId={task.ProjectId} AND Id={task.Id} AND [Version]={previousVersion}
             """, ct) != 1)
             Deny(412, "concurrency_conflict");

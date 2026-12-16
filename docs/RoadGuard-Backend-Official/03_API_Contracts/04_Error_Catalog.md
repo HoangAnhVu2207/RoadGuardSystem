@@ -1,5 +1,20 @@
 # Backend error catalog
 
+## PM11 · Lỗi khi giao đo hoặc xử lý sự cố
+
+| HTTP hoặc biên nhận | Mã | Xử lý |
+| --- | --- | --- |
+| 409 | `task_scope_changed` | Giữ nháp, đọc `issues[]` và đánh dấu các dòng theo `defectId`. |
+| 409 | `route_busy` | Hiện tuyến đang giữ theo `heldByTaskId`, nếu có. |
+| 412 | `concurrency_conflict` | Đọc lại nhiệm vụ hoặc sự cố đúng loại rồi cập nhật ETag. |
+| M07 `REJECTED` | `validation_error` | Đọc `receipts[].issues[]` để sửa số đo hoặc loại. |
+| M07 `REJECTED` | `photo_set_incomplete` + `CHECK_BEFORE_SOURCE` | Đối soát bộ BEFORE. Trường hợp mất tệp vĩnh viễn, dùng nguồn đã ký để báo sự cố. |
+| 422 | `incident_source_unavailable`, `incident_lock_invalid` | Đối soát ID dòng, nguồn khóa trước và chữ ký. |
+| 409 | `incident_state_conflict`, `incident_location_unverified`, `incident_evidence_incomplete` | Tải W18/M08, kiểm đúng trạng thái, vị trí và bằng chứng của lượt xác minh. |
+| 409 | `results_missing`, `package_incomplete` | Đối chiếu M08 với phần thiếu và sự cố còn mở trước M09/M10. |
+
+[Bàn giao API PM11](../../handoff/2026-12-17-pm11/README.md)
+
 ## Kiểm GPS và validation giao việc
 
 | HTTP | `code` | Cách xử lý |

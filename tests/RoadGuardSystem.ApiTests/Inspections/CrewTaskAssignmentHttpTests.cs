@@ -25,7 +25,7 @@ using Xunit;
 
 namespace RoadGuardSystem.ApiTests.Inspections;
 
-public sealed class CrewTaskAssignmentHttpTests(AuthenticationSqlServerFixture fixture) : IClassFixture<AuthenticationSqlServerFixture>
+public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerFixture fixture) : IClassFixture<AuthenticationSqlServerFixture>
 {
     private static readonly DateOnly Since = new(2000, 1, 1);
 

@@ -34,7 +34,8 @@ public interface IDefectWorkflowRepository
 public sealed record RouteInventory(string Version, RouteDefectRow[] Rows);
 public sealed record RouteDefectRow(Guid Id, string Code, DefectSeverity Severity, DefectStatus Status,
     DateTimeOffset? ConfirmedAt, RouteDefectLocation? Point, Guid[] SourceIds, SourceFilePair[] Evidence, string Version,
-    Guid? AcceptedPackageId = null, Guid? PreviousDefectId = null, Guid? PriorPackageId = null, Guid? PriorAttemptId = null);
+    Guid? AcceptedPackageId = null, Guid? PreviousDefectId = null, Guid? PriorPackageId = null, Guid? PriorAttemptId = null,
+    string? MeasurementBlockReason = null);
 public sealed record RouteDefectLocation(decimal Latitude, decimal Longitude, decimal? AccuracyMeters);
 public sealed record SourceFilePair(Guid SourceId, Guid FileId);
 public sealed record PointSourceCommand(Guid Actor, Guid Project, Guid Route, string Expected, string Action,

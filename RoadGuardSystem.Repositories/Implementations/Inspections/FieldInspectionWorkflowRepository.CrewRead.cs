@@ -2,14 +2,12 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
-using RoadGuardSystem.BusinessObjects.Candidates;
 using RoadGuardSystem.Repositories.Implementations.Cases;
 using RoadGuardSystem.BusinessObjects.Inspections;
-using RoadGuardSystem.BusinessObjects.Reports;
+using RoadGuardSystem.BusinessObjects.Defects;
 using RoadGuardSystem.Repositories.Implementations.Repairs;
 using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.Repositories.Models.Huy01;
-using RoadGuardSystem.Repositories.Spatial;
 
 namespace RoadGuardSystem.Repositories.Implementations.Inspections;
 
@@ -61,6 +59,7 @@ public sealed partial class FieldInspectionWorkflowRepository
                         .ToArray() ?? [],
                     ValidUntil = task.EndsAt, DeviceId = deviceId, task.SnapshotId, task.TimeAnchorId, ServerTime = task.AcceptedAt,
                     EvidenceRefs = scope.Evidence.Concat(normalEvidence).Distinct().ToArray(),
+                    scope.MeasurementRules,
                     PhotoRules = new { ObservationMin = 3, MeasurementMin = 3, RepairBeforeMin = 3, RepairAfterMin = 3,
                         ObservationMax = 5, MeasurementMax = 5, RepairBeforeMax = 5, RepairAfterMax = 5,
                         SameVisitBeforeReuse = true, AllowPostSealAdditions = false },
@@ -85,7 +84,8 @@ public sealed partial class FieldInspectionWorkflowRepository
                         (!IsB5NormalTask(task) || !(await ReadCrewNormalSourceEvidenceAsync(task, ct)).Any(e => e.FileId == fileId)))
                         Deny(404, "not_found");
                 }
-                else if (!await HasCrewResultEvidenceAsync(task, fileId, command.Role, ct))
+                else if (!await HasCrewResultEvidenceAsync(task, fileId, command.Role, ct) &&
+                    !(command.Role == UserRoleCode.ProjectManager && await HasCrewIncidentEvidenceAsync(task, fileId, ct)))
                     Deny(404, "not_found");
                 var file = await CrewEvidenceFiles(task.ProjectId).SingleOrDefaultAsync(x => x.FileId == fileId, ct);
                 if (file is null) Deny(404, "not_found");
@@ -106,10 +106,16 @@ public sealed partial class FieldInspectionWorkflowRepository
                         ? await CrewResults(task, task.Round).ToArrayAsync(ct)
                         : [];
                     var activeRound = await ReadCrewNormalRoundAsync(task, task.Round, ct);
-                    view["pendingCount"] = activeRound is null
-                        ? MissingCrewDefects(scope, rows).Length +
-                            scope.Targets.Count(target => !rows.Any(row => row.VerificationTargetId == target.PointId))
-                        : activeRound.Items.Count(item => !rows.Any(row => MatchesCrewNormalReceipt(item, row)));
+                    var incidents = await ReadCrewIncidentsAsync(task, task.Round, ct);
+                    var concluded = incidents.Where(row => row.State == "CONCLUDED").ToArray();
+                    var pendingIds = activeRound is null
+                        ? MissingCrewDefects(scope, rows, concluded).Concat(MissingCrewTargets(scope, rows, concluded))
+                        : activeRound.Items.Where(item => !rows.Any(row => MatchesCrewNormalReceipt(item, row)))
+                            .Select(item => item.PointId ?? item.DefectId);
+                    view["pendingCount"] = pendingIds.Concat(incidents.Where(row => row.Open)
+                        .Select(row => row.VerificationTargetId ?? row.DefectId ?? row.Id)).Distinct().Count();
+                    if (command.Role == UserRoleCode.ProjectManager)
+                        view["incidents"] = await ReadCrewIncidentPmViewsAsync(task, incidents, ct);
                     view["history"] = await db.Database.SqlQuery<CrewEventRow>($"""
                         SELECT [Version], ActorId, CrewId, AssignmentId, Action, OccurredAt, Detail
                         FROM dbo.CrewTaskEvents WHERE ProjectId={task.ProjectId} AND TaskId={task.Id}
@@ -263,47 +269,44 @@ public sealed partial class FieldInspectionWorkflowRepository
     }
 
     private async Task<CrewTaskScope> ResolveCrewScopeAsync(Guid project, CrewTaskRouteSnapshot route, CrewTaskDraftInput input,
-        CancellationToken ct)
+        CancellationToken ct, DateTimeOffset? checkedAt = null)
     {
-        var evidence = new List<CrewTaskEvidence>();
-        var defects = new List<CrewTaskDefect>();
-        var targets = new List<CrewTaskTarget>();
         var sections = route.Sections.Select(s => s.RoadSectionVersionId).ToArray();
         if (input.DefectIds.Length != 0)
         {
-            var rows = await db.Defects.AsNoTracking().Where(d => d.ProjectId == project && input.DefectIds.Contains(d.Id) &&
-                d.RoadSectionVersionId.HasValue && sections.Contains(d.RoadSectionVersionId.Value) &&
-                (d.Status == DefectStatus.Open || d.Status == DefectStatus.Verified)).ToArrayAsync(ct);
-            if (rows.Length != input.DefectIds.Length) Deny(422, "invalid_scope");
-            foreach (var defect in rows)
+            var ids = input.DefectIds.Order().ToArray();
+            var measuring = input.Kind == "MEASURE";
+            Dictionary<Guid, Defect> rows;
+            if (measuring)
             {
-                if (defect.Geometry is not NetTopologySuite.Geometries.Point point || point.IsEmpty ||
-                    Wgs84DisplayProjection.Coordinates(point.Coordinate, point.SRID) is not { } position)
-                    throw new Denied(422, "invalid_scope");
-                var reportIds = await db.SourceDecisions.AsNoTracking()
-                    .Where(d => d.ProjectId == project && d.TargetDefectId == defect.Id && d.Source.Kind == CandidateSourceKind.Report &&
-                        !db.SourceDecisions.Any(next => next.SupersedesDecisionId == d.Id))
-                    .Select(d => d.Source.Id).Distinct().ToArrayAsync(ct);
-                var sourceReports = await db.Reports.AsNoTracking().AsSplitQuery().Include(r => r.OriginalEvidence)
-                    .Include(r => r.Supplements).ThenInclude(s => s.Evidence).Where(r => reportIds.Contains(r.Id)).ToArrayAsync(ct);
-                var defectPhotos = sourceReports.SelectMany(r => r.OriginalEvidence.Concat(r.Supplements.SelectMany(s => s.Evidence)))
-                    .Where(e => e.VerificationState == EvidenceVerificationState.Verified).Select(e => new CrewTaskEvidence(e.FileId, e.Id)).ToList();
-                if (await ReporterVerificationPoint.IsAvailableAsync(db, ct))
-                {
-                    var points = await db.Set<RoadGuardSystem.BusinessObjects.Defects.PointDefectLink>().Where(x =>
-                        x.ProjectId == project && x.RouteId == route.RouteId && x.DefectId == defect.Id && x.EndedAt == null)
-                        .Select(x => x.PointId).ToArrayAsync(ct);
-                    if (points.Length > 0)
-                        defectPhotos.AddRange((await B4FieldSources.ReadAsync(db, project, points, ct))
-                            .Where(x => x.BlockedReason is null && x.DefectId == defect.Id)
-                            .SelectMany(x => x.Evidence.Select(e => new CrewTaskEvidence(e.FileId, x.SourceId))));
-                }
-                evidence.AddRange(defectPhotos);
-                defects.Add(new(defect.Id, defect.DefectTypeCode, new(position[1], position[0], null),
-                    defectPhotos.Select(p => p.FileId).Distinct().ToArray(), defect.Severity.ToString().ToUpperInvariant()));
+                var eligible = await ReadMeasurementDefectsAsync(project, route, ids, checkedAt ?? clock.GetUtcNow(), null, ct);
+                if (eligible.Issues.Length != 0) throw new CrewTaskValidation(422, "invalid_scope", eligible.Issues);
+                rows = eligible.Rows;
             }
+            else
+            {
+                rows = await db.Defects.AsNoTracking().Where(d => d.ProjectId == project && ids.Contains(d.Id) &&
+                        d.RoadSectionVersionId.HasValue && sections.Contains(d.RoadSectionVersionId.Value) &&
+                        (d.Status == DefectStatus.Open || d.Status == DefectStatus.Verified)).ToDictionaryAsync(d => d.Id, ct);
+                if (rows.Count != ids.Length || rows.Values.Any(row => CrewMeasurementScopeReader.Point(row) is null))
+                    Deny(422, "invalid_scope");
+            }
+
+            var photos = await ReadScopedDefectEvidenceAsync(project, route, ids, measuring, ct);
+            var defects = ids.Select(id =>
+            {
+                var row = rows[id];
+                return new CrewTaskDefect(id, row.DefectTypeCode, CrewMeasurementScopeReader.Point(row)!,
+                    photos[id].Select(p => p.FileId).Distinct().Order().ToArray(), row.Severity.ToString().ToUpperInvariant());
+            }).ToArray();
+            var stamp = measuring ? defects.Select(d => new CrewMeasurementDefectStamp(
+                d.DefectId, rows[d.DefectId].RoadSectionVersionId!.Value, rows[d.DefectId].Status, d.Code, d.Point,
+                d.Severity, d.PhotoFileIds)).ToArray() : null;
+            return new(defects, [], photos.SelectMany(group => group).DistinctBy(e => e.FileId).ToArray(), stamp);
         }
 
+        var evidence = new List<CrewTaskEvidence>();
+        var targets = new List<CrewTaskTarget>();
         var centerline = route.Centerline.Select(p => new CrewResultCoordinate(p[1], p[0])).ToArray();
         foreach (var target in input.VerificationTargets)
         {
@@ -326,6 +329,6 @@ public sealed partial class FieldInspectionWorkflowRepository
             evidence.AddRange(anchor.Evidence);
         }
 
-        return new(defects.ToArray(), targets.ToArray(), evidence.DistinctBy(e => e.FileId).ToArray());
+        return new([], targets.ToArray(), evidence.DistinctBy(e => e.FileId).ToArray());
     }
 }

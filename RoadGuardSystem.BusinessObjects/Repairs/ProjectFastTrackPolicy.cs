@@ -24,6 +24,7 @@ public sealed record ProjectFastTrackPolicyRevision(Guid RevisionId, int Revisio
     IReadOnlyList<ProjectFastTrackPolicyRule> Rules, IReadOnlyList<ProjectFastTrackPolicyMethod> Methods, DateTimeOffset? ValidUntil);
 
 public sealed record ProjectFastTrackMeasurements(int? LengthMm = null, int? WidthMm = null, int? DepthMm = null,
-    string? LengthM = null, string? MaxOpeningMm = null, string? VolumeM3 = null, IReadOnlyDictionary<string, bool?>? Checklist = null);
+    string? LengthM = null, string? MaxOpeningMm = null, string? VolumeM3 = null, IReadOnlyDictionary<string, bool?>? Checklist = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AreaM2 = null);
 
 public sealed record ProjectFastTrackEvaluation(bool Eligible, string Reason, string? VolumeM3 = null);

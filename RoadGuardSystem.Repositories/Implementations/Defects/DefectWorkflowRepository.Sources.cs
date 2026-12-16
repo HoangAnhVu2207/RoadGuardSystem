@@ -53,13 +53,14 @@ public sealed partial class DefectWorkflowRepository
                 d.Status == DefectStatus.Resolved || d.Status == DefectStatus.Closed))
             .OrderBy(d => d.Id).Select(d => new { Defect = d, Version = EF.Property<byte[]>(d, "RowVersion") }).ToArrayAsync(token);
         var ids = defects.Select(d => d.Defect.Id).ToArray();
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
+        var activeCodes = await CrewMeasurementScopeReader.ActiveCodesAsync(db, token);
+        var pendingReview = await CrewMeasurementScopeReader.PendingReviewAsync(db, project, ids, token);
         var dates = await db.AuditLogs.AsNoTracking().Where(a => ids.Contains(a.EntityId) && a.EntityType == "Defect" &&
                 (a.EventType == "defect_verified" || a.EventType == "defect_verified_field"))
             .GroupBy(a => a.EntityId).Select(g => new { Id = g.Key, At = g.Min(a => a.OccurredAtUtc) })
             .ToDictionaryAsync(a => a.Id, a => a.At, token);
-        var frames = new List<AcceptedAiFrame>();
-        foreach (var section in sections)
-            frames.AddRange(await CandidateDecisionRepository.AcceptedMissionFramesAsync(db, project, section, token));
+        var frames = await CandidateDecisionRepository.AcceptedMissionFramesAsync(db, project, sections, token);
         var fieldGroups = fields.Where(f => f.BlockedReason is null && f.DefectId.HasValue).ToLookup(f => f.DefectId!.Value);
         var frameGroups = frames.OrderBy(f => f.SourceId).ToLookup(f => f.DefectId);
         var fastTrackGroups = (await NormalFastTrackSources.ReadAsync(db, project, route, ids, token)).ToLookup(source => source.DefectId);
@@ -92,7 +93,8 @@ public sealed partial class DefectWorkflowRepository
             var confirmed = dates.TryGetValue(d.Id, out var auditDate) ? auditDate : d.ReportedAt;
             rows.Add(new(d.Id, d.DefectTypeCode, d.Severity, d.Status, confirmed, location,
                 refs.Select(x => x.SourceId).Distinct().ToArray(), refs, version,
-                acceptedPackageId, prior?.PreviousDefectId, prior?.PackageId, prior?.PriorAttemptId));
+                acceptedPackageId, prior?.PreviousDefectId, prior?.PackageId, prior?.PriorAttemptId,
+                CrewMeasurementScopeReader.BlockReason(d, mapping, now, activeCodes, pendingReview)));
         }
         var etag = Digest(new { project, route, mapping.GeometryVersion, sections, fields, rows });
         return new(new(etag, rows.ToArray()), fields);

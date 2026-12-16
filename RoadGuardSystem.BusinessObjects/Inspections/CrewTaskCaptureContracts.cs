@@ -5,7 +5,10 @@ namespace RoadGuardSystem.BusinessObjects.Inspections;
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record CrewTaskCaptureDeclaration(Guid RevisionId, Guid TimeAnchorId, int Round, Guid ClientResultId,
     Guid CaptureOriginId, string Purpose, DateTimeOffset CapturedAt, double? Latitude, double? Longitude,
-    double? AccuracyMeters, string MediaType, long SizeBytes, string ChecksumSha256);
+    double? AccuracyMeters, string MediaType, long SizeBytes, string ChecksumSha256)
+{
+    public const string CurrentConditionPurpose = "CURRENT_CONDITION";
+}
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CrewTaskCaptureAdmissionInput(

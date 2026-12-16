@@ -1,0 +1,117 @@
+version: '2026-12-17'
+scope: Mobile Crew PM11
+status: BE_LOCAL_QA
+base: ROADGUARD-WEB-MOBILE-DOT-06-IMPLEMENT/MOBILE/ui-flow.yaml
+openapi: openapi.yaml
+flows:
+  - id: prepare-and-accept
+    steps:
+      - operationId: M05
+        when: Người dùng mở offer hiện hành trên thiết bị đã đăng ký.
+        show: Tài liệu cần tải và quy tắc đo của snapshot.
+        keep: [assignmentId, deviceId, preparationToken, evidenceRefs, ETag, measurementRules]
+      - operationId: M06
+        repeat: Từng evidenceRefs.fileId, sau đó đọc contentUrl còn hạn.
+        headers: [X-Crew-Preparation]
+        keep: [encryptedBytes, encryptedSha256, X-Crew-Receipt, checksumSha256]
+      - operationId: M03
+        when: Tệp chuẩn bị hoàn tất và người dùng bấm nhận khi có mạng.
+        headers: [If-Match, Idempotency-Key]
+        keep: [snapshotId, timeAnchorId, round, serverTime, activationKey]
+        next: Giải mã tệp, kiểm checksum nội dung và bật chế độ đi hiện trường.
+        onError:
+          preparation_incomplete: Tiếp tục M06 cho tệp còn thiếu.
+          preparation_invalid: Đọc lại M05 và đối chiếu lần chuẩn bị.
+          transport: Giữ đúng khóa, If-Match và thân M03 để nhận lại phản hồi.
+  - id: field-measurement
+    steps:
+      - local: capture-and-lock-before
+        when: Đã nhận việc, đã đọc chính sách đã ghim và tệp đang dùng có checksum đúng.
+        action: Đo theo code cho công việc đo và lỗi mới. Dòng NORMAL đã duyệt có thể bỏ số đo. Chụp 3–5 ảnh trực tiếp, kiểm đọc được file, checksum và GPS. Ký từng nguồn và khóa BEFORE; lưu khóa riêng. Chỉ mở ảnh AFTER khi bộ trước đã khóa.
+        fallback: Thiếu measurementRules trên snapshot cũ thì theo DOT06 và tiếp tục hàng chờ.
+      - operationId: be_post_projects_projectId_offline_sync
+        source: base
+        action: Gửi các envelope đã ký, giữ byte gốc và dấu khóa khi mất mạng.
+      - operationId: M31
+        source: base
+        when: BE đã cấp biên nhận nguồn trực tiếp trùng originId, captureOriginId, lần giao, vòng, dòng và giai đoạn.
+      - operationId: M30
+        source: base
+        when: Có admissionId cho đúng nguồn, tiếp tục tải và xác minh như DOT06.
+      - operationId: M07
+        when: Đã xác minh ảnh của dòng và có đủ dữ liệu tương ứng.
+        mapBy: clientResultId
+        receipt:
+          ACCEPTED: Giữ resultId và localDefectId/defectId tương ứng.
+          RETRY: Tiếp tục upload; sau xác minh dùng batch mới và clientResultId cũ.
+          REJECTED: Hiện issues cạnh đúng trường và dòng. CHECK_BEFORE_SOURCE yêu cầu kiểm tệp trước khi chọn cách hồi phục.
+        onTransportLoss: Tra M08 theo batchId; khi cần gửi lại nguyên khóa và thân lô.
+      - operationId: M08
+        show: Tiến độ theo ID, từng dòng còn thiếu và sự cố nếu có.
+      - operationId: M09
+        when: SURVEY, MEASURE hoặc FIELD đủ dữ liệu và không còn sự cố mở.
+        body: Dùng đúng receivedIds hiện hành. SURVEY rỗng gửi zeroFindings=true cùng danh sách rỗng.
+        onError:
+          results_missing: Đọc M08, hiện đúng ID còn thiếu và mở thẻ cho sự cố còn mở. Giữ biên nhận và ảnh gốc.
+      - operationId: M10
+        when: NORMAL đủ các mục của vòng hiện hành.
+        body: Gửi đúng requiredResultIds từ M08.
+        onError:
+          package_incomplete: Đọc M08 và hiện mục còn thiếu hoặc sự cố đang mở của vòng.
+  - id: before-file-loss-after-repair
+    steps:
+      - operationId: M28
+        source: base
+        when: Đã sửa Fast Track và kiểm tra cho thấy ảnh BEFORE có thể đã mất hoặc hỏng vĩnh viễn.
+        action: Đối chiếu trạng thái phiên. Với VERIFIED, dùng M29 kiểm tệp đã xác minh. Với VERIFYING, đợi kết quả. Nếu byte gốc còn, phục hồi hoặc mở lại upload đúng nguồn.
+      - operationId: be_post_projects_projectId_offline_sync
+        source: base
+        when: Còn khai báo và khóa ký gốc nhưng nguồn chưa đồng bộ.
+        action: Gửi lại đúng envelope đã ký của ảnh mất.
+      - operationId: M31
+        source: base
+        when: BE đã ghi nguồn ký và chưa có admissionId.
+        action: Xin admissionId cho đúng nguồn.
+      - operationId: M30
+        source: base
+        when: Còn khai báo và khóa ký gốc nhưng BE chưa cấp ID phiên và tệp.
+        action: Mở phiên từ admissionId và metadata đã ký, giữ uploadId và fileId BE cấp. Bỏ qua PUT cho ảnh đã mất.
+      - operationId: M07CancelLostBefore
+        when: Đã xác nhận ảnh BEFORE mất hoặc hỏng vĩnh viễn, không còn bản đã xác minh, và phiên do chính Crew sở hữu còn PENDING hoặc UPLOADING.
+        action: Dùng uploadId của đúng nguồn mất. Sau khi FAILED/upload_cancelled, giữ fileId, captureOriginId và beforeLock của nguồn gốc.
+        onError:
+          upload_not_cancellable: Đọc lại M28/M29 để kiểm trạng thái và bản đã xác minh.
+      - operationId: M07
+        when: Ảnh BEFORE mất đã có fileId thật và phiên đã hủy, còn ảnh AFTER và các ảnh khác đã xác minh.
+        action: Gửi code loại lỗi và bộ ID gốc gồm fileId và captureOriginId của ảnh mất. Nếu lô trước đã ghi RETRY, dùng batchId và khóa mới với clientResultId cũ.
+        receipt:
+          CHECK_BEFORE_SOURCE: Giữ batchId và clientResultId của dòng REJECTED với code photo_set_incomplete để báo sự cố.
+      - operationId: M07IncidentReport
+        when: Đã sửa Fast Track, receipt là CHECK_BEFORE_SOURCE, và đã kiểm tệp trước bị mất hoặc hỏng vĩnh viễn.
+        headers: [If-Match, Idempotency-Key]
+        body: Gửi round, reason, batchId, clientResultId, beforeCaptureOriginIds và beforeLock có thật của dòng gốc.
+      - operationId: M08
+        action: Dùng actions và version hiện hành của từng sự cố.
+        states:
+          OPEN: Đã báo, giữ dữ liệu gốc và đợi chỉ dẫn.
+          VERIFY_REQUIRED: Chụp 3–5 ảnh hiện trạng mới đúng điểm, từ requestedAt trở đi, accuracy ≤60 m và cách điểm tối đa 60 m.
+          REVIEW_REQUIRED: Đợi PM, giữ riêng hồ sơ cho từng verificationAttemptId.
+          CONCLUDED: Làm mới tiến độ và điều kiện M09.
+          RECOVERED: Làm mới tiến độ từ kết quả gốc đã đồng bộ.
+        fallback: Khi mục incidents hoặc thao tác vắng mặt, giữ dữ liệu gốc và cho người dùng theo dõi kênh hiện hành.
+      - operationId: be_post_projects_projectId_offline_sync
+        source: base
+        action: Dùng v3, purpose=CURRENT_CONDITION và clientResultId=verificationAttemptId. Giữ cùng attempt khi nối lại mạng.
+      - operationId: M31
+        source: base
+        action: Xin admission đúng nguồn đã ký, cùng verificationAttemptId.
+      - operationId: M30
+        source: base
+        action: Tải ảnh hiện trạng theo admission và đợi BE xác minh.
+      - operationId: M07IncidentSubmitVerification
+        when: M08 cho phép SUBMIT_VERIFICATION và tất cả ảnh của attempt hiện hành đã xác minh.
+        headers: [If-Match, Idempotency-Key]
+        body: Dùng verificationAttemptId hiện hành và 3–5 fileId/captureOriginId. If-Match lấy từ version của sự cố.
+        onError:
+          file_not_ready: Đợi xác minh và giữ file cùng attempt.
+          incident_state_conflict: Đọc M08, nếu có attempt mới thì chụp ảnh mới.

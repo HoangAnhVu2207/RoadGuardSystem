@@ -7,6 +7,7 @@ namespace RoadGuardSystem.UnitTests.Inspections;
 
 public sealed class CrewMeasurementRulesTests
 {
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
     [Fact]
     public void AlligatorRuleUsesActualAffectedArea()
     {
@@ -18,7 +19,7 @@ public sealed class CrewMeasurementRulesTests
         Assert.Equal(new CrewResultIssue("measurements", "areaM2", "required"), Assert.Single(missing.Issues));
 
         var supplied = JsonSerializer.Deserialize<ProjectFastTrackMeasurements>("""{"areaM2":"2.125"}""",
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            WebJsonOptions);
         Assert.Empty(CrewMeasurementRules.Validate(rule, supplied).Issues);
     }
 }

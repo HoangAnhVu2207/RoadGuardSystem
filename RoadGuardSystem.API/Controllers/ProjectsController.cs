@@ -47,8 +47,8 @@ public sealed class ProjectsController : ControllerBase
         [FromQuery] string? status,
         [FromQuery] string? cursor,
         [FromQuery] int limit = 20,
-        CancellationToken cancellationToken = default,
-        [FromQuery] string? sort = null)
+        [FromQuery] string? sort = null,
+        CancellationToken cancellationToken = default)
     {
         if (!Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var actorUserId) ||
             !ProjectRoleClaimParser.TryParse(User.FindFirstValue("role"), out var actorRole))

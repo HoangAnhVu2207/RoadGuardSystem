@@ -22,8 +22,7 @@ public sealed class StaffDirectoryController(IStaffReadService service) : Contro
     [WebCookieEligible]
     [ProducesResponseType<StaffPageResponseDto<StaffUserResponseDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Users([FromQuery] string? search, [FromQuery] string? role, [FromQuery] string? status,
-        [FromQuery] int limit = 20, [FromQuery] string? cursor = null, CancellationToken cancellationToken = default,
-        [FromQuery] Guid? projectId = null, [FromQuery] string? sort = null)
+        [FromQuery] int limit = 20, [FromQuery] string? cursor = null, [FromQuery] Guid? projectId = null, [FromQuery] string? sort = null, CancellationToken cancellationToken = default)
     {
         if (!Actor(out var actor, out var actorRole)) return Unauthorized();
         if (sort is not null and not "name") return Map(new StaffReadResult<object>(StaffReadStatus.InvalidInput));

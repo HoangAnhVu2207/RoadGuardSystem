@@ -47,10 +47,10 @@ public sealed partial class DroneMissionRepository
         {
             var key = search.Replace("-", "");
             rows = rows.Where(row =>
-                key != "" && (row.MissionId.ToString().Replace("-", "").ToLower().Contains(key) ||
-                    row.OperatorId.ToString().Replace("-", "").ToLower().Contains(key)) ||
+                key != "" && (EF.Functions.Collate(row.MissionId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(key) ||
+                    EF.Functions.Collate(row.OperatorId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(key)) ||
                 row.OperatorName != null &&
-                    EF.Functions.Collate(row.OperatorName.ToLower().Replace("đ", "d"),
+                    EF.Functions.Collate(EF.Functions.Collate(row.OperatorName, "Latin1_General_100_BIN2").Replace("Đ", "D").Replace("đ", "d"),
                         "Latin1_General_100_CI_AI").Contains(search));
         }
         if (after is { } offset)

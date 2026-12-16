@@ -191,7 +191,7 @@ public static class CrewTaskRouteResolver
         }
         if (after is not null)
         {
-            users = users.Where(user => string.Compare(EF.Functions.Collate(user.DisplayName, DirectorySearch.NameOrder), after.Name) > 0 ||
+            users = users.Where(user => EF.Functions.Collate(user.DisplayName, DirectorySearch.NameOrder).CompareTo(after.Name) > 0 ||
                 EF.Functions.Collate(user.DisplayName, DirectorySearch.NameOrder) == after.Name && user.Id.CompareTo(after.Id) > 0);
         }
         return users.OrderBy(user => EF.Functions.Collate(user.DisplayName, DirectorySearch.NameOrder)).ThenBy(user => user.Id);

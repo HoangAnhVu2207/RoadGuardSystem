@@ -118,7 +118,7 @@ public sealed partial class FieldInspectionWorkflowRepository
             var expected = byId[id];
             if (CrewMeasurementScopeReader.Point(current) != expected.Point) issues.Add(DefectIssue(id, "point_changed"));
             if (current.DefectTypeCode != expected.Code) issues.Add(DefectIssue(id, "type_changed"));
-            if (current.Severity.ToString().ToUpperInvariant() != expected.Severity) issues.Add(DefectIssue(id, "severity_changed"));
+            if (!string.Equals(current.Severity.ToString(), expected.Severity, StringComparison.OrdinalIgnoreCase)) issues.Add(DefectIssue(id, "severity_changed"));
             if (!photos[id].Select(e => e.FileId).ToHashSet().SetEquals(expected.PhotoFileIds))
                 issues.Add(DefectIssue(id, "evidence_changed"));
         }

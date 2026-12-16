@@ -31,10 +31,10 @@ public sealed partial class CandidateDecisionRepository
         {
             var key = search.Replace("-", "");
             frames = frames.Where(frame => key != "" &&
-                (frame.CandidateId.ToString().Replace("-", "").ToLower().Contains(key) ||
-                 frame.SourceId.ToString().Replace("-", "").ToLower().Contains(key)) ||
+                (EF.Functions.Collate(frame.CandidateId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(key) ||
+                 EF.Functions.Collate(frame.SourceId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(key)) ||
                 db.AIDetections.Any(d => d.Id == frame.CandidateId && d.DefectTypeCode != null &&
-                    d.DefectTypeCode.ToLower().Contains(search)));
+                    EF.Functions.Collate(d.DefectTypeCode, "Latin1_General_100_CI_AS").Contains(search)));
         }
 
         return await frames.OrderBy(frame => frame.CandidateId).Take(limit).ToArrayAsync(ct);

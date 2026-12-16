@@ -50,7 +50,7 @@ public sealed class ProjectListReadModel(RoadGuardDbContext db) : IProjectListRe
         if (after is not null)
         {
             projects = projects.Where(project =>
-                string.Compare(EF.Functions.Collate(project.Name, DirectorySearch.NameOrder), after.Name) > 0 ||
+                EF.Functions.Collate(project.Name, DirectorySearch.NameOrder).CompareTo(after.Name) > 0 ||
                 EF.Functions.Collate(project.Name, DirectorySearch.NameOrder) == after.Name && project.Id.CompareTo(after.Id) > 0);
         }
         return await SelectProjects(projects.OrderBy(project => EF.Functions.Collate(project.Name, DirectorySearch.NameOrder))

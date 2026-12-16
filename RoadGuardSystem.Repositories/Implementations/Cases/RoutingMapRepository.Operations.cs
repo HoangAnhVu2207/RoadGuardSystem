@@ -62,8 +62,8 @@ public sealed partial class RoutingMapRepository
             if (history == "HISTORICAL") query = query.Where(row => row.historical);
             if (caseStatus is { } selectedStatus) query = query.Where(row => row.Status == selectedStatus);
             if (search is not null)
-                query = query.Where(row => row.point.CaseId.ToString().Replace("-", "").ToLower().Contains(search) ||
-                    row.point.ReportId.ToString().Replace("-", "").ToLower().Contains(search));
+                query = query.Where(row => EF.Functions.Collate(row.point.CaseId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(search) ||
+                    EF.Functions.Collate(row.point.ReportId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(search));
             if (input.From is { } from) query = query.Where(row => row.point.CreatedAt >= from);
             if (input.To is { } to) query = query.Where(row => row.point.CreatedAt < to);
             if (input.RouteId is { } route)
@@ -130,8 +130,8 @@ public sealed partial class RoutingMapRepository
                 query = query.Where(row => !db.Set<ReporterSupplementRequest>().Any(request =>
                     request.ReportId == row.ReportId && request.FulfilledAt == null));
             if (search is not null)
-                query = query.Where(row => row.CaseId.ToString().Replace("-", "").ToLower().Contains(search) ||
-                    row.ReportId.ToString().Replace("-", "").ToLower().Contains(search));
+                query = query.Where(row => EF.Functions.Collate(row.CaseId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(search) ||
+                    EF.Functions.Collate(row.ReportId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(search));
             if (after is { At: { } at, Id: var id })
                 query = query.Where(row => row.StartedAt > at || row.StartedAt == at && row.Id.CompareTo(id) > 0);
 

@@ -64,7 +64,7 @@ public sealed class StaffReadRepository(RoadGuardDbContext db, IdempotencyOperat
         }
         if (after is not null)
         {
-            users = users.Where(u => string.Compare(EF.Functions.Collate(u.DisplayName, DirectorySearch.NameOrder), after.Name) > 0 ||
+            users = users.Where(u => EF.Functions.Collate(u.DisplayName, DirectorySearch.NameOrder).CompareTo(after.Name) > 0 ||
                 EF.Functions.Collate(u.DisplayName, DirectorySearch.NameOrder) == after.Name && u.Id.CompareTo(after.Id) > 0);
         }
         return await users.OrderBy(u => EF.Functions.Collate(u.DisplayName, DirectorySearch.NameOrder)).ThenBy(u => u.Id)
@@ -100,7 +100,7 @@ public sealed class StaffReadRepository(RoadGuardDbContext db, IdempotencyOperat
         }
         if (after is not null)
         {
-            members = members.Where(x => string.Compare(EF.Functions.Collate(x.Name, DirectorySearch.NameOrder), after.Name) > 0 ||
+            members = members.Where(x => EF.Functions.Collate(x.Name, DirectorySearch.NameOrder).CompareTo(after.Name) > 0 ||
                 EF.Functions.Collate(x.Name, DirectorySearch.NameOrder) == after.Name && x.Member.Id.CompareTo(after.Id) > 0);
         }
         return await members.OrderBy(x => EF.Functions.Collate(x.Name, DirectorySearch.NameOrder)).ThenBy(x => x.Member.Id)

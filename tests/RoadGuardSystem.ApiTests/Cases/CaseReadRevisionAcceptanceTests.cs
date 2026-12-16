@@ -195,7 +195,7 @@ public sealed class CaseReadRevisionAcceptanceTests(AuthenticationSqlServerFixtu
         upload.StartUploading("controlled-upload-provenance", now); await db.SaveChangesAsync(); upload.StartVerification(Convert.ToBase64String(upload.RowVersion), now); await db.SaveChangesAsync(); upload.MarkVerified(); await db.SaveChangesAsync();
         var producer = new AnhHuyProducerService(new AnhHuyFactsRepository(db), null!, null!);
         var result = await new ReporterReportService(producer, new ReporterReportRepository(db), new IdempotencyOperationService(db)).CreateAsync(reporter, UserRoleCode.Reporter,
-            new("Case contract source", [new(file.Id, Convert.ToBase64String(upload.RowVersion), "UNKNOWN")]), Guid.NewGuid().ToString(), null);
+            new("Case contract source", [new(file.Id, Convert.ToBase64String(upload.RowVersion), "CAPTURE", Location: new(10m, 105m, 5m))]), Guid.NewGuid().ToString(), null);
         Assert.Equal(ReporterReportCommandStatus.Created, result.Status);
         return (result.Report!.Id, (await db.Set<HuyCaseReportLink>().SingleAsync(l => l.ReportId == result.Report.Id && l.EndedAt == null)).CaseId, result.Report.EvidenceIds.Single());
     }

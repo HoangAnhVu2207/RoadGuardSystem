@@ -410,7 +410,7 @@ public sealed class Huy01CaseSqlTests(AuthenticationSqlServerFixture sql) : ICla
         db.Files.Add(file); db.FileScopes.Add(FileScope.CreatePrivate(Guid.NewGuid(), file.Id, reporter, now)); db.UploadSessions.Add(upload); await db.SaveChangesAsync();
         upload.StartUploading("fixture", now); await db.SaveChangesAsync(); upload.StartVerification(Convert.ToBase64String(upload.RowVersion), now); await db.SaveChangesAsync(); upload.MarkVerified(); await db.SaveChangesAsync();
         var result = await new ReporterReportService(Producer(db), new ReporterReportRepository(db), new IdempotencyOperationService(db))
-            .CreateAsync(reporter, UserRoleCode.Reporter, new("Case SQL intake", [new(file.Id, Convert.ToBase64String(upload.RowVersion), "UNKNOWN")]), Guid.NewGuid().ToString(), null);
+            .CreateAsync(reporter, UserRoleCode.Reporter, new("Case SQL intake", [new(file.Id, Convert.ToBase64String(upload.RowVersion), "CAPTURE", Location: new(10m, 105m, 5m))]), Guid.NewGuid().ToString(), null);
         Assert.Equal(ReporterReportCommandStatus.Created, result.Status);
         var link = await db.Set<HuyCaseReportLink>().SingleAsync(l => l.ReportId == result.Report!.Id && l.EndedAt == null);
         return (result.Report!.Id, link.CaseId, result.Report.EvidenceIds.Single());

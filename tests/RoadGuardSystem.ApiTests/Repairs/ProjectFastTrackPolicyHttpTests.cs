@@ -327,8 +327,7 @@ public sealed class ProjectFastTrackPolicyHttpTests(AuthenticationSqlServerFixtu
         return ($"/api/v1/projects/{project.Id}/fast-track-policies", await WebCookieTestClient.Login(factory, actor.Email!));
     }
 
-    private static string SchemaPath([System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../../../planning/development/RC4-BE-B1.schema.sql"));
+    private static string SchemaPath() => CrewTaskRouteTestData.SchemaPath("RC4-BE-B1.schema.sql");
 
     private static ProjectFastTrackPolicyDraftRequest Policy(Guid? basis = null) => new(basis,
         [new("ALLIGATOR_CRACK", "NORMAL_ONLY"), new("LONGITUDINAL_CRACK", "NORMAL_ONLY"),

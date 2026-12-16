@@ -14,8 +14,7 @@ namespace RoadGuardSystem.IntegrationTests.Repairs;
 
 public sealed class B5NormalIntegritySqlTests(IdentitySqlServerFixture fixture) : IClassFixture<IdentitySqlServerFixture>
 {
-    private static string SchemaPath(string file, [System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../../../planning/development", file));
+    private static string SchemaPath(string file) => Path.Combine(AppContext.BaseDirectory, "RC4", file);
 
     [Fact]
     public async Task MultiDefectSchemaPreservesScopedClaimsAndOneSuccessorPerRevision()

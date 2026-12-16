@@ -43,4 +43,7 @@
   <ItemGroup>
     <Compile Include="../fixtures/PavementOffsetJoinRegression.cs" Link="Fixtures/PavementOffsetJoinRegression.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../../planning/development/RC4*.sql" Link="RC4/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

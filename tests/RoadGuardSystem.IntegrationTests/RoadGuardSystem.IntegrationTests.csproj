@@ -44,4 +44,7 @@
     <Compile Include="..\Shared\FixedDefectCatalogFixture.cs" Link="Infrastructure\FixedDefectCatalogFixture.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="../../planning/development/RC4*.sql" Link="RC4/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -436,6 +436,7 @@
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.CatalogComparisonRejectsChangedDefaultCheckAndForeignKeyDeleteAction",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.InstalledReaderRewrite_TracksExactMigrationAndRejectsUnknownShapeOrMissingSource",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.MigratedSchema_MatchesModelAndSnapshot_AndWritesInventory",
+        "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.MigrationInventory_SeparatesOnlyTheFourSqlManagedB4Mappings",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.SchemaShapeComparison_DetectsMissingTableColumnAndChangedForeignKey",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.TriggerEvidenceVerifier_ReportsMissingDefinitionAlteredDefinitionAndUnresolvedSource",
         "RoadGuardSystem.IntegrationTests.Infrastructure.Rf06aSchemaInventoryTests.TriggerMigrationTrace_UsesLatestDefinitionAndPreservesDropRecreateHistory",

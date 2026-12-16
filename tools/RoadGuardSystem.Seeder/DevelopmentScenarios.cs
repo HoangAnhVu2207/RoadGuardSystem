@@ -453,7 +453,7 @@ public static class DevelopmentScenarios
             var verified = await evidence.GetSessionAsync(reporter, UserRoleCode.Reporter, session.Id, ct);
             if (verified.Session?.Status != "VERIFIED") throw new InvalidOperationException("Real storage verification did not produce VERIFIED upload.");
             var report = await intake.CreateAsync(reporter, UserRoleCode.Reporter,
-                new(description, [new(session.FileId, verified.Session.Version, "UNKNOWN")]), key + "/intake", null, ct);
+                new(description, [new(session.FileId, verified.Session.Version, "CAPTURE", Location: new(10m, 105m, 5m))]), key + "/intake", null, ct);
             if (report.Report is null) throw new InvalidOperationException($"Reporter intake rejected: {report.Status}");
             if (graph > 1)
                 await SeedCaseAsync(db, project, graph, report.Report, producer, guard, receipts, clock, gaps, ct);

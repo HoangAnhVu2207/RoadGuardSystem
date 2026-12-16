@@ -145,6 +145,30 @@ public sealed class Rf06aSchemaInventoryTests
     }
 
     [Fact]
+    public void MigrationInventory_SeparatesOnlyTheFourSqlManagedB4Mappings()
+    {
+        using var context = new RoadGuardDbContext(new DbContextOptionsBuilder<RoadGuardDbContext>()
+            .UseSqlServer("Server=unused;Database=unused;Integrated Security=true", sql => sql.UseNetTopologySuite()).Options);
+        var design = context.GetService<IDesignTimeModel>().Model;
+        var model = ExtractMigrationModel(design);
+        var snapshot = context.GetService<IMigrationsAssembly>().ModelSnapshot!.Model;
+        var baseline = context.GetService<IModelRuntimeInitializer>().Initialize(snapshot, designTime: true);
+        Assert.Equal(ExtractModel(baseline).Select(table => table.TableKey), model.Select(table => table.TableKey));
+        Assert.Empty(context.GetService<IMigrationsModelDiffer>().GetDifferences(
+            baseline.GetRelationalModel(), design.GetRelationalModel()));
+    }
+
+    private static ModelTable[] ExtractMigrationModel(IModel model)
+    {
+        // RC4-BE-B4.schema.sql runs separately. Keep the snapshot and SQL catalog unfiltered.
+        var excluded = model.GetRelationalModel().Tables.Where(table => table.IsExcludedFromMigrations)
+            .Select(table => $"{table.Schema ?? "dbo"}.{table.Name}").Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal<string>(["dbo.PointDefectLinks", "dbo.ReporterFieldSources",
+            "dbo.ReporterSupplementRequests", "dbo.ReporterVerificationPoints"], excluded);
+        return ExtractModel(model).Where(table => !excluded.Contains(table.TableKey, StringComparer.Ordinal)).ToArray();
+    }
+
+    [Fact]
     public async Task MigratedSchema_MatchesModelAndSnapshot_AndWritesInventory()
     {
         var root = FindRepositoryRoot();
@@ -164,7 +188,7 @@ public sealed class Rf06aSchemaInventoryTests
 
             var snapshot = context.GetService<IMigrationsAssembly>().ModelSnapshot?.Model
                 ?? throw new InvalidOperationException("Migration snapshot is missing.");
-            var model = ExtractModel(context.GetService<IDesignTimeModel>().Model);
+            var model = ExtractMigrationModel(context.GetService<IDesignTimeModel>().Model);
             var snapshotModel = ExtractModel(context.GetService<IModelRuntimeInitializer>().Initialize(snapshot, designTime: true));
             await using var connection = new SqlConnection(fixture.ConnectionString);
             await connection.OpenAsync();

@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using NetTopologySuite.Geometries;
 using RoadGuardSystem.BusinessObjects.Projects;
@@ -52,6 +51,5 @@ internal static class CrewTaskRouteTestData
                 {ordinal * 100d}, {(ordinal + 1) * 100d}, {6d + ordinal}, {Warranty.AddDays(ordinal)})
             """);
 
-    internal static string SchemaPath(string file, [CallerFilePath] string source = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../../../planning/development", file));
+    internal static string SchemaPath(string file) => Path.Combine(AppContext.BaseDirectory, "RC4", file);
 }

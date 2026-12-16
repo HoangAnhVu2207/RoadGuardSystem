@@ -1,0 +1,28 @@
+{
+  "dueAt": "2026-12-20T17:00:00+07:00",
+  "routeId": "70000000-0000-4000-8000-000000004001",
+  "operatorId": "70000000-0000-4000-8000-000000004002",
+  "geometryVersion": "route-4km-example",
+  "planMode": "MISSION_POSITIONS",
+  "legs": [
+    {
+      "legId": "70000000-0000-4000-8000-000000004041",
+      "fromM": 0,
+      "toM": 3000,
+      "stripId": "LEFT_LANE"
+    },
+    {
+      "legId": "70000000-0000-4000-8000-000000004042",
+      "fromM": 0,
+      "toM": 3000,
+      "stripId": "RIGHT_LANE"
+    },
+    {
+      "legId": "70000000-0000-4000-8000-000000004043",
+      "fromM": 3000,
+      "toM": 4000,
+      "stripId": "CENTER"
+    }
+  ],
+  "verificationTargets": []
+}

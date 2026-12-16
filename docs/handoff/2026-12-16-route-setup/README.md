@@ -1,5 +1,7 @@
 # RoadGuard R4 · Thiết lập tuyến và giao bay B6
 
+> Bản B6.1 có [mẫu W32 riêng](../2026-12-17-b61/W32-4KM.json) kèm hạn giao. Mẫu bên dưới dành cho phiên bản trước B6.1.
+
 Bổ sung cho gói FE Web và Mobile đợt 06. Phần này mô tả hợp đồng cho build có thiết lập tuyến R4 và chế độ `MISSION_POSITIONS`. API đợt 06 kiểm chặt trường lạ trong W32. Chỉ gửi planMode sau khi xác nhận môi trường có build hỗ trợ. Bản trước dùng kế hoạch dải đã cấu hình theo gói đợt 06. Khi QA trên môi trường tích hợp, ghi commit/build, dự án thử và kết quả thực tế vào phiếu nghiệm thu.
 
 | Người đọc | Bắt đầu |

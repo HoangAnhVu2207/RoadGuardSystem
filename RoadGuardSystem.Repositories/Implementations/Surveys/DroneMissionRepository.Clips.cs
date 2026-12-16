@@ -56,7 +56,20 @@ public sealed partial class DroneMissionRepository
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     UPDATE dbo.DroneSupplementRequests SET IsOpen=0 WHERE MissionId={mission} AND LegId={leg} AND IsOpen=1
                     """, token);
-            var saved = await Touch(row, token);
+            // Count original slots ever submitted, including clips subsequently retired for replacement.
+            // The mission lock serializes the final attachment with concurrent submissions and retries.
+            var firstSubmittedAt = row.FirstSubmittedAt;
+            if (firstSubmittedAt is null && row.DueAt.HasValue)
+            {
+                var submitted = data.Clips.Select(c => c.LegId).Append(leg).ToHashSet();
+                if (data.Snapshot.Legs.Where(l => l.ParentLegId is null).All(l => submitted.Contains(l.LegId)))
+                    firstSubmittedAt = now;
+            }
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE dbo.DroneMissions SET FirstSubmittedAt=COALESCE(FirstSubmittedAt,{firstSubmittedAt})
+                WHERE Id={mission}
+                """, token);
+            var saved = await RequiredMission(project, mission, token);
             return new(202, new { clipId, legId = leg, state = "VALIDATING", version = Version(saved) }, Version(saved));
         }, ct);
 

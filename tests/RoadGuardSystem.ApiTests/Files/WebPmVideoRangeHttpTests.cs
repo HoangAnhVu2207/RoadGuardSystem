@@ -76,6 +76,12 @@ public sealed class WebPmVideoRangeHttpTests(AuthenticationSqlServerFixture sql,
                     Status = ProjectMemberStatus.Active
                 });
             await db.SaveChangesAsync(); upload.StartVerification(Convert.ToBase64String(upload.RowVersion), now); await db.SaveChangesAsync(); upload.MarkVerified(); await db.SaveChangesAsync();
+            var previews = new RoadGuardSystem.API.Files.VideoPreviewSources(db);
+            db.Add(SurveyFile.Create(Guid.NewGuid(), survey.Id, null, id, SurveyFileType.Video, null, null,
+                SurveyFileSyncStatus.ServerConfirmed, hash));
+            await db.SaveChangesAsync();
+            Assert.True(await previews.ExistsAsync(id, hash, default));
+            Assert.Contains(await previews.PageAsync(0, 1000, default), source => source.Id == id && !source.IsDroneMission);
             largeUpload.StartVerification(Convert.ToBase64String(largeUpload.RowVersion), now);
             await db.SaveChangesAsync(); largeUpload.MarkVerified(); await db.SaveChangesAsync();
         }

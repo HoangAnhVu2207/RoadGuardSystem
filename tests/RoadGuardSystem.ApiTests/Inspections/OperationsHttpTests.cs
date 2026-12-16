@@ -150,7 +150,7 @@ public sealed class OperationsHttpTests(AuthenticationSqlServerFixture sql) : IC
         await Read(pm, $"{root}/tasks?limit=2&cursor={cursor}", HttpStatusCode.Forbidden);
     }
 
-    private static Task InstallSchemaAsync(RoadGuardDbContext db, string schema) =>
+    private static Task<int> InstallSchemaAsync(RoadGuardDbContext db, string schema) =>
         db.Database.ExecuteSqlRawAsync(File.ReadAllText(CrewTaskRouteTestData.SchemaPath(schema)));
 
     private static string Iso(DateTimeOffset instant) => Uri.EscapeDataString(instant.ToString("O", CultureInfo.InvariantCulture));

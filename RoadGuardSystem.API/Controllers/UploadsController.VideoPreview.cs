@@ -57,7 +57,8 @@ public sealed partial class UploadsController
             try
             {
                 var fresh = await _service.GetFileMetadataAsync(actor, role, fileId, UsesWebSession, token);
-                if (fresh.File is not { Status: "VERIFIED" } current || current.Version != file.Version)
+                if (fresh.File is not { Status: "VERIFIED" } current || current.Version != file.Version ||
+                    !await sources.ExistsAsync(fileId, current.ChecksumSha256, token))
                 {
                     await stream.DisposeAsync();
                     return ProblemResponse(403, ApiErrorCodes.AccessForbidden, "Forbidden");

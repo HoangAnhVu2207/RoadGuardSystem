@@ -959,6 +959,19 @@ public sealed class ManualSwaggerContractTests
     }
 
     [Fact]
+    public async Task NewMissionOfferRequiresDueAtButReadModelAllowsLegacyNulls()
+    {
+        using var document = await Document();
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        var offer = schemas.GetProperty("DroneMissionOffer");
+        Assert.Contains(offer.GetProperty("required").EnumerateArray(), x => x.GetString() == "dueAt");
+        Assert.Equal("date-time", offer.GetProperty("properties").GetProperty("dueAt").GetProperty("format").GetString());
+        var row = schemas.GetProperty("DroneMissionOperationsItem").GetProperty("properties");
+        foreach (var field in new[] { "droneId", "droneName", "assignedAt", "acceptedAt", "dueAt", "firstSubmittedAt", "isLate" })
+            Assert.True(row.GetProperty(field).GetProperty("nullable").GetBoolean());
+    }
+
+    [Fact]
     public async Task WebSearchContractsExposeFiltersWithoutDuplicateParameters()
     {
         using var document = await Document();

@@ -30,7 +30,7 @@ public sealed class VideoPreviewWorker(IServiceScopeFactory scopes, VideoPreview
 
     private async Task ScanAsync(CancellationToken token)
     {
-        // The committed survey-file relation is the durable queue. A process restart can rescan it.
+        // The current verified file relation is the durable queue. A process restart can rescan it.
         await using var scope = scopes.CreateAsyncScope();
         var sources = scope.ServiceProvider.GetRequiredService<VideoPreviewSources>();
         var storage = scope.ServiceProvider.GetRequiredService<IUploadObjectStorage>();
@@ -46,7 +46,7 @@ public sealed class VideoPreviewWorker(IServiceScopeFactory scopes, VideoPreview
                 if (lease is null) continue;
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                 deadline.CancelAfter(TimeSpan.FromMinutes(45));
-                try { await SurveyPreviewEncoder.EncodeAsync(source, storage, lease, deadline.Token, srtExtractor); }
+                try { await SurveyPreviewEncoder.EncodeAsync(source, storage, lease, deadline.Token, source.IsDroneMission ? null : srtExtractor); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {

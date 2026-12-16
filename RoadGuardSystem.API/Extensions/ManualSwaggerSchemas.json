@@ -1,6 +1,36 @@
 {
   "properties": [
     {
+      "dto": "RoadGuardSystem.DTOs.Surveys.DroneMissionOffer",
+      "property": "routeId",
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.DTOs.Surveys.DroneMissionOffer",
+      "property": "operatorId",
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.DTOs.Surveys.DroneMissionOffer",
+      "property": "geometryVersion",
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.DTOs.Surveys.DroneMissionOffer",
+      "property": "legs",
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.DTOs.Surveys.DroneMissionOffer",
+      "property": "verificationTargets",
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.DTOs.Surveys.DroneMissionOffer",
+      "property": "dueAt",
+      "required": true
+    },
+    {
       "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionEventTimeFact",
       "property": "timeProvenance",
       "enum": [

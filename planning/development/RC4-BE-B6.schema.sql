@@ -60,6 +60,15 @@ BEGIN
     CREATE INDEX IX_DroneMissions_Project ON dbo.DroneMissions(ProjectId, Id);
     CREATE INDEX IX_DroneMissions_Operator ON dbo.DroneMissions(OperatorId, Id);
 END;
+-- B6.1: nullable for missions issued before deadlines were recorded.
+IF COL_LENGTH(N'dbo.DroneMissions', N'AssignedAt') IS NULL
+    ALTER TABLE dbo.DroneMissions ADD AssignedAt datetimeoffset(7) NULL;
+IF COL_LENGTH(N'dbo.DroneMissions', N'DueAt') IS NULL
+    ALTER TABLE dbo.DroneMissions ADD DueAt datetimeoffset(7) NULL;
+IF COL_LENGTH(N'dbo.DroneMissions', N'AcceptedAt') IS NULL
+    ALTER TABLE dbo.DroneMissions ADD AcceptedAt datetimeoffset(7) NULL;
+IF COL_LENGTH(N'dbo.DroneMissions', N'FirstSubmittedAt') IS NULL
+    ALTER TABLE dbo.DroneMissions ADD FirstSubmittedAt datetimeoffset(7) NULL;
 IF OBJECT_ID(N'dbo.DroneMissionUploadFiles', N'U') IS NULL
 CREATE TABLE dbo.DroneMissionUploadFiles (
     FileId uniqueidentifier NOT NULL PRIMARY KEY REFERENCES dbo.Files(Id),

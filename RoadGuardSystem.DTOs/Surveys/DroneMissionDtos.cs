@@ -9,7 +9,8 @@ public sealed record DroneMissionOffer(
     [property: JsonRequired] string GeometryVersion,
     [property: JsonRequired] DroneLegInput[] Legs,
     [property: JsonRequired] DroneVerificationTarget[] VerificationTargets,
-    string? PlanMode = null);
+    [property: JsonRequired] DateTimeOffset DueAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PlanMode = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record DroneLegInput(

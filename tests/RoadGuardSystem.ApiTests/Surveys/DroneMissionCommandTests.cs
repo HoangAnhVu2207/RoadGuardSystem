@@ -12,7 +12,7 @@ public sealed class DroneMissionCommandTests
     {
         var leg = Guid.NewGuid();
         var offer = new DroneMissionOffer(Guid.NewGuid(), Guid.NewGuid(), "geometry",
-            [new(leg, 0m, 3000m, "strip")], [new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid())]);
+            [new(leg, 0m, 3000m, "strip")], [new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid())], DateTimeOffset.UtcNow.AddDays(1));
         var response = new DroneMissionResponse("DECLINE", null, "Unavailable");
         var supplement = new DroneSupplementInput([leg], "Replace");
         var confirmation = new DroneStripConfirmationInput([Guid.NewGuid()]);

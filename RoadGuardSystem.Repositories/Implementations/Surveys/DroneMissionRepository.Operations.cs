@@ -8,7 +8,8 @@ namespace RoadGuardSystem.Repositories.Implementations.Surveys;
 public sealed partial class DroneMissionRepository
 {
     private sealed record MissionOperationsRow(Guid MissionId, Guid ProjectId, Guid RouteId, Guid OperatorId,
-        string? OperatorName, string State, bool NeedsSupplement, byte[] RowVersion);
+        string? OperatorName, string State, bool NeedsSupplement, byte[] RowVersion, Guid? DroneId,
+        DateTimeOffset? AssignedAt, DateTimeOffset? DueAt, DateTimeOffset? AcceptedAt, DateTimeOffset? FirstSubmittedAt);
 
     public Task<DroneMissionResult> SearchAsync(DroneMissionActor actor, Guid project, DroneMissionOperationsQuery input,
         IRoutingCursorCodec codec, CancellationToken ct) => Transaction(async token =>
@@ -29,6 +30,7 @@ public sealed partial class DroneMissionRepository
 
         var rows = db.Database.SqlQuery<MissionOperationsRow>($"""
             SELECT m.Id AS MissionId,m.ProjectId,m.RouteId,m.OperatorId,u.DisplayName AS OperatorName,m.State,m.RowVersion,
+              m.DroneId,m.AssignedAt,m.DueAt,m.AcceptedAt,m.FirstSubmittedAt,
               CAST(CASE WHEN m.State=N'ACCEPTED' AND
                 (EXISTS (SELECT 1 FROM dbo.DroneSupplementRequests s WHERE s.MissionId=m.Id AND s.IsOpen=1) OR
                  EXISTS (SELECT 1 FROM dbo.DroneMissionClips c WHERE c.MissionId=m.Id AND c.IsCurrent=1
@@ -59,9 +61,13 @@ public sealed partial class DroneMissionRepository
 
         var page = await rows.OrderByDescending(row => row.NeedsSupplement).ThenBy(row => row.MissionId)
             .Take(input.Limit + 1).ToArrayAsync(token);
+        var names = await DroneNames(page.Select(m => m.DroneId), token);
+        var now = clock.GetUtcNow();
         var items = page.Take(input.Limit).Select(row => new DroneMissionOperationsItem(row.MissionId,
             row.ProjectId, row.RouteId, row.OperatorId, row.OperatorName, row.State, row.NeedsSupplement,
-            Convert.ToBase64String(row.RowVersion))).ToArray();
+            Convert.ToBase64String(row.RowVersion), row.DroneId, names.GetValueOrDefault(row.DroneId.GetValueOrDefault()),
+            row.AssignedAt, row.DueAt, row.AcceptedAt, row.FirstSubmittedAt,
+            Late(row.State, row.DueAt, row.FirstSubmittedAt, now))).ToArray();
         var next = page.Length > input.Limit ? RoutingOperationsCursor.Encode(codec, actor.Id, purpose, binding,
             new(page[input.Limit - 1].MissionId, Priority: page[input.Limit - 1].NeedsSupplement)) : null;
         return new(200, new DroneMissionOperationsPage(items, next));

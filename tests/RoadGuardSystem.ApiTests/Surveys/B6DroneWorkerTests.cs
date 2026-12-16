@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.API.Files;
 using RoadGuardSystem.ApiTests.Infrastructure;
 using RoadGuardSystem.BusinessObjects.Devices;
 using RoadGuardSystem.BusinessObjects.Files;
@@ -80,6 +81,30 @@ public sealed class B6DroneWorkerTests(AuthenticationSqlServerFixture sql) : ICl
         {
             if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ROADGUARD_B6_MEDIA")))
                 Skip = "Set ROADGUARD_B6_MEDIA to an isolated 100 m fixture with route.geojson, gps.mp4, no-gps.mp4 and renamed.mp4 (MOV). Requires ffmpeg and ffprobe.";
+        }
+    }
+
+    public sealed class PreviewMedia
+    {
+        [DroneMedia]
+        public async Task VerifiedMissionMp4ProducesPlayablePreviewWithoutAi()
+        {
+            var path = Path.Combine(Environment.GetEnvironmentVariable("ROADGUARD_B6_MEDIA")!, "gps.mp4");
+            await using var bytes = File.OpenRead(path);
+            var sha = Convert.ToHexString(await SHA256.HashDataAsync(bytes, Ct)).ToLowerInvariant();
+            var source = new PreviewSource(Guid.NewGuid(), sha, bytes.Length, "mission.mp4", true);
+            var spool = Directory.CreateTempSubdirectory("roadguard-b61-preview-");
+            try
+            {
+                var store = new VideoPreviewStore(spool.FullName);
+                using var lease = store.TryStart(source.Id, sha);
+                Assert.NotNull(lease);
+                await SurveyPreviewEncoder.EncodeAsync(source, new LocalVideo(path), lease, Ct);
+                var result = store.Read(source.Id, sha);
+                Assert.Equal("READY", result.Status);
+                Assert.True(result.SizeBytes > 0 && result.SizeBytes < bytes.Length);
+            }
+            finally { spool.Delete(true); }
         }
     }
 

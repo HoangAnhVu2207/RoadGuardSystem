@@ -1,5 +1,11 @@
 # Nhật ký thay đổi Backend
 
+## 16/12/2026 · Tuyến giao việc R4 và vị trí quay B6
+
+- Tuyến có mã ổn định dùng cho Crew, Reporter và Operator. BE tự tạo từ bộ phân đoạn đã công bố khi dự án chưa có tuyến và các đoạn tạo thành một đường liên tục duy nhất. PM có thể chọn thứ tự và chiều cho dự án cũ hoặc có nhánh, rồi đọc mã thật qua danh sách tuyến hoặc W39.
+- PM chọn vị trí quay trong từng chặng tối đa 3.000 m khi giao nhiệm vụ. Web gửi `MISSION_POSITIONS` qua W32. Mobile dùng cùng khoảng lý trình để nhóm chặng và giữ `legId` riêng cho từng MP4. BE đối chiếu GPS dọc tuyến. Web giữ xác nhận bề rộng bằng hình ảnh. [Luồng và ca nghiệm thu Web/Mobile](../handoff/2026-12-16-route-setup/README.md)
+- Đã kiểm luồng publish và ánh xạ R4 trên SQL cô lập, kế hoạch 9 km qua API và GPS nhúng từ MP4 thật. Ca video còn khoảng hở GPS được ghi nhận chưa đủ độ phủ. [Đặc tả và kết quả kiểm chứng](../../planning/development/RC4-ROUTE-SETUP.md#kiểm-chứng-trước-phát-hành)
+
 ## 09/12/2026 · Giới hạn yêu cầu xác thực
 
 - Gói bổ sung `429 rate_limited`, `Retry-After` và `retryAfterSeconds` cho đăng nhập và các thao tác OTP/email xác thực. Limiter dùng địa chỉ chuyển tiếp đơn chỉ khi kết nối đến từ đúng proxy cấu hình. Ubuntu cấp cấu hình này qua `RG_AUTH_TRUSTED_PROXY` sau khi đối chiếu IP kết nối thực tế. [Hướng dẫn FE](../../deploy/fe-handoff/AUTH-RATE-LIMIT-20261209.md) · [Bằng chứng kiểm thử](../../planning/development/API-VALIDATION-AUDIT-20261209-plan.md)

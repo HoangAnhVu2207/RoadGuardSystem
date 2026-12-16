@@ -1,6 +1,8 @@
+using System.Data;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Surveys;
@@ -54,7 +56,7 @@ public sealed partial class DroneMissionRepository
                 return new(200, new
                 {
                     missionId = row.Id, row.RouteId, row.State, version, row.DeclineReason,
-                    legs = data.Snapshot.Legs, route = data.Snapshot.Route, missingLegIds,
+                    legs = data.Snapshot.Legs, data.Snapshot.PlanMode, route = OperatorRoute(data.Snapshot.Route), missingLegIds,
                     clips = data.Statuses(), uploadTargetId = row.Id, supplements = data.Requests.Select(request => new
                     {
                         request.LegId, request.Action, request.Reason, replacesClipId = request.PreviousClipId
@@ -71,7 +73,7 @@ public sealed partial class DroneMissionRepository
             return new(200, new
             {
                 missionId = row.Id, row.RouteId, row.State, version, row.DeclineReason, row.OperatorId,
-                legs = data.Snapshot.Legs, missingLegIds, coverage,
+                legs = data.Snapshot.Legs, data.Snapshot.PlanMode, missingLegIds, coverage,
                 clips = data.Clips.Where(clip => clip.IsCurrent).Select(clip => new
                 {
                     clipId = clip.Id, clip.LegId, clip.VideoFileId, clip.State, clip.Reason,
@@ -82,6 +84,35 @@ public sealed partial class DroneMissionRepository
                 pendingStripReviews = data.Reviews(), data.Complete
             }, version);
         }, ct);
+
+    private static object OperatorRoute(Inspections.CrewTaskRouteSnapshot route) => new
+    {
+        route.RouteId,
+        route.GeometryVersion,
+        route.Centerline,
+        sections = route.DisplaySections().Select(section => new
+        {
+            section.SectionId, section.RoadSectionVersionId, section.FromM, section.ToM, section.WidthM,
+            section.WarrantyEndsAt
+        }).ToArray(),
+        route.WarrantyEndsAt
+    };
+
+    internal async Task<bool> HasOpenMissionForRouteAsync(Guid project, Guid route, CancellationToken ct)
+    {
+        if (!await IsAvailableAsync(db, ct))
+            return false;
+        var active = await db.Database.SqlQuery<Mission>($"""
+            SELECT * FROM dbo.DroneMissions WITH (HOLDLOCK)
+            WHERE ProjectId={project} AND RouteId={route} AND State IN ('OFFERED','ACCEPTED')
+            """).ToArrayAsync(ct);
+        foreach (var mission in active)
+        {
+            if (mission.State == "OFFERED" || !(await Measure(mission, ct)).Complete)
+                return true;
+        }
+        return false;
+    }
 
     public Task<DroneMissionResult> CoverageAsync(DroneMissionActor actor, Guid project, Guid mission, CancellationToken ct)
         => Transaction(async token =>
@@ -107,13 +138,21 @@ public sealed partial class DroneMissionRepository
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT dbo.DroneStripConfirmations(Id,ClipId,SectionId,SegmentId,StripId,FromM,ToM,ActorId,ConfirmedAt)
                     VALUES({review.ReviewId},{review.ClipId},{review.SectionId},{review.SegmentId},{review.StripId},
-                        {review.FromM},{review.ToM},{actor.Id},{now})
+                        {CoverageMeasure(review.FromM)},{CoverageMeasure(review.ToM)},{actor.Id},{now})
                     """, token);
 
             var saved = await Touch(row, token);
             var updated = await Measure(saved, token);
             return new(200, new { missionId = row.Id, confirmedReviewIds = input.ReviewIds, updated.Complete, version = Version(saved) }, Version(saved));
         }, ct);
+
+    private static SqlParameter CoverageMeasure(decimal value) => new()
+    {
+        SqlDbType = SqlDbType.Decimal,
+        Precision = 18,
+        Scale = 3,
+        Value = value
+    };
 
     private static string GpsState(Clip clip) => clip.State switch
     {

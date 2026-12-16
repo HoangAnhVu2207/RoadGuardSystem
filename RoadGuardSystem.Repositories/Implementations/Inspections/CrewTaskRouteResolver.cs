@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using RoadGuardSystem.BusinessObjects.Projects;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Identity;
@@ -6,13 +8,40 @@ using RoadGuardSystem.BusinessObjects.Identity;
 namespace RoadGuardSystem.Repositories.Implementations.Inspections;
 
 public sealed record CrewTaskRouteSnapshot(Guid RouteId, string GeometryVersion, double[][] Centerline,
-    CrewTaskRouteSectionSnapshot[] Sections, DateTimeOffset WarrantyEndsAt);
+    CrewTaskRouteSectionSnapshot[] Sections, DateTimeOffset WarrantyEndsAt)
+{
+    [JsonIgnore] public bool SourceCurrent { get; init; } = true;
+    [JsonIgnore] public ProjectRouteVertex[]? MeasuredVertices { get; init; }
+    [JsonIgnore] public int? EngineeringUtmSrid { get; init; }
+
+    public IEnumerable<CrewTaskRouteSectionSnapshot> DisplaySections() =>
+        Sections.SelectMany(section => section.WidthIntervals is null
+            ? [section]
+            : section.WidthIntervals.Select(interval => section with
+                { FromM = (double)interval.FromM, ToM = (double)interval.ToM, WidthM = (double)interval.WidthM }));
+}
 
 public sealed record CrewTaskRouteSectionSnapshot(Guid SectionId, Guid RoadSectionVersionId, double FromM, double ToM,
-    double WidthM, DateTimeOffset WarrantyEndsAt);
+    double WidthM, DateTimeOffset WarrantyEndsAt)
+{
+    [JsonIgnore] public Guid? SegmentSetId { get; init; }
+    [JsonIgnore] public bool? ReverseSection { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProjectRouteWidth[]? WidthIntervals { get; init; }
+}
 
 public static class CrewTaskRouteResolver
 {
+    internal const string ManagedVersionPrefix = "r4-";
+    internal static async Task<bool> HasSetupSchemaAsync(RoadGuardDbContext db, CancellationToken ct) =>
+        await db.Database.SqlQueryRaw<int>("""
+            SELECT CASE WHEN OBJECT_ID(N'dbo.CrewTaskRoutes', N'U') IS NOT NULL
+                             AND OBJECT_ID(N'dbo.CrewTaskRouteSections', N'U') IS NOT NULL
+                             AND OBJECT_ID(N'dbo.ProjectRouteRevisions', N'U') IS NOT NULL
+                             AND OBJECT_ID(N'dbo.ProjectRouteRevisionSections', N'U') IS NOT NULL
+                        THEN 1 ELSE 0 END AS [Value]
+            """).SingleAsync(ct) == 1;
+
     public static async Task<(Guid RouteId, string GeometryVersion)[]> ListAsync(
         RoadGuardDbContext db, Guid projectId, Guid after, int take, CancellationToken ct)
     {
@@ -69,7 +98,48 @@ public static class CrewTaskRouteResolver
             WHERE r.ProjectId = {projectId} AND r.Id = {routeId}
             """).OrderBy(row => row.Ordinal).ToListAsync(ct);
 
-        return Resolve(routeId, rows);
+        var snapshot = Resolve(routeId, rows);
+        if (snapshot is null || !snapshot.GeometryVersion.StartsWith(ManagedVersionPrefix, StringComparison.Ordinal))
+            return snapshot;
+        if (!await HasSetupSchemaAsync(db, ct))
+            return null;
+
+        var metadata = await db.Database.SqlQuery<RevisionMetadata>($"""
+            SELECT EngineeringUtmSrid, MeasuredVertices FROM dbo.ProjectRouteRevisions WITH (HOLDLOCK)
+            WHERE ProjectId={projectId} AND RouteId={routeId} AND GeometryVersion={snapshot.GeometryVersion}
+            """).SingleOrDefaultAsync(ct);
+        var sources = await db.Database.SqlQuery<RevisionSection>($"""
+            SELECT s.Ordinal, s.RoadSectionId, s.RoadSectionVersionId, s.SegmentSetId, s.ReverseSection, s.WidthIntervals,
+                CASE WHEN v.IsCurrent=1 AND p.Status='PUBLISHED' THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS SourceCurrent
+            FROM dbo.ProjectRouteRevisionSections s WITH (HOLDLOCK)
+            JOIN dbo.RoadSectionVersions v WITH (HOLDLOCK) ON v.Id=s.RoadSectionVersionId
+            LEFT JOIN dbo.RoadSegmentSets p WITH (HOLDLOCK) ON p.Id=s.SegmentSetId AND p.RoadSectionVersionId=s.RoadSectionVersionId
+            WHERE s.ProjectId={projectId} AND s.RouteId={routeId} AND s.GeometryVersion={snapshot.GeometryVersion}
+            """).OrderBy(source => source.Ordinal).ToArrayAsync(ct);
+        var vertices = Deserialize<ProjectRouteVertex[]>(metadata?.MeasuredVertices);
+        if (metadata?.EngineeringUtmSrid is null || vertices is not { Length: >= 2 } ||
+            sources.Length != snapshot.Sections.Length)
+            return null;
+
+        for (var i = 0; i < sources.Length; i++)
+        {
+            var (source, section) = (sources[i], snapshot.Sections[i]);
+            var widths = Deserialize<ProjectRouteWidth[]>(source.WidthIntervals);
+            if (source.Ordinal != i || source.RoadSectionId != section.SectionId ||
+                source.RoadSectionVersionId != section.RoadSectionVersionId ||
+                source.SegmentSetId is null || !source.ReverseSection.HasValue || widths is not { Length: > 0 })
+                return null;
+
+            snapshot.Sections[i] = section with
+                { SegmentSetId = source.SegmentSetId, ReverseSection = source.ReverseSection, WidthIntervals = widths };
+        }
+
+        return snapshot with
+        {
+            MeasuredVertices = vertices,
+            EngineeringUtmSrid = metadata.EngineeringUtmSrid,
+            SourceCurrent = sources.All(source => source.SourceCurrent)
+        };
     }
 
     private static CrewTaskRouteSnapshot? Resolve(Guid routeId, IReadOnlyList<MappingRow> rows)
@@ -114,6 +184,30 @@ public static class CrewTaskRouteResolver
                              AND OBJECT_ID(N'dbo.CrewTaskRouteSections', N'U') IS NOT NULL
                         THEN 1 ELSE 0 END AS [Value]
             """).SingleAsync(ct) == 1;
+    }
+
+    private static T? Deserialize<T>(string? json) where T : class
+    {
+        if (json is null) return null;
+        try { return JsonSerializer.Deserialize<T>(json); }
+        catch (JsonException) { return null; }
+    }
+
+    private sealed class RevisionMetadata
+    {
+        public int? EngineeringUtmSrid { get; set; }
+        public string? MeasuredVertices { get; set; }
+    }
+
+    private sealed class RevisionSection
+    {
+        public int Ordinal { get; set; }
+        public Guid RoadSectionId { get; set; }
+        public Guid RoadSectionVersionId { get; set; }
+        public Guid? SegmentSetId { get; set; }
+        public bool? ReverseSection { get; set; }
+        public string? WidthIntervals { get; set; }
+        public bool SourceCurrent { get; set; }
     }
 
     private static double[][]? ParseCenterline(string json)

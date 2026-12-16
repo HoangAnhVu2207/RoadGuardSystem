@@ -1,0 +1,33 @@
+# Use with compose.yaml in a separate Compose project, for local B6 testing.
+services:
+  sql:
+    entrypoint: [bash, -ec, 'export MSSQL_SA_PASSWORD="$$(cat /handoff/sql-password)"; exec /opt/mssql/bin/sqlservr']
+  api:
+    image: roadguard-b6-api:local
+    environment:
+      # Bootstrap once on the baseline, then start against the seeded B6 extension.
+      Handoff__Enabled: ${RG_B6_BOOTSTRAP:-true}
+      AiRealWorker__WorkerEndpoint: ${RG_B6_AI_ENDPOINT:-http://ai:8999/}
+      Anh02__WorkersEnabled: 'false'
+      UploadVerification__LocalPollSeconds: '1'
+      DroneClipGpsWorker__Enabled: 'true'
+      DroneClipGpsWorker__TempRoot: /ai-be-spool
+      DroneClipGpsWorker__FfmpegPath: /usr/bin/ffmpeg
+      DroneClipGpsWorker__FfprobePath: /usr/bin/ffprobe
+      MinioStorage__PublicEndpoint: http://${RG_B6_CLIENT_HOST:-localhost}:${RG_B6_OBJECT_PORT:-19106}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:8080/health]
+    depends_on: !override
+      sql: {condition: service_healthy}
+      minio: {condition: service_started}
+      mailpit: {condition: service_started}
+    ports: !override
+      - '${RG_B6_BIND:-127.0.0.1}:${RG_B6_API_PORT:-18106}:8080'
+  minio:
+    ports: !override
+      - '${RG_B6_BIND:-127.0.0.1}:${RG_B6_OBJECT_PORT:-19106}:9000'
+  mailpit:
+    ports: !override []
+  ai:
+    image: roadguard-b6-ai:local
+    profiles: !override [ai]

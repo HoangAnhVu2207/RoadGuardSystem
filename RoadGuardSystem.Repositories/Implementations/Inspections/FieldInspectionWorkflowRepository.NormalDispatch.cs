@@ -33,7 +33,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         if (revision.State != "APPROVED" || items.Length == 0 || items.Any(i => i.Decision != "PASS"))
             Deny(409, "plan_not_approved");
         var route = await CrewTaskRouteResolver.ReadAsync(db, project, package.RouteId, ct);
-        if (route is null || !string.Equals(route.GeometryVersion, revision.GeometryVersion, StringComparison.Ordinal))
+        if (route is null || !route.SourceCurrent || !string.Equals(route.GeometryVersion, revision.GeometryVersion, StringComparison.Ordinal))
             Deny(409, "geometry_version_mismatch");
         var defectIds = items.Select(item => item.DefectId).ToArray();
         var anchors = await ReadNormalPlanAnchorsAsync(project, route, defectIds, "result_not_ready", 409, ct);

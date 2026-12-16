@@ -50,7 +50,7 @@ public sealed partial class FieldInspectionWorkflowRepository
                     Route = new
                     {
                         route.RouteId, route.GeometryVersion, route.Centerline, route.WarrantyEndsAt,
-                        Sections = route.Sections.Select(s => new { s.SectionId, s.FromM, s.ToM, s.WidthM, s.WarrantyEndsAt })
+                        Sections = route.DisplaySections().Select(s => new { s.SectionId, s.FromM, s.ToM, s.WidthM, s.WarrantyEndsAt })
                     },
                     Policy = policy, scope.Defects,
                     VerificationTargets = normalRound is null

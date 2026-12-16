@@ -32,6 +32,7 @@ public sealed partial class FieldInspectionWorkflowRepository
             Deny(409, "policy_incomplete");
         var route = await CrewTaskRouteResolver.ReadAsync(db, project, input.RouteId, ct);
         if (route is null) Deny(422, "invalid_scope");
+        if (!route.SourceCurrent) Deny(409, "geometry_version_mismatch");
         var scope = await ResolveCrewScopeAsync(project, route, input, ct);
 
         var task = new CrewTaskRow
@@ -145,6 +146,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         var route = await CrewTaskRouteResolver.ReadAsync(db, task.ProjectId, task.RouteId, ct);
         if (route is null || route.WarrantyEndsAt <= now || route.Sections.All(section => section.WarrantyEndsAt <= now))
             Deny(422, "validation_error");
+        if (!route.SourceCurrent) Deny(409, "geometry_version_mismatch");
         // The form was built against these sections. A geometry revision requires a fresh scope.
         if (JsonSerializer.Serialize(route, Json) != task.RouteSnapshot) Deny(422, "validation_error");
         if (await CrewRouteHolderAsync(task.ProjectId, task.RouteId, ct) is Guid holder)

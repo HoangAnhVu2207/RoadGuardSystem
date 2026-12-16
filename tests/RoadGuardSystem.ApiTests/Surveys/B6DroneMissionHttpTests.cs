@@ -19,6 +19,111 @@ namespace RoadGuardSystem.ApiTests.Surveys;
 
 public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) : IClassFixture<AuthenticationSqlServerFixture>
 {
+    [Theory]
+    [InlineData("valid", HttpStatusCode.Created)]
+    [InlineData("gap", HttpStatusCode.UnprocessableEntity)]
+    [InlineData("duplicate-position", HttpStatusCode.UnprocessableEntity)]
+    [InlineData("unknown-position", HttpStatusCode.UnprocessableEntity)]
+    [InlineData("partial-overlap", HttpStatusCode.UnprocessableEntity)]
+    [InlineData("oversize", HttpStatusCode.UnprocessableEntity)]
+    [InlineData("unbound-centerline", HttpStatusCode.UnprocessableEntity)]
+    public async Task MissionPositionsRequireSeparateVideoSlotsWithoutRouteStrips(string scenario, HttpStatusCode expected)
+    {
+        await using var db = sql.CreateDbContext();
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
+        var pm = await sql.CreateUserAsync($"b6-pm-{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
+        var op = await sql.CreateUserAsync($"b6-op-{Guid.NewGuid():N}", "Current1!", UserRoleCode.DroneOperator);
+        var project = Project.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), "4 km", null, 32648, null, null, DateTimeOffset.UtcNow);
+        var since = new DateOnly(2000, 1, 1);
+        var drone = DroneDevice.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), DroneDeviceStatus.Active, "QA");
+        db.AddRange(project, drone, ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), project.Id, pm.Id, since),
+            new ProjectMember { Id = Guid.NewGuid(), ProjectId = project.Id, UserId = op.Id,
+                RoleCode = op.RoleCode, Status = ProjectMemberStatus.Active, ValidFrom = since });
+        await db.SaveChangesAsync();
+        var routeId = Guid.NewGuid();
+        var sections = await SeedPositionSections(db, project.Id);
+        await InstallSchema(db);
+        var line = scenario == "unbound-centerline"
+            ? "[[105,10.75],[105,10.8826134721376],[105,10.8916575450938]]"
+            : "[[105,10.8554812213847],[105,10.8826134721376],[105,10.8916575450938]]";
+        await SeedRoute(db, project.Id, routeId, "g1", sections, line);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE dbo.CrewTaskRouteSections
+            SET FromM=CASE Ordinal WHEN 0 THEN 0 ELSE 3000 END, ToM=CASE Ordinal WHEN 0 THEN 3000 ELSE 4000 END
+            WHERE ProjectId={project.Id} AND RouteId={routeId}
+            """);
+        await InstallB6Async(db, project.Id, routeId, sections, [0, 3000, 4000]);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DELETE dbo.DroneRouteStrips WHERE ProjectId={project.Id} AND RouteId={routeId}
+            """);
+        using var web = await WebCookieTestClient.Login(factory, pm.Email!);
+        var collection = $"/api/v1/projects/{project.Id}/drone-missions";
+        var boundary = scenario == "oversize" ? 3001 : 3000;
+        var slots = new[]
+        {
+            new { legId = Guid.NewGuid(), fromM = 0, toM = boundary, stripId = "LEFT_LANE" },
+            new { legId = Guid.NewGuid(), fromM = scenario == "partial-overlap" ? 1 : 0, toM = boundary,
+                stripId = scenario == "duplicate-position" ? "LEFT_LANE" : "RIGHT_LANE" },
+            new { legId = Guid.NewGuid(), fromM = scenario == "gap" ? 3001 : boundary, toM = 4000,
+                stripId = scenario == "unknown-position" ? "ANYWHERE" : "CENTER" }
+        };
+        var input = new { routeId, operatorId = op.Id, geometryVersion = "g1", legs = slots,
+            verificationTargets = Array.Empty<object>(), planMode = "MISSION_POSITIONS" };
+        var key = Guid.NewGuid();
+        using var response = await Post(web, collection, input, key, csrf: true);
+        Assert.True(response.StatusCode == expected, await response.Content.ReadAsStringAsync());
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        if (expected != HttpStatusCode.Created)
+        {
+            Assert.Equal(scenario == "unbound-centerline" ? "route_projection_unavailable" : "invalid_scope",
+                body.GetProperty("code").GetString());
+            return;
+        }
+        Assert.Equal("MISSION_POSITIONS", body.GetProperty("planMode").GetString());
+        var id = body.GetProperty("missionId").GetGuid();
+        using var replay = await Post(web, collection, input, key, csrf: true);
+        Assert.Equal(id, (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("missionId").GetGuid());
+        using var mobile = await Bearer(factory, op.Email!);
+        var detailPath = $"{collection}/{id}";
+        await Accept(mobile, detailPath, drone.Id);
+        var detail = await mobile.GetFromJsonAsync<JsonElement>(detailPath);
+        Assert.Equal("MISSION_POSITIONS", detail.GetProperty("planMode").GetString());
+        Assert.Equal(3, detail.GetProperty("legs").GetArrayLength());
+        Assert.Equal(2, detail.GetProperty("legs").EnumerateArray().Select(x => x.GetProperty("fromM").GetInt32()).Distinct().Count());
+        var file = await SeedVideo(db, project.Id, id, op.Id, "d");
+        using var current = await mobile.GetAsync(detailPath);
+        var attachment = new { videoFileId = file, geometryVersion = "g1" };
+        using var sent = await Post(mobile, $"{detailPath}/legs/{slots[0].legId}/clips", attachment,
+            Guid.NewGuid(), current.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.Accepted, sent.StatusCode);
+        var clipId = (await sent.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("clipId").GetGuid();
+        using var duplicate = await Post(mobile, $"{detailPath}/legs/{slots[1].legId}/clips", attachment,
+            Guid.NewGuid(), sent.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        var coverage = await mobile.GetFromJsonAsync<JsonElement>(detailPath + "/coverage");
+        Assert.False(coverage.GetProperty("complete").GetBoolean());
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE dbo.DroneMissionClips SET State=N'GPS_GAP', Reason=N'GPS_GAP' WHERE Id={clipId}");
+    }
+
+    private static async Task<(Guid Id, Guid VersionId)[]> SeedPositionSections(RoadGuardDbContext db, Guid project)
+    {
+        var factory = new NetTopologySuite.Geometries.GeometryFactory(new(), 32648);
+        double[][] northings = [[1200000, 1203000], [1204000, 1203000]];
+        var sections = new (Guid Id, Guid VersionId)[northings.Length];
+        for (var index = 0; index < northings.Length; index++)
+        {
+            var road = RoadSection.Create(Guid.NewGuid(), project, Guid.NewGuid().ToString("N"));
+            var line = factory.CreateLineString(northings[index]
+                .Select(northing => new NetTopologySuite.Geometries.Coordinate(500000, northing)).ToArray());
+            var version = RoadSectionVersion.Create(Guid.NewGuid(), road.Id, 1, true, line, DateTimeOffset.UtcNow, "Mission positions");
+            db.AddRange(road, version);
+            sections[index] = (road.Id, version.Id);
+        }
+        await db.SaveChangesAsync();
+        return sections;
+    }
+
     [Fact]
     public async Task NineKilometresKeepWidthBreaksAndAllowSelectingTheTwentySixthDrone()
     {

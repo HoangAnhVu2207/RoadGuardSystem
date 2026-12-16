@@ -376,7 +376,12 @@ public sealed class GeometryWorkflowPersistenceService(RoadGuardDbContext db, Id
         var previous = await db.RoadSegmentSets.SingleOrDefaultAsync(x => x.RoadSectionVersionId == route.Id && x.Status == "PUBLISHED", ct);
         if (previous?.Id != publication.ExpectedPublishedSetId) Reject(409, "segment_publication_conflict");
         if (previous is not null) { previous.Supersede(); await db.SaveChangesAsync(ct); }
-        set.Publish(c.ActorId, clock.GetUtcNow()); await db.SaveChangesAsync(ct); var published = await SetView(set, ct); return new(200, Value: published, Version: published.Version);
+        var publishedAt = clock.GetUtcNow();
+        set.Publish(c.ActorId, publishedAt);
+        await db.SaveChangesAsync(ct);
+        await ProjectRouteSetupRepository.CreateAutomaticInTransactionAsync(db, c.ProjectId, c.ActorId, publishedAt, ct);
+        var published = await SetView(set, ct);
+        return new(200, Value: published, Version: published.Version);
     }
     internal static Task LockProjectAsync(RoadGuardDbContext context, Guid project, CancellationToken ct)
     {

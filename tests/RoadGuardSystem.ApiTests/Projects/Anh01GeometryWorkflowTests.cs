@@ -89,6 +89,15 @@ public sealed class Anh01GeometryWorkflowTests(AuthenticationSqlServerFixture sq
         projectResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var project = (await projectResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("projectId").GetGuid();
         var prefix = $"/api/v1/projects/{project}";
+        await using (var setup = sql.CreateDbContext())
+        {
+            await CrewTaskRouteTestData.InstallSchema(setup);
+            var script = await File.ReadAllTextAsync(CrewTaskRouteTestData.SchemaPath("RC4-ROUTE-SETUP.schema.sql"));
+            await setup.Database.ExecuteSqlRawAsync(script);
+            setup.Add(RoadGuardSystem.BusinessObjects.Warranties.Warranty.Create(Guid.NewGuid(), project, null, null,
+                new(2026, 9, 1), new(2026, 9, 1), new(2030, 12, 20), null, WarrantyScope.Project, null, null, WarrantyStatus.Active));
+            await setup.SaveChangesAsync();
+        }
         await Login(client, manager.UserName!);
         var input = new
         {
@@ -172,9 +181,18 @@ public sealed class Anh01GeometryWorkflowTests(AuthenticationSqlServerFixture sq
         var restored = await Send(client, HttpMethod.Put, setPath + $"/{setId}", definition, Guid.NewGuid().ToString(), changed.Headers.ETag!.ToString());
         restored.StatusCode.Should().Be(HttpStatusCode.OK);
         set = restored;
+        var routeRegistry = prefix + "/routes";
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>(routeRegistry)).GetProperty("items").EnumerateArray());
         var publishKey = Guid.NewGuid().ToString();
         var publishInput = new { expectedPublishedSetId = (Guid?)null, reason = "PM selected segmentation" };
         var published = await Send(client, HttpMethod.Post, setPath + $"/{setId}/publish", publishInput, publishKey, set.Headers.ETag!.ToString()); published.StatusCode.Should().Be(HttpStatusCode.OK);
+        var publishedRoute = Assert.Single((await client.GetFromJsonAsync<JsonElement>(routeRegistry)).GetProperty("items").EnumerateArray());
+        var registryRouteId = publishedRoute.GetProperty("routeId").GetGuid();
+        Assert.NotEqual(section, registryRouteId);
+        var registeredRoute = await client.GetFromJsonAsync<JsonElement>($"{routeRegistry}/{registryRouteId}");
+        Assert.True(registeredRoute.GetProperty("sourceCurrent").GetBoolean());
+        Assert.Equal(version, registeredRoute.GetProperty("sections")[0].GetProperty("roadSectionVersionId").GetGuid());
+        Assert.Equal(250, registeredRoute.GetProperty("sections")[0].GetProperty("toM").GetDouble());
         var publishReplay = await Send(client, HttpMethod.Post, setPath + $"/{setId}/publish", publishInput, publishKey, set.Headers.ETag.ToString());
         (await publishReplay.Content.ReadAsStringAsync()).Should().Be(await published.Content.ReadAsStringAsync());
         var package = await client.GetAsync(prefix + $"/geometry-package?routeVersionId={version}&segmentSetId={setId}"); package.StatusCode.Should().Be(HttpStatusCode.OK);

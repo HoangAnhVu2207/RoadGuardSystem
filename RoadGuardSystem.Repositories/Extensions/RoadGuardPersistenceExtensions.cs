@@ -121,6 +121,7 @@ public static class RoadGuardPersistenceExtensions
         services.AddScoped<IPrimaryProjectManagerRepository, PrimaryProjectManagerPersistenceService>();
         services.AddScoped<IRoadSectionVersionRepository, RoadSectionVersionPersistenceService>();
         services.AddScoped<IGeometryWorkflowRepository, GeometryWorkflowPersistenceService>();
+        services.AddScoped<IProjectRouteSetupRepository, ProjectRouteSetupRepository>();
         services.AddScoped<IPavementWorkflowRepository, PavementWorkflowRepository>();
         services.AddScoped<IWarrantyRepository, WarrantyPersistenceService>();
         services.AddScoped<ISurveyAssignmentRepository, SurveyAssignmentPersistenceService>();

@@ -1,6 +1,7 @@
 using System.Data;
 using System.Buffers.Binary;
 using System.Text.Json;
+using RoadGuardSystem.Repositories.Projects;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Inspections;
@@ -105,6 +106,8 @@ public sealed partial class FieldInspectionWorkflowRepository
                     var receipt = await receipts.ExecuteSerializableAsync(command.ActorId, project, operation, key, fingerprint,
                         async ct =>
                         {
+                            if (await CrewTaskRouteResolver.HasSetupSchemaAsync(db, ct))
+                                await GeometryWorkflowPersistenceService.LockProjectAsync(db, project, ct);
                             var task = await GuardCrewTaskAsync(command, readOnly: false, ct);
                             if (await db.IdempotencyRecords.AsNoTracking().AnyAsync(x => x.ProjectId == project &&
                                 x.ActorUserId == command.ActorId && x.Operation == operation && x.IdempotencyKey == key, ct))
@@ -256,7 +259,22 @@ public sealed partial class FieldInspectionWorkflowRepository
 
     private Task<Guid?> CrewRouteHolderAsync(Guid project, Guid route, CancellationToken ct) =>
         db.Database.SqlQuery<Guid?>($"""
-            SELECT TaskId AS [Value] FROM dbo.CrewTaskRouteHolds WHERE ProjectId={project} AND RouteId={route}
+            SELECT TOP (1) hold.TaskId AS [Value]
+            FROM dbo.CrewTaskRouteHolds hold WITH (HOLDLOCK)
+            JOIN dbo.CrewTaskRoutes activeRoute WITH (HOLDLOCK)
+                ON activeRoute.ProjectId=hold.ProjectId AND activeRoute.Id=hold.RouteId
+            JOIN dbo.CrewTaskRoutes requested WITH (HOLDLOCK)
+                ON requested.ProjectId=hold.ProjectId AND requested.Id={route}
+            WHERE hold.ProjectId={project}
+                AND (hold.RouteId={route} OR (
+                    (requested.GeometryVersion LIKE 'r4-%' OR activeRoute.GeometryVersion LIKE 'r4-%')
+                    AND EXISTS (
+                        SELECT 1 FROM dbo.CrewTaskRouteSections a WITH (HOLDLOCK)
+                        JOIN dbo.CrewTaskRouteSections b WITH (HOLDLOCK)
+                            ON a.ProjectId=b.ProjectId AND a.RoadSectionId=b.RoadSectionId
+                        WHERE a.ProjectId={project} AND a.RouteId=hold.RouteId AND b.RouteId={route}
+                    )))
+            ORDER BY CASE WHEN hold.RouteId={route} THEN 0 ELSE 1 END, hold.TaskId
             """).SingleOrDefaultAsync(ct);
 
     private static string[] CrewActions(CrewTaskRow task, UserRoleCode role) => (role, task.Status) switch

@@ -73,6 +73,12 @@ activate() {
     if [ -n "$target_schema" ]; then
         test "$(applied_migrations)" = "$target_schema"
     fi
+    # Apply only the schema carried by the pinned release, before starting API writers.
+    # A failed batch disconnects with the enclosing transaction uncommitted.
+    local rc4_schema
+    rc4_schema="$(python3 "$RG_CODE/deploy/server/rc4-schema.py" "$RG_RELEASE" "$RG_REPOSITORY")"
+    printf '%s\n' "$rc4_schema" | compose exec -T sql /bin/bash -c \
+        'export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; exec /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -N -C -d RoadGuard_Server -I -b'
     # Remove first-login plaintext after successful bootstrap. Never change its DB hash.
     python3 - <<'PY'
 import json,os,pathlib

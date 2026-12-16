@@ -8,7 +8,8 @@ public sealed record DroneMissionOffer(
     [property: JsonRequired] Guid OperatorId,
     [property: JsonRequired] string GeometryVersion,
     [property: JsonRequired] DroneLegInput[] Legs,
-    [property: JsonRequired] DroneVerificationTarget[] VerificationTargets);
+    [property: JsonRequired] DroneVerificationTarget[] VerificationTargets,
+    string? PlanMode = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record DroneLegInput(

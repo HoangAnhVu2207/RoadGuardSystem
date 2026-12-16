@@ -127,7 +127,7 @@ public static class DroneMissionCommands
             // Leave null arrays and entries for the existing project-scoped validation.
             input.Legs?.Select(leg => leg is null ? null! : new MissionLeg(leg.LegId, leg.FromM, leg.ToM, leg.StripId)).ToArray()!,
             input.VerificationTargets?.Select(target => target is null ? null! :
-                new MissionVerificationTarget(target.CaseId, target.ReportId, target.PointId)).ToArray()!);
+                new MissionVerificationTarget(target.CaseId, target.ReportId, target.PointId)).ToArray()!, input.PlanMode);
 
     public static RespondToDroneMission ToCommand(this DroneMissionResponse input) =>
         new(input.Decision, input.DroneId, input.Reason);

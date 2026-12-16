@@ -143,6 +143,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         }
 
         var route = await CrewTaskRouteResolver.ReadAsync(db, project, input.RouteId, ct);
+        if (route is { SourceCurrent: false }) Deny(409, "geometry_version_mismatch");
         if (route is null) Deny(422, "plan_invalid");
         var fastTrackOnly = defects.Length == 0;
         var anchors = fastTrackOnly ? new Dictionary<Guid, Defect>() :

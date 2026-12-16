@@ -1,12 +1,14 @@
 using System.Data;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Cases;
 using RoadGuardSystem.BusinessObjects.Surveys;
 using RoadGuardSystem.Repositories.Implementations.Inspections;
 using RoadGuardSystem.Repositories.Models.Huy01;
+using RoadGuardSystem.Repositories.Projects;
 using RoadGuardSystem.Repositories.Surveys;
 
 namespace RoadGuardSystem.Repositories.Implementations.Surveys;
@@ -15,6 +17,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private const int MaxRows = 200;
+    private const string MissionPositions = "MISSION_POSITIONS";
 
     private sealed record Leg(Guid LegId, decimal FromM, decimal ToM, string StripId, Guid? ParentLegId = null)
     {
@@ -22,7 +25,8 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
     }
 
     private sealed record Snapshot(CrewTaskRouteSnapshot Route, Leg[] Legs, DroneRequiredCell[] Cells,
-        MeasuredPoint[] MeasurePoints, int? ProjectionSrid, ProjectionLimits? ProjectionLimits);
+        MeasuredPoint[] MeasurePoints, int? ProjectionSrid, ProjectionLimits? ProjectionLimits,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PlanMode = null);
     private sealed record MeasuredPoint(decimal MeasureM, decimal Longitude, decimal Latitude);
     private sealed record ProjectionLimits(double MaxCrossTrackM, double MaxSampleDistanceM, double MaxMeasureStepM, double BranchAmbiguityM);
     private sealed record Mission(Guid Id, Guid ProjectId, Guid RouteId, Guid OperatorId, Guid? DroneId, string State,
@@ -36,7 +40,8 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
         async (_, token) =>
         {
             if (input.RouteId == Guid.Empty || input.OperatorId == Guid.Empty || string.IsNullOrWhiteSpace(input.GeometryVersion) ||
-                input.GeometryVersion.Length > 128 || input.Legs is not { Length: > 0 and <= MaxRows } ||
+                input.GeometryVersion.Length > 128 || input.PlanMode is not (null or MissionPositions) ||
+                input.Legs is not { Length: > 0 and <= MaxRows } ||
                 input.VerificationTargets is not { Length: <= MaxRows } ||
                 input.Legs.Any(l => l is null || !ValidRange(l.FromM, l.ToM) || string.IsNullOrWhiteSpace(l.StripId) || l.StripId.Length > 64) ||
                 input.VerificationTargets.Any(v => v is null || v.PointId == Guid.Empty || v.CaseId == Guid.Empty || v.ReportId == Guid.Empty) ||
@@ -45,29 +50,25 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
 
             var route = await CrewTaskRouteResolver.ReadAsync(db, project, input.RouteId, token)
                 ?? throw new DroneMissionException(404, "not_found");
-            if (!string.Equals(route.GeometryVersion, input.GeometryVersion, StringComparison.Ordinal))
+            if (!route.SourceCurrent || !string.Equals(route.GeometryVersion, input.GeometryVersion, StringComparison.Ordinal))
                 throw new DroneMissionException(409, "geometry_changed");
             if (!await CrewTaskRouteResolver.EligibleAssignees(db, project, UserRoleCode.DroneOperator, clock.GetUtcNow())
                     .AnyAsync(op => op.Id == input.OperatorId, token))
                 throw new DroneMissionException(422, "operator_not_eligible");
 
-            var strips = await ReadStripsAsync(db, project, route.RouteId, route.GeometryVersion, token);
-            var cells = await Cells(route, strips, token);
             var legs = input.Legs.Select(l => new Leg(l.LegId, l.FromM, l.ToM, l.StripId)).OrderBy(l => l.FromM).ThenBy(l => l.LegId).ToArray();
             var sections = route.Sections.Select(s => new DronePlanSection(s.SectionId, s.RoadSectionVersionId,
                 new((decimal)s.FromM, (decimal)s.ToM))).ToArray();
+            if (input.PlanMode == MissionPositions)
+                ValidatePositionLegs(legs, sections[^1].Range.ToM);
+
+            var srid = await db.Projects.Where(p => p.Id == project).Select(p => p.EngineeringUtmSrid).SingleAsync(token);
+            var (points, limits, strips) = input.PlanMode == MissionPositions
+                ? await MissionPositionProjection(route, legs, srid, token)
+                : await LegacyProjection(project, route, token);
+            var cells = await Cells(route, strips, token);
             if (!DroneMissionPlan.ValidatePlan(sections, cells, legs.Select(l => l.Plan()).ToArray()).IsValid)
                 throw new DroneMissionException(422, "invalid_scope");
-
-            var points = await db.Database.SqlQuery<MeasuredPoint>($"""
-                SELECT MeasureM, Longitude, Latitude FROM dbo.DroneRouteMeasurePoints
-                WHERE ProjectId={project} AND RouteId={route.RouteId} AND GeometryVersion={route.GeometryVersion}
-                """).OrderBy(p => p.MeasureM).ToArrayAsync(token);
-            var limits = await db.Database.SqlQuery<ProjectionLimits>($"""
-                SELECT MaxCrossTrackM, MaxSampleDistanceM, MaxMeasureStepM, BranchAmbiguityM FROM dbo.DroneRouteProjectionProfiles
-                WHERE ProjectId={project} AND RouteId={route.RouteId} AND GeometryVersion={route.GeometryVersion}
-                """).SingleOrDefaultAsync(token);
-            var srid = await db.Projects.Where(p => p.Id == project).Select(p => p.EngineeringUtmSrid).SingleAsync(token);
 
             // The worker deserializes the measure step as a positive decimal.
             if (srid is not int projectionSrid || limits is null ||
@@ -76,7 +77,8 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
                 throw new DroneMissionException(422, "route_projection_unavailable");
 
             var id = Guid.NewGuid();
-            var json = JsonSerializer.Serialize(new Snapshot(route, legs, cells, points, srid, limits), Json);
+            var snapshot = new Snapshot(route, legs, cells, points, srid, limits, input.PlanMode);
+            var json = JsonSerializer.Serialize(snapshot, Json);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT dbo.DroneMissions(Id,ProjectId,RouteId,OperatorId,State,Snapshot)
                 VALUES({id},{project},{route.RouteId},{input.OperatorId},N'OFFERED',{json})
@@ -84,7 +86,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
             foreach (var target in input.VerificationTargets.OrderBy(t => t.PointId))
                 await BindPoint(project, id, target, route, token);
             var row = await RequiredMission(project, id, token);
-            return new(201, Basic(row, legs), Version(row));
+            return new(201, Basic(row, snapshot), Version(row));
         }, ct);
 
     public Task<DroneMissionResult> RespondAsync(DroneMissionActor actor, Guid project, Guid mission,
@@ -116,7 +118,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
             if (next == "DECLINED")
                 await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.DroneMissionTargets SET IsCurrent=0 WHERE MissionId={mission}", token);
             var saved = await RequiredMission(project, mission, token);
-            return new(200, Basic(saved, ReadSnapshot(saved).Legs), Version(saved));
+            return new(200, Basic(saved, ReadSnapshot(saved)), Version(saved));
         }, ct);
 
     public Task<DroneMissionResult> ListAsync(DroneMissionActor actor, Guid? project, Guid? after, int limit, CancellationToken ct)
@@ -135,10 +137,14 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
                     """);
             if (after is Guid cursor) missions = missions.Where(m => m.Id.CompareTo(cursor) > 0);
             var rows = await missions.OrderBy(m => m.Id).Take(limit + 1).ToArrayAsync(token);
-            return Page(rows, limit, row => row.Id, row => new
+            return Page(rows, limit, row => row.Id, row =>
             {
-                missionId = row.Id, row.ProjectId, row.RouteId, row.State, row.OperatorId, row.DeclineReason,
-                legs = ReadSnapshot(row).Legs, version = Version(row)
+                var snapshot = ReadSnapshot(row);
+                return new
+                {
+                    missionId = row.Id, row.ProjectId, row.RouteId, row.State, row.OperatorId, row.DeclineReason,
+                    legs = snapshot.Legs, snapshot.PlanMode, version = Version(row)
+                };
             });
         }, ct);
 
@@ -162,7 +168,11 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
         {
             Mission? row = null;
             if (mission != Guid.Empty) row = await AuthorizedMission(actor, project, mission, token);
-            else await GuardProject(actor, project, token);
+            else
+            {
+                await GeometryWorkflowPersistenceService.LockProjectAsync(db, project, token);
+                await GuardProject(actor, project, token);
+            }
             var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(input, Json)));
             var receipt = await db.Database.SqlQuery<Receipt>($"""
                 SELECT RequestHash,Response,Version FROM dbo.DroneMissionReceipts WITH(UPDLOCK,HOLDLOCK)
@@ -271,10 +281,10 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
     private static string Version(Mission row) => Convert.ToBase64String(row.RowVersion);
     private static bool ValidRange(decimal from, decimal to) => from >= 0 && to > from &&
         to <= 999_999_999_999_999m && decimal.Round(from, 3) == from && decimal.Round(to, 3) == to;
-    private static object Basic(Mission row, Leg[] legs) => new
-    {
-        missionId = row.Id, row.RouteId, legs, row.State, version = Version(row)
-    };
+    private sealed record MissionSummary(Guid MissionId, Guid RouteId, Leg[] Legs, string State, string Version,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PlanMode);
+    private static MissionSummary Basic(Mission row, Snapshot snapshot) =>
+        new(row.Id, row.RouteId, snapshot.Legs, row.State, Version(row), snapshot.PlanMode);
     private static DroneMissionResult Page<T, TItem>(T[] rows, int limit, Func<T, Guid> id, Func<T, TItem> select) =>
         new(200, new { items = rows.Take(limit).Select(select).ToArray(), nextCursor = rows.Length > limit ? id(rows[limit - 1]).ToString("D") : null });
 }

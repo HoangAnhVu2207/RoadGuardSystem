@@ -131,14 +131,14 @@ class Api:
             conn.close()
 
 
-def upload(api, token, project_id, target, source, checksum, purpose, media_type, *, handover=False):
+def upload(api, token, project_id, target, source, checksum, purpose, media_type, *, handover=False, intake_key=None):
     size = source.stat().st_size
     label = purpose + " " + source.name
     intake = "/projects/handover-upload-intents" if handover else "/uploads"
     item, _ = api.request(label, "POST", intake, {
         "projectId": project_id, "targetId": target, "purpose": purpose, "fileName": source.name,
         "mediaType": media_type, "sizeBytes": size, "checksumSha256": checksum,
-    }, token=token, idem=operation("handover" if handover else target, purpose, checksum), statuses=(201, 200))
+    }, token=token, idem=intake_key or operation("handover" if handover else target, purpose, checksum), statuses=(201, 200))
     base = "/uploads/" + identifier(item["id"])
     file_id = identifier(item["fileId"])
     current, headers = api.request(label, "GET", base, token=token)

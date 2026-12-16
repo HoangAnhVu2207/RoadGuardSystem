@@ -1,0 +1,12 @@
+# Additional local-only override for deploy/fe-handoff/b6_local_mission_positions.py.
+services:
+  init:
+    environment:
+      RG_FE_OBJECT_PORT: '19126'
+  minio:
+    ports: !override ['127.0.0.1:19126:9000']
+  api:
+    image: roadguard-b6-api:mission-positions
+    environment:
+      MinioStorage__PublicEndpoint: http://127.0.0.1:19126
+    ports: !override ['127.0.0.1:18126:8080']

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using RoadGuardSystem.aBusinessObjects.Commons;
 
 namespace RoadGuardSystem.Repositories.Surveys;
@@ -15,7 +16,8 @@ public sealed record DroneRouteStrip(Guid SectionId, string StripId, decimal Fro
 
 // These records form the input to the persisted receipt hash. Preserve member names and order.
 public sealed record OfferDroneMission(Guid RouteId, Guid OperatorId, string GeometryVersion,
-    MissionLeg[] Legs, MissionVerificationTarget[] VerificationTargets);
+    MissionLeg[] Legs, MissionVerificationTarget[] VerificationTargets,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PlanMode = null);
 public sealed record MissionLeg(Guid LegId, decimal FromM, decimal ToM, string StripId);
 public sealed record MissionVerificationTarget(Guid CaseId, Guid ReportId, Guid PointId);
 public sealed record RespondToDroneMission(string Decision, Guid? DroneId, string? Reason);

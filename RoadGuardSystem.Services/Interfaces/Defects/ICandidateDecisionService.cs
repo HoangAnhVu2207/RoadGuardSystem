@@ -1,5 +1,6 @@
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.DTOs.Defects;
+using RoadGuardSystem.Repositories.Cases;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Defects;
 
 namespace RoadGuardSystem.Services.Defects;
@@ -11,6 +12,8 @@ public interface ICandidateDecisionService
 {
     Task<SourceReadResult<AiCandidatePageDto>> PendingAiAsync(Guid actor, UserRoleCode role, Guid project, Guid mission,
         string? cursor, int limit, CancellationToken ct);
+    Task<SourceReadResult<AiCandidateOperationsPageDto>> SearchAiAsync(Guid actor, UserRoleCode role,
+        Guid project, AiCandidateOperationsQuery input, IRoutingCursorCodec codec, CancellationToken ct);
     Task<SourceReadResult<AiDecisionResponseDto>> DecideAiAsync(Guid actor, UserRoleCode role, Guid project, Guid candidate,
         AiDecisionRequestDto request, string version, Guid key, Guid? correlation, CancellationToken ct);
     Task<SourceReadResult<SourceDecisionView>> CurrentBySourceAsync(Guid actor, UserRoleCode role, Guid project, string? kind, Guid source, CancellationToken ct);

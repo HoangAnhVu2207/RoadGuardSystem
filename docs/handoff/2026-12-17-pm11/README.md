@@ -1,3 +1,5 @@
+> Đợt PM12 · Xem [thay đổi Web, Mobile và QA](PM12.md) trước khi dùng phần PM11 dưới đây.
+
 # RoadGuard PM11 · Bàn giao đo nhiều lỗi và sự cố Fast Track
 
 Dành cho Web PM, Mobile Crew và QA. Áp dụng cho build BE có PM11 trên nhánh `anh`, nền `2e57a3e2`. Dùng cùng gói đợt 06 Web `4.1.0-fe-handoff.4+pm06` và [bản cập nhật tuyến R4/B6 ngày 16/12](../2026-12-16-route-setup/README.md). Các file dưới đây bổ sung những API chịu tác động của PM11. Giữ nguyên mã `operationId` đã có và tra phần còn lại trong gói đợt 06.

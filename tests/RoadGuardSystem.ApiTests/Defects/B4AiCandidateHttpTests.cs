@@ -6,6 +6,7 @@ using RoadGuardSystem.ApiTests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.BusinessObjects.Devices;
 using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.BusinessObjects.Processing;
 using RoadGuardSystem.BusinessObjects.Surveys;
@@ -79,6 +80,7 @@ public sealed class B4AiCandidateHttpTestsWithMission(AuthenticationSqlServerFix
         var mission = Guid.NewGuid();
         var proofs = await SeedFrames(db, seed, mission);
         var frames = proofs.Values.ToArray();
+        var clipPin = await SeedClipPin(db, seed, routeId, mission, frames[0].SourceVideoFileId);
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString, configureTestServices: services =>
         {
             services.RemoveAll<IAiCandidateFactsReader>();
@@ -114,6 +116,27 @@ public sealed class B4AiCandidateHttpTestsWithMission(AuthenticationSqlServerFix
             Assert.Equal(10.1234567m, item.GetProperty("point").GetProperty("latitude").GetDecimal());
             Assert.NotEqual(frame.DetectionId, item.GetProperty("sourceId").GetGuid());
         }
+
+        var operations = $"/api/v1/projects/{seed.Project}/operations/ai-candidates";
+        var exact = Assert.Single((await Read($"{operations}?search={frames[0].DetectionId}&sourceStatus=READY&decision=UNDECIDED"))
+            .GetProperty("items").EnumerateArray());
+        Assert.Equal(mission, exact.GetProperty("missionId").GetGuid());
+        Assert.True(exact.GetProperty("canDecide").GetBoolean());
+        var trace = exact.GetProperty("trace");
+        Assert.Equal(clipPin.ClipId, trace.GetProperty("clipId").GetGuid());
+        Assert.Equal(clipPin.LegId, trace.GetProperty("legId").GetGuid());
+        Assert.Equal(1, trace.GetProperty("clipGeneration").GetInt32());
+        Assert.Equal("EPSG:4326", trace.GetProperty("coordinateSystem").GetString());
+        Assert.Equal("geometry", trace.GetProperty("geometryVersion").GetString());
+        Assert.Equal(.2m, trace.GetProperty("boundingBox").GetProperty("width").GetDecimal());
+        Assert.Equal(frames[0].TimestampMs, trace.GetProperty("timestampMs").GetInt64());
+
+        var inconsistent = Assert.Single((await Read($"{operations}?search={frames[5].DetectionId}&sourceStatus=SOURCE_NOT_READY"))
+            .GetProperty("items").EnumerateArray());
+        Assert.False(inconsistent.GetProperty("canDecide").GetBoolean());
+        Assert.False(inconsistent.TryGetProperty("trace", out var unavailable) && unavailable.ValueKind == JsonValueKind.Object);
+        using var supervisor = await WebCookieTestClient.Login(factory, (await db.Users.SingleAsync(u => u.Id == seed.Supervisor)).Email!);
+        Assert.Equal(HttpStatusCode.Forbidden, (await supervisor.GetAsync(operations)).StatusCode);
 
         var sourceId = items[frames[0].DetectionId].GetProperty("sourceId").GetGuid();
         var evidencePath = $"/api/v1/projects/{seed.Project}/evidence";
@@ -231,6 +254,30 @@ public sealed class B4AiCandidateHttpTestsWithMission(AuthenticationSqlServerFix
             => Task.FromResult(proofs.TryGetValue(detectionId, out var proof) && proof.ProjectId == projectId
                 ? new AnhHuyProducerResult<AiCandidateFactsV1>(AnhHuyProducerStatus.Ready, proof)
                 : new AnhHuyProducerResult<AiCandidateFactsV1>(AnhHuyProducerStatus.NotFound));
+    }
+
+    private static async Task<(Guid ClipId, Guid LegId)> SeedClipPin(RoadGuardDbContext db,
+        GenuineProtectedSource.Source seed, Guid routeId, Guid mission, Guid sourceVideo)
+    {
+        await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(CrewTaskRouteTestData.SchemaPath("RC4-BE-B6.schema.sql")));
+        var legId = Guid.NewGuid();
+        var clipId = Guid.NewGuid();
+        var drone = DroneDevice.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), DroneDeviceStatus.Active, "QA");
+        db.Add(drone);
+        await db.SaveChangesAsync();
+        var snapshot = JsonSerializer.Serialize(new
+        {
+            route = new { geometryVersion = "geometry", sections = new[] { new { roadSectionVersionId = seed.Route } } },
+            legs = new[] { new { legId } }
+        });
+        var checksum = (await db.Files.SingleAsync(file => file.Id == sourceVideo)).Checksum;
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT dbo.DroneMissions(Id,ProjectId,RouteId,OperatorId,DroneId,State,Snapshot)
+            VALUES({mission},{seed.Project},{routeId},{seed.Pm},{drone.Id},N'ACCEPTED',{snapshot});
+            INSERT dbo.DroneMissionClips(Id,MissionId,LegId,VideoFileId,Generation,IsCurrent,State,VideoSha256,CreatedAt)
+            VALUES({clipId},{mission},{legId},{sourceVideo},1,1,N'PASSED',{checksum},{DateTimeOffset.UtcNow});
+            """);
+        return (clipId, legId);
     }
 
     private async Task<Dictionary<Guid, AiCandidateFactsV1>> SeedFrames(RoadGuardDbContext db, GenuineProtectedSource.Source seed, Guid mission)

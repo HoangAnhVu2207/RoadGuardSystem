@@ -22,9 +22,13 @@ public sealed class StaffDirectoryController(IStaffReadService service) : Contro
     [WebCookieEligible]
     [ProducesResponseType<StaffPageResponseDto<StaffUserResponseDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Users([FromQuery] string? search, [FromQuery] string? role, [FromQuery] string? status,
-        [FromQuery] int limit = 20, [FromQuery] string? cursor = null, CancellationToken cancellationToken = default)
+        [FromQuery] int limit = 20, [FromQuery] string? cursor = null, CancellationToken cancellationToken = default,
+        [FromQuery] Guid? projectId = null, [FromQuery] string? sort = null)
     {
         if (!Actor(out var actor, out var actorRole)) return Unauthorized();
+        if (sort is not null and not "name") return Map(new StaffReadResult<object>(StaffReadStatus.InvalidInput));
+        if (projectId is not null || sort == "name")
+            return Map(await service.UsersByNameAsync(actor, actorRole, projectId, search, role, status, limit, cursor, cancellationToken));
         return Map(await service.UsersAsync(actor, actorRole, search, role, status, limit, cursor, cancellationToken));
     }
 
@@ -37,6 +41,16 @@ public sealed class StaffDirectoryController(IStaffReadService service) : Contro
     {
         if (!Actor(out var actor, out var actorRole)) return Unauthorized();
         return Map(await service.MembersAsync(actor, actorRole, projectId, search, role, status, includeHistory, limit, cursor, cancellationToken));
+    }
+
+    [HttpGet("projects/{projectId:guid}/operations/members", Name = "ListOperationsProjectMembers")]
+    [WebCookieEligible]
+    [ProducesResponseType<StaffPageResponseDto<ProjectMemberResponseDto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> OperationsMembers(Guid projectId, [FromQuery] string? search, [FromQuery] string? role,
+        [FromQuery] int limit = 20, [FromQuery] string? cursor = null, CancellationToken cancellationToken = default)
+    {
+        if (!Actor(out var actor, out var actorRole)) return Unauthorized();
+        return Map(await service.OperationsMembersAsync(actor, actorRole, projectId, search, role, limit, cursor, cancellationToken));
     }
 
     [HttpGet("projects/{projectId:guid}/members/eligible")]

@@ -1,0 +1,97 @@
+version: 4.1.0-fe-handoff.4+pm12
+contract: openapi.pm12.yaml
+screens:
+  S01:
+    title: Dự án
+    operations:
+    - operationId: ReadProjects
+  S02:
+    title: Nhân sự
+    operations:
+    - operationId: ListOperationsProjectMembers
+    - operationId: ListProjectMembers
+    - operationId: ListEligibleProjectMembers
+  S03:
+    title: Điều phối
+    operations:
+    - operationId: SearchOperationsTasks
+  S04:
+    title: Kho lỗi và bản đồ
+    operations:
+    - operationId: SearchOperationsDefects
+  S05:
+    title: Khóa tuyến
+    operations:
+    - operationId: SearchOperationsRoutes
+  S06:
+    title: PM xác minh
+    operations:
+    - operationId: searchProjectVerificationInbox
+  S07:
+    title: Gói và nghiệm thu
+    operations:
+    - operationId: SearchOperationsPackages
+  S09:
+    title: Thông báo
+    operations:
+    - operationId: ListOperationsNotifications
+  S10:
+    title: Đồng bộ và lưu trữ
+    operations:
+    - operationId: ReadProjectsOfflinePackages
+    - operationId: ReadProjectsRetentionEvaluations
+  S11:
+    title: Thực nghiệm AI
+    operations:
+    - operationId: ReadProjectsAiMockRuns
+  S12:
+    title: Khảo sát và chuyến bay
+    operations:
+    - operationId: ReadProjectsSurveyPlans
+    - operationId: ReadProjectsSurveyTasks
+    - operationId: searchProjectDroneMissions
+  S13:
+    title: Hồ sơ và nhật ký
+    operations:
+    - operationId: ReadProjectsReportsItems
+    - operationId: ReadProjectsReportsTimeline
+  S14:
+    title: Tài khoản SUP
+    operations:
+    - operationId: ReadUsers
+  S15:
+    title: Hậu kiểm
+    operations:
+    - operationId: SearchOperationsResults
+  S16:
+    title: SUP định tuyến
+    operations:
+    - operationId: searchRoutingInbox
+  S17:
+    title: Nguồn AI
+    operations:
+    - operationId: searchProjectAiCandidates
+    - operationId: W12
+  S18:
+    title: Giao việc
+    operations:
+    - operationId: W40
+  B02:
+    title: Tổng quan, lịch và ưu tiên
+    operations:
+    - operationId: GetPortfolioOperationsSummary
+    - operationId: ListPortfolioOperationsSchedule
+    - operationId: ListPortfolioOperationsPriorities
+    - operationId: ListProjectOperationsSchedule
+    - operationId: ListProjectOperationsPriorities
+  S08:
+    title: Ctrl+K theo quyền
+    sources:
+    - S03
+    - S04
+    - S06
+    - S07
+    - S12
+    - S16
+    - S17
+    local: Tên chức năng theo quyền. Tìm mã bằng API tương ứng sau khi chọn dự án.

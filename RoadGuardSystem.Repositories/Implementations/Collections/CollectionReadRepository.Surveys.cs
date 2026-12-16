@@ -54,6 +54,37 @@ public sealed partial class CollectionReadRepository
         }
         return result.ToArray();
     }
+    public async Task<HashSet<Guid>> SurveyScopeMatchesAsync(CollectionResource resource, Guid project, Guid[] ids,
+        Guid routeVersion, double? station, CancellationToken token)
+    {
+        var scopes = resource == CollectionResource.SurveyPlans
+            ? from scope in db.SurveyPlanScopes
+              join plan in db.SurveyPlans on scope.SurveyPlanId equals plan.Id
+              where plan.ProjectId == project && ids.Contains(plan.Id) && scope.RouteSectionVersionId == routeVersion
+              select new { plan.Id, scope.SegmentSetId, scope.SegmentIdsJson }
+            : from scope in db.SurveyRequestScopes
+              join task in db.SurveyRequests on scope.SurveyRequestId equals task.Id
+              where task.ProjectId == project && ids.Contains(task.Id) && scope.RouteSectionVersionId == routeVersion
+              select new { task.Id, scope.SegmentSetId, scope.SegmentIdsJson };
+        var rows = await scopes.ToArrayAsync(token);
+        if (station is not double meter || rows.Length == 0) return rows.Select(row => row.Id).ToHashSet();
+        var sets = rows.Select(row => row.SegmentSetId).Distinct().ToArray();
+        var segments = await db.RoadSegments.Where(s => s.RoadSectionVersionId == routeVersion && sets.Contains(s.SegmentSetId)
+                && (s.StartStationMeters <= meter && s.EndStationMeters >= meter ||
+                    s.EndStationMeters <= meter && s.StartStationMeters >= meter))
+            .Select(s => new { s.Id, s.SegmentSetId }).ToArrayAsync(token);
+        var matches = segments.Select(s => (s.SegmentSetId, s.Id)).ToHashSet();
+        var found = new HashSet<Guid>();
+        foreach (var row in rows)
+        {
+            Guid[]? selected;
+            try { selected = JsonSerializer.Deserialize<Guid[]>(row.SegmentIdsJson); }
+            catch (JsonException) { continue; }
+            if (selected?.Any(id => matches.Contains((row.SegmentSetId, id))) == true) found.Add(row.Id);
+        }
+        return found;
+    }
+
     private static int CountSegments(string json)
     { try { return JsonSerializer.Deserialize<Guid[]>(json)?.Distinct().Count() ?? 0; } catch (JsonException) { return 0; } }
     private static SurveyScopeSummary[] LegacyScopes(string json)

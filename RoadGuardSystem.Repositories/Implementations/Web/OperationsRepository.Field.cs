@@ -1,0 +1,151 @@
+using Microsoft.EntityFrameworkCore;
+using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.BusinessObjects.PersistenceFacts.Web;
+using RoadGuardSystem.Repositories.Web;
+
+namespace RoadGuardSystem.Repositories.Implementations.Web;
+
+public sealed partial class OperationsRepository
+{
+    private sealed class TaskRow : RankedRow
+    {
+        public Guid ProjectId { get; set; }
+        public Guid RouteId { get; set; }
+        public Guid? CrewId { get; set; }
+        public string? CrewName { get; set; }
+        public string Kind { get; set; } = "";
+        public string State { get; set; } = "";
+        public DateTimeOffset DueAt { get; set; }
+        public int Round { get; set; }
+        public Guid? PackageId { get; set; }
+    }
+
+    public async Task<OperationsSlice<OperationsTask>> TasksAsync(OperationsScope scope, OperationsTasksQuery query,
+        OperationsCursor? after, CancellationToken token)
+    {
+        await RequireTablesAsync(token, "CrewTasks", "CrewTaskRouteSections");
+        var project = scope.ProjectIds[0];
+        var pattern = SearchPattern(query.Search);
+        var exactId = SearchId(query.Search);
+        var rows = db.Database.SqlQuery<TaskRow>($"""
+            SELECT t.Id, t.ProjectId, t.RouteId, t.CrewId, crew.DisplayName AS CrewName, t.Kind, t.State,
+                t.EndsAt AS DueAt, t.Round, t.PackageId,
+                CASE WHEN t.Timing IS NULL AND t.State IN ('OFFERED','AWAITING_REPLACEMENT','ACCEPTED')
+                    THEN CASE WHEN t.EndsAt < {scope.AsOf} THEN 0 ELSE 1 END ELSE 2 END AS SortRank,
+                t.EndsAt AS SortAt, 0 AS SourceOrder
+            FROM dbo.CrewTasks t
+            LEFT JOIN dbo.Users crew ON crew.Id=t.CrewId
+            WHERE t.ProjectId={project}
+                AND ({exactId} IS NULL OR t.Id={exactId} OR t.RouteId={exactId} OR t.CrewId={exactId} OR t.PackageId={exactId})
+                AND ({exactId} IS NOT NULL OR {pattern} IS NULL
+                    OR CONVERT(nvarchar(36), t.Id) COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
+                    OR REPLACE(REPLACE(crew.DisplayName COLLATE Latin1_General_100_BIN2,N'Đ',N'D'),N'đ',N'd') COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
+                    OR EXISTS (
+                        SELECT 1 FROM dbo.CrewTaskRouteSections s
+                        JOIN dbo.RoadSections road ON road.ProjectId=s.ProjectId AND road.Id=s.RoadSectionId
+                        WHERE s.ProjectId=t.ProjectId AND s.RouteId=t.RouteId
+                            AND (REPLACE(REPLACE(road.Name COLLATE Latin1_General_100_BIN2,N'Đ',N'D'),N'đ',N'd') COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
+                            OR REPLACE(REPLACE(road.Code COLLATE Latin1_General_100_BIN2,N'Đ',N'D'),N'đ',N'd') COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~')
+                    ))
+            """);
+        if (query.RouteId is Guid route)
+            rows = rows.Where(row => row.RouteId == route);
+        if (query.CrewId is Guid crew)
+            rows = rows.Where(row => row.CrewId == crew);
+        if (query.Kind is string kind)
+            rows = rows.Where(row => row.Kind == kind);
+        if (query.State is string state)
+            rows = rows.Where(row => row.State == state);
+        if (query.From is DateTimeOffset from)
+            rows = rows.Where(row => row.DueAt >= from);
+        if (query.To is DateTimeOffset to)
+            rows = rows.Where(row => row.DueAt < to);
+        if (query.Priority is string priority)
+        {
+            var rank = priority switch { "OVERDUE" => 0, "DUE" => 1, _ => 2 };
+            rows = rows.Where(row => row.SortRank == rank);
+        }
+
+        var (page, next) = await PageAsync(rows, scope, query.Limit, after, token);
+        return new(page.Select(row => new OperationsTask(row.Id, row.ProjectId, row.RouteId, row.CrewId, row.CrewName,
+            row.Kind, row.State, row.DueAt, row.Round, row.PackageId,
+            row.SortRank switch { 0 => "OVERDUE", 1 => "DUE", _ => "OTHER" })).ToArray(), next);
+    }
+
+    private sealed class ResultRow : RankedRow
+    {
+        public Guid ProjectId { get; set; }
+        public Guid TaskId { get; set; }
+        public Guid RouteId { get; set; }
+        public Guid? DefectId { get; set; }
+        public Guid? CrewId { get; set; }
+        public string? CrewName { get; set; }
+        public string? Code { get; set; }
+        public string Kind { get; set; } = "";
+        public string State { get; set; } = "";
+        public int Round { get; set; }
+        public bool CanReview { get; set; }
+    }
+
+    public async Task<OperationsSlice<OperationsResult>> ResultsAsync(OperationsScope scope, OperationsResultsQuery query,
+        OperationsCursor? after, CancellationToken token)
+    {
+        await RequireTablesAsync(token, "CrewTasks", "CrewTaskEvents", "CrewTaskResults", "CrewTaskRouteSections");
+        var project = scope.ProjectIds[0];
+        var supervisor = scope.Role == UserRoleCode.Supervisor;
+        var pattern = SearchPattern(query.Search);
+        var exactId = SearchId(query.Search);
+        var rows = db.Database.SqlQuery<ResultRow>($"""
+            SELECT r.Id, r.ProjectId, r.TaskId, t.RouteId, r.DefectId, crew.Id AS CrewId,
+                crew.DisplayName AS CrewName, JSON_VALUE(r.ResultJson,'$.code') AS Code, r.Kind, r.State, r.Round,
+                CAST(CASE WHEN {supervisor}=0 AND r.State='PENDING_PM' THEN 1 ELSE 0 END AS bit) AS CanReview,
+                CASE WHEN r.State='PENDING_PM' THEN 0 ELSE 1 END AS SortRank, r.ReceivedAt AS SortAt, 0 AS SourceOrder
+            FROM dbo.CrewTaskResults r
+            JOIN dbo.CrewTasks t ON t.ProjectId=r.ProjectId AND t.Id=r.TaskId
+            OUTER APPLY (
+                SELECT TOP (1) e.CrewId FROM dbo.CrewTaskEvents e
+                WHERE e.ProjectId=r.ProjectId AND e.TaskId=r.TaskId AND e.AssignmentId=r.AssignmentId AND e.CrewId IS NOT NULL
+                ORDER BY e.[Version]
+            ) assigned
+            LEFT JOIN dbo.Users crew ON crew.Id=COALESCE(assigned.CrewId, CASE WHEN t.AssignmentId=r.AssignmentId THEN t.CrewId END)
+            WHERE r.ProjectId={project} AND r.Kind<>'NORMAL'
+                AND (r.Kind<>'VERIFICATION' OR t.Kind<>'NORMAL' OR t.PackageId IS NULL)
+                AND ({supervisor}=0 OR (r.Kind='FAST_TRACK' AND r.State='ACCEPTED'))
+                AND ({exactId} IS NULL OR r.Id={exactId} OR t.Id={exactId} OR r.DefectId={exactId}
+                    OR t.RouteId={exactId} OR crew.Id={exactId} OR r.ClientResultId={exactId})
+                AND ({exactId} IS NOT NULL OR {pattern} IS NULL
+                    OR CONVERT(nvarchar(36),r.Id) COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
+                    OR CONVERT(nvarchar(36),r.TaskId) COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
+                    OR CONVERT(nvarchar(36),r.DefectId) COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
+                    OR REPLACE(REPLACE(crew.DisplayName COLLATE Latin1_General_100_BIN2,N'Đ',N'D'),N'đ',N'd') COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
+                    OR REPLACE(REPLACE(JSON_VALUE(r.ResultJson,'$.code') COLLATE Latin1_General_100_BIN2,N'Đ',N'D'),N'đ',N'd') COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
+                    OR EXISTS (
+                        SELECT 1 FROM dbo.CrewTaskRouteSections s JOIN dbo.RoadSections road
+                            ON road.ProjectId=s.ProjectId AND road.Id=s.RoadSectionId
+                        WHERE s.ProjectId=t.ProjectId AND s.RouteId=t.RouteId
+                            AND (REPLACE(REPLACE(road.Name COLLATE Latin1_General_100_BIN2,N'Đ',N'D'),N'đ',N'd') COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
+                            OR REPLACE(REPLACE(road.Code COLLATE Latin1_General_100_BIN2,N'Đ',N'D'),N'đ',N'd') COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~')
+                    ))
+            """);
+        if (query.TaskId is Guid task)
+            rows = rows.Where(row => row.TaskId == task);
+        if (query.RouteId is Guid route)
+            rows = rows.Where(row => row.RouteId == route);
+        if (query.CrewId is Guid crew)
+            rows = rows.Where(row => row.CrewId == crew);
+        if (query.DefectId is Guid defect)
+            rows = rows.Where(row => row.DefectId == defect);
+        if (query.Kind is string kind)
+            rows = rows.Where(row => row.Kind == kind);
+        if (query.CanReview is bool canReview)
+            rows = rows.Where(row => row.CanReview == canReview);
+        if (query.From is DateTimeOffset from)
+            rows = rows.Where(row => row.SortAt >= from);
+        if (query.To is DateTimeOffset to)
+            rows = rows.Where(row => row.SortAt < to);
+
+        var (page, next) = await PageAsync(rows, scope, query.Limit, after, token);
+        return new(page.Select(row => new OperationsResult(row.Id, row.ProjectId, row.TaskId, row.RouteId, row.DefectId,
+            row.CrewId, row.CrewName, row.Code, row.Kind, row.State, row.Round, row.SortAt, row.CanReview)).ToArray(), next);
+    }
+}

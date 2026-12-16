@@ -8,5 +8,6 @@ public enum NotificationServiceStatus
     NotFound = 4,
     StaleConcurrency = 5,
     IdempotentConflict = 6,
-    Unauthorized = 7
+    Unauthorized = 7,
+    Forbidden = 8
 }

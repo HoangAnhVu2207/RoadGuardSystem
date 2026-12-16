@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using RoadGuardSystem.BusinessObjects.Projects;
 using Microsoft.EntityFrameworkCore;
+using RoadGuardSystem.Repositories.DirectoryQueries;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Identity;
 
@@ -175,6 +176,25 @@ public static class CrewTaskRouteResolver
             db.ProjectMembers.Any(member => member.ProjectId == projectId && member.UserId == user.Id &&
                 member.RoleCode == role && member.Status == ProjectMemberStatus.Active && member.ValidFrom <= today &&
                 (member.ValidTo == null || member.ValidTo >= today)));
+    }
+
+    public static IQueryable<ApplicationUser> AssigneesByName(IQueryable<ApplicationUser> users,
+        string? search, DirectoryNamePosition? after)
+    {
+        if (search is not null)
+        {
+            var id = DirectorySearch.ExactId(search);
+            var pattern = DirectorySearch.FoldStroke(search)!;
+            users = users.Where(user => user.Id == id ||
+                EF.Functions.Collate(EF.Functions.Collate(user.DisplayName, DirectorySearch.Binary)
+                    .Replace("\u0110", "D").Replace("\u0111", "d"), DirectorySearch.Search).Contains(pattern));
+        }
+        if (after is not null)
+        {
+            users = users.Where(user => string.Compare(EF.Functions.Collate(user.DisplayName, DirectorySearch.NameOrder), after.Name) > 0 ||
+                EF.Functions.Collate(user.DisplayName, DirectorySearch.NameOrder) == after.Name && user.Id.CompareTo(after.Id) > 0);
+        }
+        return users.OrderBy(user => EF.Functions.Collate(user.DisplayName, DirectorySearch.NameOrder)).ThenBy(user => user.Id);
     }
 
     internal static async Task<bool> HasSchemaAsync(RoadGuardDbContext db, CancellationToken ct)

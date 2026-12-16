@@ -65,6 +65,33 @@ public sealed class CaseRoutingController(IRoutingMapService service) : Controll
         return Result(await service.VerificationInboxAsync(actor, role, projectId, limit, cursor, token));
     }
 
+    [HttpGet("projects/{projectId:guid}/operations/verification-inbox", Name = "searchProjectVerificationInbox"), WebCookieEligible]
+    [ProducesResponseType<VerificationOperationsPage>(200)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    public async Task<IActionResult> SearchVerification(Guid projectId, [FromQuery] string? search = null,
+        [FromQuery] Guid? routeId = null, [FromQuery] DateTimeOffset? from = null, [FromQuery] DateTimeOffset? to = null,
+        [FromQuery] string? status = null, [FromQuery] string? history = null, [FromQuery] int limit = 50,
+        [FromQuery] string? cursor = null, CancellationToken ct = default)
+    {
+        if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
+        Response.Headers.CacheControl = "private, no-store";
+        return Result(await service.SearchVerificationAsync(actor, role, projectId,
+            new(search, routeId, from, to, status, history, limit, cursor), ct));
+    }
+
+    [HttpGet("operations/routing-inbox", Name = "searchRoutingInbox"), WebCookieEligible]
+    [ProducesResponseType<RoutingOperationsPage>(200)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    public async Task<IActionResult> SearchRouting([FromQuery] string? search = null, [FromQuery] int limit = 50,
+        [FromQuery] string? cursor = null, CancellationToken ct = default)
+    {
+        if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
+        Response.Headers.CacheControl = "private, no-store";
+        return Result(await service.SearchReporterAsync(actor, role, search, limit, cursor, ct));
+    }
+
     [HttpGet("cases/{caseId:guid}/verification"), WebCookieEligible]
     [ProducesResponseType<ReporterVerificationView>(200)]
     public async Task<IActionResult> Verification(Guid caseId, CancellationToken token)

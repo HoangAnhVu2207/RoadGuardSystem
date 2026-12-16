@@ -11,6 +11,7 @@ using RoadGuardSystem.API.Middlewares;
 using RoadGuardSystem.DTOs.Surveys;
 using RoadGuardSystem.Repositories;
 using RoadGuardSystem.Repositories.Implementations.Surveys;
+using RoadGuardSystem.Repositories.Cases;
 using RoadGuardSystem.Repositories.Surveys;
 using RoadGuardSystem.Services.Surveys;
 
@@ -33,6 +34,16 @@ public sealed class DroneMissionsController(RoadGuardDbContext db, TimeProvider 
     [HttpGet(Collection, Name = "W38"), WebCookieEligible]
     public Task<IActionResult> List(string projectId, string? cursor, string? limit, CancellationToken ct)
         => Execute(Pm, (repo, actor) => repo.ListAsync(actor, Id(projectId), After(cursor), Limit(limit), ct));
+
+    [HttpGet("projects/{projectId}/operations/drone-missions", Name = "searchProjectDroneMissions"), WebCookieEligible]
+    [ProducesResponseType<DroneMissionOperationsPage>(200)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    public Task<IActionResult> Search(string projectId, [FromServices] IRoutingCursorCodec codec,
+        [FromQuery] string? search, [FromQuery] Guid? routeId, [FromQuery] Guid? operatorId,
+        [FromQuery] string? state, [FromQuery] string? cursor, [FromQuery] string? limit, CancellationToken ct)
+        => Execute(Pm, (repo, actor) => repo.SearchAsync(actor, Id(projectId),
+            new(search, routeId, operatorId, state, Limit(limit), cursor), codec, ct));
 
     [HttpGet(Detail, Name = "W33"), WebCookieEligible]
     public Task<IActionResult> Read(string projectId, string missionId, CancellationToken ct)

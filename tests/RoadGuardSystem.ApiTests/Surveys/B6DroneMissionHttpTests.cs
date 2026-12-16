@@ -104,6 +104,22 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         Assert.False(coverage.GetProperty("complete").GetBoolean());
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE dbo.DroneMissionClips SET State=N'GPS_GAP', Reason=N'GPS_GAP' WHERE Id={clipId}");
+        var otherMission = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT dbo.DroneMissions(Id,ProjectId,RouteId,OperatorId,State,Snapshot)
+            SELECT {otherMission},ProjectId,RouteId,OperatorId,N'OFFERED',Snapshot FROM dbo.DroneMissions WHERE Id={id}
+            """);
+        var operations = $"/api/v1/projects/{project.Id}/operations/drone-missions";
+        var prioritized = await web.GetFromJsonAsync<JsonElement>(operations + "?limit=1");
+        var urgent = Assert.Single(prioritized.GetProperty("items").EnumerateArray());
+        Assert.Equal(id, urgent.GetProperty("missionId").GetGuid());
+        Assert.True(urgent.GetProperty("needsSupplement").GetBoolean());
+        var next = Uri.EscapeDataString(prioritized.GetProperty("nextCursor").GetString()!);
+        var last = await web.GetFromJsonAsync<JsonElement>($"{operations}?limit=1&cursor={next}");
+        Assert.Equal(otherMission, Assert.Single(last.GetProperty("items").EnumerateArray()).GetProperty("missionId").GetGuid());
+        var exact = await web.GetFromJsonAsync<JsonElement>($"{operations}?search={otherMission:D}&limit=1");
+        Assert.Equal(otherMission, Assert.Single(exact.GetProperty("items").EnumerateArray()).GetProperty("missionId").GetGuid());
+        Assert.Equal(HttpStatusCode.Forbidden, (await mobile.GetAsync(operations)).StatusCode);
     }
 
     private static async Task<(Guid Id, Guid VersionId)[]> SeedPositionSections(RoadGuardDbContext db, Guid project)

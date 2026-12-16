@@ -958,6 +958,24 @@ public sealed class ManualSwaggerContractTests
         Assert.True(paths.GetProperty(project + "/repair-packages/{packageId}/items/{itemId}/safety-measures/{measureId}/resolution").TryGetProperty("post", out _));
     }
 
+    [Fact]
+    public async Task WebSearchContractsExposeFiltersWithoutDuplicateParameters()
+    {
+        using var document = await Document();
+        var paths = document.RootElement.GetProperty("paths");
+        const string root = "/api/v1/projects/{projectId}/";
+        foreach (var suffix in new[] { "survey-tasks", "survey-plans", "ai-mock-runs", "offline/packages",
+                     "retention/evaluations", "reports/timeline", "reports/items" })
+        {
+            var parameters = paths.GetProperty(root + suffix).GetProperty("get").GetProperty("parameters")
+                .EnumerateArray().Select(p => p.GetProperty("name").GetString()).ToArray();
+            Assert.Single(parameters, name => name == "search");
+            Assert.Equal(parameters.Length, parameters.Distinct().Count());
+        }
+        if (Environment.GetEnvironmentVariable("RG_WEB_CONTRACT_OUTPUT") is { Length: > 0 } output)
+            await File.WriteAllTextAsync(output, document.RootElement.GetRawText());
+    }
+
     private static async Task<JsonDocument> Document()
     {
         await using var factory = new CustomWebApplicationFactory("Development");

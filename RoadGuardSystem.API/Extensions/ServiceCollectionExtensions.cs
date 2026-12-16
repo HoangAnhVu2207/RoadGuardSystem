@@ -109,6 +109,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IWarrantyCreationService, WarrantyCreationService>();
         services.AddScoped<IRoadSectionVersionService, RoadSectionVersionService>();
         services.AddScoped<IGeometryWorkflowService, GeometryWorkflowService>();
+        services.AddScoped<RoadGuardSystem.Repositories.Web.IOperationsRepository, RoadGuardSystem.Repositories.Implementations.Web.OperationsRepository>();
+        services.AddScoped<RoadGuardSystem.Services.Web.OperationsService>();
         services.AddScoped<RoadGuardSystem.Services.Collections.CollectionReadService>();
         services.AddScoped<RoadGuardSystem.Repositories.Collections.ICollectionReadRepository, RoadGuardSystem.Repositories.Implementations.Collections.CollectionReadRepository>();
         services.AddScoped<IPavementWorkflowService, PavementWorkflowService>();

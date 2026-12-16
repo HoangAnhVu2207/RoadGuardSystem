@@ -47,13 +47,19 @@ public sealed class ProjectsController : ControllerBase
         [FromQuery] string? status,
         [FromQuery] string? cursor,
         [FromQuery] int limit = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        [FromQuery] string? sort = null)
     {
         if (!Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub), out var actorUserId) ||
             !ProjectRoleClaimParser.TryParse(User.FindFirstValue("role"), out var actorRole))
             return ProblemResponse(StatusCodes.Status401Unauthorized, ApiErrorCodes.Unauthorized, "Unauthorized");
 
-        var result = await _listService.ListAsync(actorUserId, actorRole, search, status, cursor, limit, cancellationToken);
+        var result = sort switch
+        {
+            null => await _listService.ListAsync(actorUserId, actorRole, search, status, cursor, limit, cancellationToken),
+            "name" => await _listService.ListByNameAsync(actorUserId, actorRole, search, status, cursor, limit, cancellationToken),
+            _ => new ProjectListResult(ProjectListStatus.InvalidInput)
+        };
         return result.Status switch
         {
             ProjectListStatus.Success => Ok(result.Page),

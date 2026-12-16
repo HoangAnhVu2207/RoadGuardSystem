@@ -6,6 +6,8 @@ public interface ICollectionReadRepository
 {
     Task<SurveyCollectionSummary[]> SurveySummariesAsync(CollectionResource resource, Guid project, Guid[] ids, CancellationToken token)
         => Task.FromResult(Array.Empty<SurveyCollectionSummary>());
+    Task<HashSet<Guid>> SurveyScopeMatchesAsync(CollectionResource resource, Guid project, Guid[] ids,
+        Guid routeVersion, double? station, CancellationToken token);
     Task<bool> ProjectExistsAsync(Guid project, CancellationToken ct);
     Task<Guid[]> CandidatesAsync(CollectionResource resource, Guid actor, Guid project, Guid? parent, string? mode, Guid? after, int take, CancellationToken ct);
     Task<RepairPackageReadRecord?> PackageAsync(Guid project, Guid id, CancellationToken ct);

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Messaging;
 using RoadGuardSystem.Repositories.Idempotency;
+using RoadGuardSystem.Repositories.DirectoryQueries;
 using RoadGuardSystem.Repositories.Implementations.Cases;
 using RoadGuardSystem.Repositories.Models.Huy01;
 
@@ -36,25 +37,59 @@ public sealed partial class H6ProtectedNotificationRepository : INotificationRep
         Guid? beforeId, int limit, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1); ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100);
-        return ReadAsync(recipientUserId, async (role, token) =>
+        return ReadAsync(recipientUserId, (role, token) =>
+            ReadInboxPageAsync(recipientUserId, role, null, beforeOccurredAtUtc, beforeId, limit, token),
+            () => new NotificationPageReadResult([], null, null, clock.GetUtcNow()), cancellationToken);
+    }
+
+    public Task<NotificationPageReadResult?> SearchInboxAsync(Guid actor, UserRoleCode role, NotificationInboxFilter filter,
+        DateTimeOffset? before, Guid? beforeId, int limit, CancellationToken token)
+        => ReadAsync<NotificationPageReadResult?>(actor, async (validatedRole, ct) =>
+            await ReadInboxPageAsync(actor, validatedRole, filter, before, beforeId, limit, ct), () => null, token, role);
+
+    private async Task<NotificationPageReadResult> ReadInboxPageAsync(Guid recipientUserId, UserRoleCode role,
+        NotificationInboxFilter? filter, DateTimeOffset? beforeOccurredAtUtc, Guid? beforeId, int limit, CancellationToken token)
+    {
+        IQueryable<Guid>? projectSelection = null;
+        if (filter?.ProjectId is Guid projectId)
+            projectSelection = db.Projects.Where(row => row.Id == projectId).Select(row => row.Id);
+        var query = Visible(recipientUserId, role, projectSelection).AsNoTracking();
+        if (filter?.Read is bool read)
+            query = query.Where(row => (row.ReadAt != null) == read);
+        if (filter?.From is DateTimeOffset from)
+            query = query.Where(row => row.OccurredAtUtc >= from);
+        if (filter?.To is DateTimeOffset to)
+            query = query.Where(row => row.OccurredAtUtc < to);
+        if (filter?.Search is string search)
         {
-            var query = Visible(recipientUserId, role).AsNoTracking();
-            if (beforeOccurredAtUtc.HasValue && beforeId.HasValue)
-            {
-                var at = beforeOccurredAtUtc.Value; var id = beforeId.Value;
-                query = query.Where(row => row.OccurredAtUtc < at || row.OccurredAtUtc == at && row.Id.CompareTo(id) < 0);
-            }
-            var rows = await query.OrderByDescending(row => row.OccurredAtUtc).ThenByDescending(row => row.Id).Take(limit + 1)
-                .ToListAsync(token);
-            var more = rows.Count > limit; if (more) rows.RemoveAt(rows.Count - 1);
-            var last = more ? rows[^1] : null;
-            var now = clock.GetUtcNow().ToUniversalTime();
-            var priorities = await ReadPrioritiesAsync(rows.Select(row => row.Id).ToArray(), now, token);
-            var metadata = await ReadMetadataAsync(rows.ToArray(), token);
-            var views = await AuthorizedViewsAsync(recipientUserId, rows, token);
-            return new NotificationPageReadResult(views.Select(view => view with { Priority = priorities[view.Id], Metadata = metadata[view.Id] }).ToArray(),
-                last?.OccurredAtUtc, last?.Id, now);
-        }, () => new NotificationPageReadResult([], null, null, clock.GetUtcNow()), cancellationToken);
+            var pattern = DirectorySearch.FoldStroke(search)!;
+            var matchingProjects = db.Projects.Where(row => (!filter.ProjectId.HasValue || row.Id == filter.ProjectId) &&
+                (EF.Functions.Collate(row.ProjectCode, DirectorySearch.Search).Contains(pattern) ||
+                 EF.Functions.Collate(EF.Functions.Collate(row.Name, DirectorySearch.Binary)
+                     .Replace("\u0110", "D").Replace("\u0111", "d"), DirectorySearch.Search).Contains(pattern)))
+                .Select(row => row.Id);
+            var projectMatches = Visible(recipientUserId, role, matchingProjects).Select(row => row.Id);
+            query = query.Where(row => projectMatches.Contains(row.Id) ||
+                EF.Functions.Collate(EF.Functions.Collate(row.Body, DirectorySearch.Binary)
+                    .Replace("\u0110", "D").Replace("\u0111", "d"), DirectorySearch.Search).Contains(pattern));
+        }
+        if (beforeOccurredAtUtc.HasValue && beforeId.HasValue)
+        {
+            var at = beforeOccurredAtUtc.Value;
+            var id = beforeId.Value;
+            query = query.Where(row => row.OccurredAtUtc < at || row.OccurredAtUtc == at && row.Id.CompareTo(id) < 0);
+        }
+        var rows = await query.OrderByDescending(row => row.OccurredAtUtc).ThenByDescending(row => row.Id).Take(limit + 1)
+            .ToListAsync(token);
+        var more = rows.Count > limit;
+        if (more) rows.RemoveAt(rows.Count - 1);
+        var last = more ? rows[^1] : null;
+        var now = clock.GetUtcNow().ToUniversalTime();
+        var priorities = await ReadPrioritiesAsync(rows.Select(row => row.Id).ToArray(), now, token);
+        var metadata = await ReadMetadataAsync(rows.ToArray(), token);
+        var views = await AuthorizedViewsAsync(recipientUserId, rows, token);
+        return new NotificationPageReadResult(views.Select(view => view with { Priority = priorities[view.Id], Metadata = metadata[view.Id] }).ToArray(),
+            last?.OccurredAtUtc, last?.Id, now);
     }
 
     public Task<NotificationMarkReadPersistenceResult> MarkReadAsync(Guid recipientUserId, Guid notificationId,

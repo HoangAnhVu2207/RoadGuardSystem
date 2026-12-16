@@ -44,7 +44,10 @@ public sealed partial class CandidateDecisionService
                     if (proof is null || proof.Disposition is not null) continue;
                     if (items.Count == limit) return new(items, $"{project:N}.{mission:N}.{items[^1].CandidateId:N}");
                     items.Add(new(frame.CandidateId, proof.TypeCode, frame.FrameFileId,
-                        new(frame.Latitude, frame.Longitude, frame.AccuracyMeters), FrameVersion(frame, proof), frame.SourceId));
+                        new(frame.Latitude, frame.Longitude, frame.AccuracyMeters), FrameVersion(frame, proof), frame.SourceId)
+                    {
+                        Trace = await ReadAiTraceAsync(frame, proof, token)
+                    });
                 }
                 if (frames.Length < batch) return new(items, null);
             }

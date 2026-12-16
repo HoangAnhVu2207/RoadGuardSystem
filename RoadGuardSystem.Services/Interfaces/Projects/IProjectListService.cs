@@ -12,4 +12,6 @@ public interface IProjectListService
     Task<ProjectListResult> ListAsync(
         Guid actorUserId, UserRoleCode actorRole, string? search, string? status,
         string? cursor, int limit, CancellationToken cancellationToken = default);
+    Task<ProjectListResult> ListByNameAsync(Guid actorUserId, UserRoleCode actorRole, string? search, string? status,
+        string? cursor, int limit, CancellationToken cancellationToken);
 }

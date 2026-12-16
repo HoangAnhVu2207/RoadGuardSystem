@@ -105,6 +105,76 @@ public sealed class H6NotificationOperationsHttpTests(AuthenticationSqlServerFix
         Assert.Equal(HttpStatusCode.Forbidden, (await ownerClient.GetAsync(clocksPath)).StatusCode);
     }
 
+    [Fact]
+    public async Task WebInboxFiltersByLiveProjectRecipientReadAndTimeBeforeSlicing()
+    {
+        var owner = await fixture.CreateUserAsync("inbox-owner-" + Guid.NewGuid().ToString("N"), "Current1!", UserRoleCode.ProjectManager);
+        var other = await fixture.CreateUserAsync("inbox-other-" + Guid.NewGuid().ToString("N"), "Current1!", UserRoleCode.ProjectManager);
+        var now = DateTimeOffset.UtcNow;
+        var project = Project.Create(Guid.NewGuid(), "INBOX-" + Guid.NewGuid().ToString("N"), "Đường Đặng", null, null, null, null, now);
+        var secret = Project.Create(Guid.NewGuid(), "INBOX-" + Guid.NewGuid().ToString("N"), "Đường Đặng ngoài quyền", null, null, null, null, now);
+        var membership = new ProjectMember
+        {
+            Id = Guid.NewGuid(), ProjectId = project.Id, UserId = owner.Id, RoleCode = UserRoleCode.ProjectManager,
+            Status = ProjectMemberStatus.Active, ValidFrom = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-1), IsPrimary = true
+        };
+        var teammate = new ProjectMember
+        {
+            Id = Guid.NewGuid(), ProjectId = project.Id, UserId = other.Id, RoleCode = UserRoleCode.ProjectManager,
+            Status = ProjectMemberStatus.Active, ValidFrom = membership.ValidFrom
+        };
+        Notification Notice(Guid recipient, Guid source, string message, int hours) =>
+            Notification.Create(Guid.NewGuid(), recipient, "Project", source, "SEARCH_" + Guid.NewGuid().ToString("N"),
+                "Tiêu đề", message, now.AddHours(hours));
+        var newest = Notice(owner.Id, project.Id, "Mới nhất", -1);
+        var middle = Notice(owner.Id, project.Id, "Thông báo tiếp theo", -2);
+        var oldest = Notice(owner.Id, project.Id, "Chỉ ở cuối: Đổi bề rộng", -3);
+        var read = Notice(owner.Id, project.Id, "Đã đọc", -1);
+        read.MarkRead(now);
+        var wrongRecipient = Notice(other.Id, project.Id, "Đổi bề rộng thành viên khác", -1);
+        var wrongProject = Notice(owner.Id, secret.Id, "Đổi bề rộng ngoài phạm vi", -1);
+        await using (var db = fixture.CreateDbContext())
+        {
+            db.AddRange(project, secret, membership, teammate, newest, middle, oldest, read, wrongRecipient, wrongProject);
+            await db.SaveChangesAsync();
+        }
+        await using var factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString);
+        using var client = await WebCookieTestClient.Login(factory, owner.Email!);
+        using var otherClient = await WebCookieTestClient.Login(factory, other.Email!);
+
+        const string endpoint = "/api/v1/notifications/operations";
+        var url = endpoint + $"?projectId={project.Id}&read=false&search=duong%20dang&limit=2";
+        var first = await client.GetFromJsonAsync<NotificationPageDto>(url);
+        Assert.NotNull(first);
+        Assert.Equal(new[] { newest.Id, middle.Id }, first.Items.Select(row => row.Id));
+        var cursor = Uri.EscapeDataString(first.NextCursor!);
+        var second = await client.GetFromJsonAsync<NotificationPageDto>(url + "&cursor=" + cursor);
+        Assert.NotNull(second);
+        Assert.Equal(oldest.Id, Assert.Single(second.Items).Id);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(url.Replace("read=false", "read=true", StringComparison.Ordinal) +
+            "&cursor=" + cursor)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await otherClient.GetAsync(url + "&cursor=" + cursor)).StatusCode);
+
+        var byBody = await client.GetFromJsonAsync<NotificationPageDto>(endpoint + "?search=doi%20be%20rong&limit=2");
+        Assert.NotNull(byBody);
+        Assert.Equal(oldest.Id, Assert.Single(byBody.Items).Id);
+        var byCode = await client.GetFromJsonAsync<NotificationPageDto>(endpoint + "?read=true&search=" + project.ProjectCode.ToLowerInvariant());
+        Assert.NotNull(byCode);
+        Assert.Equal(read.Id, Assert.Single(byCode.Items).Id);
+        var from = Uri.EscapeDataString(now.AddHours(-2.5).ToString("O"));
+        var to = Uri.EscapeDataString(now.AddHours(-1.5).ToString("O"));
+        var byTime = await client.GetFromJsonAsync<NotificationPageDto>(url + $"&from={from}&to={to}");
+        Assert.NotNull(byTime);
+        Assert.Equal(middle.Id, Assert.Single(byTime.Items).Id);
+
+        await using (var db = fixture.CreateDbContext())
+            await db.ProjectMembers.Where(row => row.Id == membership.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, ProjectMemberStatus.Ended));
+        var revoked = await client.GetFromJsonAsync<NotificationPageDto>(url + "&cursor=" + cursor);
+        Assert.NotNull(revoked);
+        Assert.Empty(revoked.Items);
+    }
+
     private static async Task Login(HttpClient client, string email)
     {
         var response = await client.PostAsJsonAsync("/api/v1/auth/login", new { email, password = "Current1!" });

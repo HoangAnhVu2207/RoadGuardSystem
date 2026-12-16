@@ -3,10 +3,12 @@ using System.Text;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.DTOs.Staff;
 using RoadGuardSystem.Repositories.Staff;
+using RoadGuardSystem.Repositories.Cases;
+using RoadGuardSystem.Repositories.DirectoryQueries;
 
 namespace RoadGuardSystem.Services.Staff;
 
-public sealed class StaffReadService(IStaffReadRepository repository, TimeProvider clock) : IStaffReadService
+public sealed class StaffReadService(IStaffReadRepository repository, TimeProvider clock, IRoutingCursorCodec cursors) : IStaffReadService
 {
     public async Task<StaffReadResult<StaffPageResponseDto<StaffUserResponseDto>>> UsersAsync(Guid actor, UserRoleCode role,
         string? search, string? filterRole, string? status, int limit, string? cursor, CancellationToken token)
@@ -23,6 +25,59 @@ public sealed class StaffReadService(IStaffReadRepository repository, TimeProvid
         var items = rows.Take(limit).Select(u => new StaffUserResponseDto(u.UserId, u.DisplayName, u.Email, u.PhoneNumber,
             RoleCode(u.Role), u.Status.ToString().ToUpperInvariant())).ToArray();
         return new(StaffReadStatus.Success, new(items, rows.Count > limit ? Cursor(rows[limit - 1].UserId, binding) : null, asOf));
+    }
+
+    public async Task<StaffReadResult<StaffPageResponseDto<StaffUserResponseDto>>> UsersByNameAsync(Guid actor, UserRoleCode role,
+        Guid? project, string? search, string? filterRole, string? status, int limit, string? cursor, CancellationToken token)
+    {
+        if (role != UserRoleCode.Supervisor) return new(StaffReadStatus.Forbidden);
+        if (project == Guid.Empty) return new(StaffReadStatus.InvalidInput);
+        var asOf = clock.GetUtcNow();
+        var access = await Access(actor, role, project, asOf, token);
+        if (access != StaffReadStatus.Success) return new(access);
+        search = Normalize(search);
+        if (search?.Length > 255 || limit is < 1 or > 100 ||
+            !TryRole(Normalize(filterRole)?.ToUpperInvariant(), out var selectedRole) ||
+            !TryStatus(Normalize(status)?.ToUpperInvariant(), out var selectedStatus))
+            return new(StaffReadStatus.InvalidInput);
+        var scope = new { Operation = "staff-users-name-v1", actor, role, project, search, selectedRole, selectedStatus };
+        if (!DirectoryCursor.TryDecode<DirectoryNamePosition>(cursors, cursor, scope, out var after))
+            return new(StaffReadStatus.InvalidInput);
+
+        var rows = await repository.UsersByNameAsync(project, DateOnly.FromDateTime(asOf.UtcDateTime), search,
+            selectedRole, selectedStatus, after, limit + 1, token);
+        var items = rows.Take(limit).Select(u => new StaffUserResponseDto(u.UserId, u.DisplayName, u.Email, u.PhoneNumber,
+            RoleCode(u.Role), u.Status.ToString().ToUpperInvariant())).ToArray();
+        var next = rows.Count > limit
+            ? DirectoryCursor.Encode(cursors, new DirectoryNamePosition(rows[limit - 1].DisplayName, rows[limit - 1].UserId), scope)
+            : null;
+        return new(StaffReadStatus.Success, new(items, next, asOf));
+    }
+
+    public async Task<StaffReadResult<StaffPageResponseDto<ProjectMemberResponseDto>>> OperationsMembersAsync(Guid actor,
+        UserRoleCode role, Guid project, string? search, string? filterRole, int limit, string? cursor, CancellationToken token)
+    {
+        if (role is not (UserRoleCode.Supervisor or UserRoleCode.ProjectManager)) return new(StaffReadStatus.Forbidden);
+        var asOf = clock.GetUtcNow();
+        var access = await Access(actor, role, project, asOf, token);
+        if (access != StaffReadStatus.Success) return new(access);
+        search = Normalize(search);
+        if (search?.Length > 255 || limit is < 1 or > 100 ||
+            !TryRole(Normalize(filterRole)?.ToUpperInvariant(), out var selectedRole) ||
+            selectedRole is not null and not (UserRoleCode.DroneOperator or UserRoleCode.RepairCrew))
+            return new(StaffReadStatus.InvalidInput);
+        var scope = new { Operation = "staff-operations-members-v1", actor, role, project, search, selectedRole };
+        if (!DirectoryCursor.TryDecode<DirectoryNamePosition>(cursors, cursor, scope, out var after))
+            return new(StaffReadStatus.InvalidInput);
+
+        var rows = await repository.OperationsMembersAsync(actor, role, project, DateOnly.FromDateTime(asOf.UtcDateTime),
+            search, selectedRole, after, limit + 1, token);
+        var items = rows.Take(limit).Select(m => new ProjectMemberResponseDto(m.MembershipId, m.UserId, m.DisplayName, RoleCode(m.Role),
+            m.IsPrimary, m.Status.ToString().ToUpperInvariant(), m.ValidFrom, m.ValidTo, Convert.ToBase64String(m.RowVersion))).ToArray();
+        var next = rows.Count > limit
+            ? DirectoryCursor.Encode(cursors, new DirectoryNamePosition(rows[limit - 1].DisplayName, rows[limit - 1].MembershipId), scope)
+            : null;
+        return new(StaffReadStatus.Success, new(items, next, asOf));
     }
 
     public async Task<StaffReadResult<StaffAccountResponseDto>> AccountAsync(Guid actor, UserRoleCode role, Guid user, CancellationToken token)

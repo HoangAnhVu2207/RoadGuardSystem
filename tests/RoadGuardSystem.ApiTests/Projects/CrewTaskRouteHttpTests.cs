@@ -199,6 +199,21 @@ public sealed class CrewTaskRouteHttpTests(AuthenticationSqlServerFixture sql)
         Assert.Equal(2, actual.Count);
         Assert.Equal(crewA.DisplayName, actual[crewA.Id]);
         Assert.Equal(crewB.DisplayName, actual[crewB.Id]);
+
+        await db.Users.Where(u => u.Id == crewA.Id).ExecuteUpdateAsync(update => update.SetProperty(u => u.DisplayName, "An"));
+        await db.Users.Where(u => u.Id == crewB.Id || u.Id == wrongProject.Id)
+            .ExecuteUpdateAsync(update => update.SetProperty(u => u.DisplayName, "Đặng Ẩn"));
+        var namedPath = path + "&role=CREW&sort=name&limit=1";
+        var named = await pm.GetFromJsonAsync<JsonElement>(namedPath);
+        Assert.Equal(crewA.Id, named.GetProperty("items")[0].GetProperty("userId").GetGuid());
+        var namedCursor = Uri.EscapeDataString(named.GetProperty("nextCursor").GetString()!);
+        var secondNamed = await pm.GetFromJsonAsync<JsonElement>(namedPath + "&cursor=" + namedCursor);
+        Assert.Equal(crewB.Id, secondNamed.GetProperty("items")[0].GetProperty("userId").GetGuid());
+        var found = await pm.GetFromJsonAsync<JsonElement>(namedPath + "&search=dang%20an");
+        Assert.Equal(crewB.Id, Assert.Single(found.GetProperty("items").EnumerateArray()).GetProperty("userId").GetGuid());
+        var exact = await pm.GetFromJsonAsync<JsonElement>(namedPath + "&search=" + crewB.Id);
+        Assert.Equal(crewB.Id, Assert.Single(exact.GetProperty("items").EnumerateArray()).GetProperty("userId").GetGuid());
+        await AssertProblem(pm, namedPath + "&search=an&cursor=" + namedCursor, HttpStatusCode.BadRequest, "bad_request");
         var operators = await pm.GetFromJsonAsync<JsonElement>(path + "&role=OPERATOR");
         Assert.Equal(operatorUser.Id, Assert.Single(operators.GetProperty("items").EnumerateArray()).GetProperty("userId").GetGuid());
         await AssertProblem(pm, path + "&role=CREW&cursor=invalid", HttpStatusCode.BadRequest, "bad_request");

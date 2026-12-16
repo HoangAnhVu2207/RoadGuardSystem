@@ -28,18 +28,19 @@ public sealed class ReportingController(IReportingService service) : ControllerB
     }
     [HttpGet("items")]
     public async Task<IActionResult> Items(Guid projectId, [FromQuery] string metric, [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to,
-        [FromQuery] Guid? routeVersionId, [FromQuery] Guid? segmentSetId, [FromQuery] Guid[]? segmentIds, [FromQuery] string? cursor, CancellationToken token, [FromQuery] int pageSize = 50)
+        [FromQuery] Guid? routeVersionId, [FromQuery] Guid? segmentSetId, [FromQuery] Guid[]? segmentIds, [FromQuery] string? cursor, CancellationToken token, [FromQuery] int pageSize = 50, [FromQuery] string? search = null)
     {
         if (!Actor(out var actor)) return Error("unauthorized");
-        var result = await service.ItemsAsync(actor, projectId, new(from, to, routeVersionId, segmentSetId, segmentIds), metric, cursor, pageSize, token);
+        var result = await service.ItemsAsync(actor, projectId, new(from, to, routeVersionId, segmentSetId, segmentIds), metric, cursor, pageSize, token, search);
         return result.Value is { } value ? Ok(value) : Error(result.Code);
     }
     [HttpGet("timeline")]
     public async Task<IActionResult> Timeline(Guid projectId, [FromQuery] string aggregateType, [FromQuery] Guid aggregateId,
-        [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to, [FromQuery] string? cursor, CancellationToken token, [FromQuery] int pageSize = 50)
+        [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to, [FromQuery] string? cursor, CancellationToken token, [FromQuery] int pageSize = 50,
+        [FromQuery] string? search = null, [FromQuery] string? sourceType = null, [FromQuery] string? sort = null)
     {
         if (!Actor(out var actor)) return Error("unauthorized");
-        var result = await service.TimelineAsync(actor, projectId, aggregateType, aggregateId, new(from, to), cursor, pageSize, token);
+        var result = await service.TimelineAsync(actor, projectId, aggregateType, aggregateId, new(from, to), cursor, pageSize, token, search, sourceType, sort);
         return result.Value is { } value ? Ok(value) : Error(result.Code);
     }
     private bool Actor(out Guid actor) => Guid.TryParse(User.FindFirstValue(JwtRegisteredClaimNames.Sub) ?? User.FindFirstValue(ClaimTypes.NameIdentifier), out actor);

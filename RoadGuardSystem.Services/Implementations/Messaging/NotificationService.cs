@@ -121,7 +121,7 @@ public sealed class NotificationService : INotificationService
         };
     }
 
-    private static NotificationDto ToDto(NotificationReadView value)
+    internal static NotificationDto ToDto(NotificationReadView value)
         => new(
             value.Id,
             value.Message,

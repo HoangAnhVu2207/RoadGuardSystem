@@ -9,6 +9,9 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.API.Authentication;
 using RoadGuardSystem.BusinessObjects.Projects;
 using RoadGuardSystem.Repositories.Projects;
+using RoadGuardSystem.Repositories.Cases;
+using RoadGuardSystem.Repositories.DirectoryQueries;
+using RoadGuardSystem.Services.Staff;
 using RoadGuardSystem.API.Authorization;
 using RoadGuardSystem.API.Middlewares;
 using RoadGuardSystem.DTOs.Projects;
@@ -149,7 +152,8 @@ public sealed class CrewTaskRoutesController(
     [HttpGet("assignees", Name = "W40")]
     [ProducesResponseType<ProjectEligibleAssigneesResponseDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ListAssignees(string projectId, [FromQuery] string? routeId, [FromQuery] string? role,
-        [FromQuery] string? cursor, [FromQuery] string? limit, CancellationToken token)
+        [FromQuery] string? cursor, [FromQuery] string? limit, [FromQuery] string? search, [FromQuery] string? sort,
+        [FromServices] IRoutingCursorCodec cursors, CancellationToken token)
     {
         var assigneeRole = role switch
         {
@@ -157,8 +161,11 @@ public sealed class CrewTaskRoutesController(
             "OPERATOR" => UserRoleCode.DroneOperator,
             _ => UserRoleCode.Unknown
         };
+        search = DirectorySearch.Normalize(search);
+        var byName = sort == "name" || search is not null;
         if (!TryUuid(projectId, out var project) || !TryUuid(routeId, out var route) ||
-            assigneeRole == UserRoleCode.Unknown || !TryPage(cursor, limit, out var after, out var pageSize))
+            assigneeRole == UserRoleCode.Unknown || sort is not null and not "name" || search?.Length > 255 ||
+            !TryPage(byName ? null : cursor, limit, out var after, out var pageSize))
             return Error(StatusCodes.Status400BadRequest, "bad_request");
 
         var denied = await AuthorizeProject(project, allowSupervisor: false, token);
@@ -169,6 +176,21 @@ public sealed class CrewTaskRoutesController(
             return Error(StatusCodes.Status404NotFound, "not_found");
 
         var eligible = CrewTaskRouteResolver.EligibleAssignees(db, project, assigneeRole, clock.GetUtcNow());
+        if (byName)
+        {
+            var actor = Guid.Parse(User.FindFirstValue(JwtRegisteredClaimNames.Sub)!);
+            var binding = new { Operation = "w40-name-v1", actor, project, route, assigneeRole, search };
+            if (!DirectoryCursor.TryDecode<DirectoryNamePosition>(cursors, cursor, binding, out var position))
+                return Error(StatusCodes.Status400BadRequest, "bad_request");
+
+            var users = await CrewTaskRouteResolver.AssigneesByName(eligible, search, position).Take(pageSize + 1)
+                .Select(user => new ProjectEligibleAssigneeDto(user.Id, user.DisplayName)).ToArrayAsync(token);
+            var next = users.Length > pageSize
+                ? DirectoryCursor.Encode(cursors, new DirectoryNamePosition(users[pageSize - 1].DisplayName,
+                    users[pageSize - 1].UserId), binding)
+                : null;
+            return Ok(new ProjectEligibleAssigneesResponseDto(users.Take(pageSize).ToArray(), next));
+        }
         if (after != Guid.Empty)
             eligible = eligible.Where(user => user.Id.CompareTo(after) > 0);
 

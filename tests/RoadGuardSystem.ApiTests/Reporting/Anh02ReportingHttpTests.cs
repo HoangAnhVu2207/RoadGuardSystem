@@ -240,6 +240,8 @@ public sealed class Anh02ReportingHttpTests : IAsyncLifetime
             var parent = await db.SurveyRequests.SingleAsync(x => x.Id == task);
             var child = SurveyRequest.Create(Guid.NewGuid(), project, parent.RoadSectionId, null, manager, SurveyType.Original, SurveyRequestStatus.NewAssigned, from, from.AddDays(1), roadSectionVersionId: route);
             child.SetBandScope(task); db.SurveyRequests.Add(child);
+            var pilot = await db.SurveyAssignments.Where(x => x.SurveyRequestId == task).Select(x => x.OperatorUserId).FirstAsync();
+            db.SurveyAssignments.Add(SurveyAssignment.Create(Guid.NewGuid(), child.Id, pilot, manager, from, null, null, null, null, null));
             db.SurveyRequestScopes.Add(SurveyRequestScope.Create(Guid.NewGuid(), child.Id, route, set, JsonSerializer.Serialize(new[] { segment }), "SURFACE"));
             db.SurveyRequests.Add(SurveyRequest.Create(Guid.NewGuid(), project, parent.RoadSectionId, null, manager, SurveyType.Original, SurveyRequestStatus.NewAssigned, from, from.AddDays(1), roadSectionVersionId: route));
             foreach (var time in new[] { from, from, to })
@@ -306,6 +308,23 @@ public sealed class Anh02ReportingHttpTests : IAsyncLifetime
         unknownLegacy.GetProperty("reasonCodes").EnumerateArray().Select(r => r.GetString()).Should().Contain("LEGACY_SPATIAL_SCOPE_UNAVAILABLE");
         var tasks = await Body(await client.GetAsync(path + "/items?metric=surveyTasksByStatus"));
         tasks.GetProperty("items").EnumerateArray().Should().Contain(i => i.GetProperty("parentTaskId").ValueKind != JsonValueKind.Null && i.GetProperty("parentTaskId").GetGuid() == task);
+        var absent = Guid.NewGuid();
+        var missingItems = await Body(await client.GetAsync(path + $"/items?metric=surveyTasksByStatus&search={absent}"));
+        missingItems.GetProperty("items").GetArrayLength().Should().Be(0);
+        var surveyList = $"/api/v1/projects/{project}/survey-tasks?limit=1";
+        (await client.GetAsync(surveyList + "&stationM=50")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var inside = await Body(await client.GetAsync(surveyList + $"&routeVersionId={route}&stationM=50"));
+        inside.GetProperty("items").GetArrayLength().Should().Be(1);
+        var outside = await Body(await client.GetAsync(surveyList + $"&routeVersionId={route}&stationM=300"));
+        outside.GetProperty("items").GetArrayLength().Should().Be(0);
+        var surveyFirst = await Body(await client.GetAsync(surveyList));
+        var next = Uri.EscapeDataString(surveyFirst.GetProperty("nextCursor").GetString()!);
+        var secondPage = await Body(await client.GetAsync(surveyList + "&cursor=" + next));
+        var lastTask = secondPage.GetProperty("items")[0].GetProperty("id").GetGuid();
+        var found = await Body(await client.GetAsync(surveyList + $"&search={lastTask}"));
+        found.GetProperty("items")[0].GetProperty("id").GetGuid().Should().Be(lastTask);
+        (await client.GetAsync(surveyList + $"&search={lastTask}&cursor=" + next)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetAsync(surveyList + "&search=" + new string('x',256))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var surface = metrics.Single(m => m.GetProperty("code").GetString() == "baselineCoverageByBand" && m.GetProperty("dimensions").GetProperty("band").GetString() == "SURFACE");
         surface.GetProperty("numerator").GetInt64().Should().Be(1); surface.GetProperty("denominator").GetInt64().Should().Be(2);
         metrics.Single(m => m.GetProperty("code").GetString() == "verifiedSourceBytes").GetProperty("value").GetInt64().Should().Be(100 + 4L * 1024 * 1024 * 1024);
@@ -339,6 +358,15 @@ public sealed class Anh02ReportingHttpTests : IAsyncLifetime
         (await client.GetAsync(path + "/summary?from=2030-01-01T00:00:00Z")).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         (await client.GetAsync(path + $"/summary?routeVersionId={Guid.NewGuid()}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await client.GetAsync(path + $"/summary?segmentSetId={Guid.NewGuid()}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var history = path + $"/timeline?aggregateType=Project&aggregateId={project}&sort=newest&pageSize=1";
+        var newest = await Body(await client.GetAsync(history));
+        var historyCursor = Uri.EscapeDataString(newest.GetProperty("nextCursor").GetString()!);
+        var older = await Body(await client.GetAsync(history + "&cursor=" + historyCursor));
+        newest.GetProperty("items")[0].GetProperty("occurredAt").GetDateTimeOffset().Should()
+            .BeOnOrAfter(older.GetProperty("items")[0].GetProperty("occurredAt").GetDateTimeOffset());
+        (await client.GetAsync(history + "&cursor=" + historyCursor + "&search=changed")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var noHistory = await Body(await client.GetAsync(history + $"&search={absent}"));
+        noHistory.GetProperty("items").GetArrayLength().Should().Be(0);
         var timelinePath = path + $"/timeline?aggregateType=SurveyRequest&aggregateId={task}&from=2030-01-01T00:00:00Z&to=2030-01-02T00:00:00Z&pageSize=1";
         var pageOne = await Body(await client.GetAsync(timelinePath)); var firstEvent = pageOne.GetProperty("items")[0].GetProperty("eventId").GetGuid();
         var cursor = pageOne.GetProperty("nextCursor").GetString(); cursor.Should().NotBeNull();

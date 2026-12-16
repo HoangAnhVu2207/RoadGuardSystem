@@ -117,7 +117,13 @@ public sealed class DiscoveryCollectionsController(CollectionReadService service
             await service.AuthorizeAsync(actor, role, project, resource, parent, ct);
             var allowed = resource == CollectionResource.RepairItems ? new[] { "limit", "cursor", "mode" } :
                 resource == CollectionResource.MockRuns ? new[] { "limit", "cursor", "datasetId", "surveyTaskId" } : new[] { "limit", "cursor" };
-            if (Request.Query.Any(x => !allowed.Contains(x.Key, StringComparer.Ordinal) || x.Value.Count != 1)) return Error(400, "validation_error");
+            var searchable = resource is CollectionResource.SurveyPlans or CollectionResource.SurveyTasks
+                or CollectionResource.MockRuns or CollectionResource.OfflinePackages or CollectionResource.RetentionEvaluations;
+            if (searchable) allowed = [.. allowed, "search"];
+            var survey = resource is CollectionResource.SurveyTasks or CollectionResource.SurveyPlans;
+            if (survey) allowed = [.. allowed, "stationM", "routeVersionId"];
+            var search = Request.Query["search"].ToString().Trim();
+            if (search.Length > 255 || Request.Query.Any(x => !allowed.Contains(x.Key, StringComparer.Ordinal) || x.Value.Count != 1)) return Error(400, "validation_error");
             var limit = 25;
             if (Request.Query.TryGetValue("limit", out var size) && (!int.TryParse(size.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out limit) || limit is < 1 or > 100)) return Error(400, "validation_error");
             string? mode = Request.Query.TryGetValue("mode", out var filter) ? filter.ToString() : null;
@@ -137,7 +143,25 @@ public sealed class DiscoveryCollectionsController(CollectionReadService service
                 }
                 mode = $"{dataset:D}|{task:D}";
             }
+            Guid? routeVersion = null;
+            double? station = null;
+            if (survey && Request.Query.TryGetValue("routeVersionId", out var routeText))
+            {
+                if (!Guid.TryParse(routeText, out var route) || route == Guid.Empty) return Error(400, "validation_error");
+                routeVersion = route;
+            }
+            if (survey && Request.Query.TryGetValue("stationM", out var stationText))
+            {
+                if (routeVersion is null || !double.TryParse(stationText, NumberStyles.Float, CultureInfo.InvariantCulture,
+                        out var meters) || !double.IsFinite(meters)) return Error(400, "validation_error");
+                station = meters;
+            }
             var cursor = protection.CreateProtector("RoadGuard.Collection.v1", actor.ToString("D"), project.ToString("D"), resource.ToString(), parent?.ToString("D") ?? "", mode ?? "");
+            if (search.Length != 0)
+                cursor = cursor.CreateProtector("search", role.ToString(), search, limit.ToString(CultureInfo.InvariantCulture));
+            if (routeVersion.HasValue)
+                cursor = cursor.CreateProtector("station", routeVersion.Value.ToString("D"),
+                    station?.ToString("R", CultureInfo.InvariantCulture) ?? "all");
             Guid? after = null;
             if (Request.Query.TryGetValue("cursor", out var token))
             {
@@ -149,7 +173,7 @@ public sealed class DiscoveryCollectionsController(CollectionReadService service
                 }
                 catch (CryptographicException) { return Error(400, "validation_error"); }
             }
-            var page = await service.ReadAsync<T>(actor, role, project, resource, parent, mode, after, limit, ct);
+            var page = await service.ReadAsync<T>(actor, role, project, resource, parent, mode, after, limit, ct, search, routeVersion, station);
             Response.Headers.CacheControl = "private, no-store";
             return Ok(new CollectionPage<T>(page.Items, page.NextId is { } next ? cursor.Protect(next.ToString("D")) : null));
         }

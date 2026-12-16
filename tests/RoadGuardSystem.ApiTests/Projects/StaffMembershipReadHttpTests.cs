@@ -607,6 +607,78 @@ public sealed class StaffMembershipReadHttpTests(AuthenticationSqlServerFixture 
         Assert.Equal(2, await db.ProjectMembers.CountAsync(m => m.ProjectId == project.Id));
     }
 
+    [Fact]
+    public async Task WebDirectorySearchesTheWholeAuthorizedScopeBeforePagingAndBindsCursors()
+    {
+        var pm = await User(UserRoleCode.ProjectManager);
+        var sup = await User(UserRoleCode.Supervisor);
+        var alpha = await Project("An");
+        var middle = await Project("Bình");
+        var last = await Project("Đường Ắc Quy");
+        var inaccessible = await Project("Đường Ắc Quy ngoài quyền");
+        foreach (var project in new[] { last, middle, alpha })
+            await Member(project.Id, pm.Id, UserRoleCode.ProjectManager);
+        var crewA = await User(UserRoleCode.RepairCrew);
+        var crewB = await User(UserRoleCode.RepairCrew);
+        var operatorUser = await User(UserRoleCode.DroneOperator);
+        var otherCrew = await User(UserRoleCode.RepairCrew);
+        var memberA = await Member(alpha.Id, crewA.Id, crewA.RoleCode);
+        var memberB = await Member(alpha.Id, crewB.Id, crewB.RoleCode);
+        await Member(alpha.Id, operatorUser.Id, operatorUser.RoleCode);
+        await Member(inaccessible.Id, otherCrew.Id, otherCrew.RoleCode);
+        await using (var db = sql.CreateDbContext())
+        {
+            await db.Users.Where(u => u.Id == crewA.Id || u.Id == crewB.Id || u.Id == otherCrew.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(u => u.DisplayName, "An trùng"));
+            await db.Users.Where(u => u.Id == operatorUser.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(u => u.DisplayName, "Đặng Ẩn"));
+        }
+
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
+        using var pmClient = await Login(factory, pm, cookie: true);
+        using var supClient = await Login(factory, sup, cookie: true);
+
+        const string projects = "/api/v1/projects?sort=name&limit=2";
+        var page = await Get(pmClient, projects);
+        Assert.Equal(new[] { alpha.Id, middle.Id }, Ids(page, "projectId"));
+        var projectCursor = Cursor(page);
+        Assert.Equal(new[] { last.Id }, Ids(await Get(pmClient, projects + "&cursor=" + projectCursor), "projectId"));
+        Assert.Equal(new[] { last.Id }, Ids(await Get(pmClient, projects + "&search=duong%20ac%20quy"), "projectId"));
+        Assert.Equal(new[] { last.Id }, Ids(await Get(pmClient, projects + "&search=" + last.ProjectCode.ToLowerInvariant()), "projectId"));
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await pmClient.GetAsync(projects + "&search=an&cursor=" + projectCursor)).StatusCode);
+
+        var roster = $"/api/v1/projects/{alpha.Id}/operations/members?limit=2";
+        var members = await Get(pmClient, roster);
+        Assert.Equal(new[] { memberA.Id, memberB.Id }.Order(), Ids(members, "membershipId").Order());
+        var rosterCursor = Cursor(members);
+        Assert.Equal(new[] { operatorUser.Id }, Ids(await Get(pmClient, roster + "&cursor=" + rosterCursor), "userId"));
+        Assert.Equal(new[] { operatorUser.Id }, Ids(await Get(pmClient, roster + "&search=dang%20an"), "userId"));
+        Assert.Equal(new[] { crewA.Id }, Ids(await Get(pmClient, roster + "&search=" + memberA.Id), "userId"));
+        Assert.Equal(new[] { crewA.Id }, Ids(await Get(pmClient, roster + "&search=" + crewA.Id), "userId"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await pmClient.GetAsync(roster + "&role=PM")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await pmClient.GetAsync(roster + "&role=CREW&cursor=" + rosterCursor)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await pmClient.GetAsync($"/api/v1/projects/{inaccessible.Id}/operations/members")).StatusCode);
+
+        var accounts = $"/api/v1/users?projectId={alpha.Id}&role=CREW&search=an%20trung&limit=1";
+        var firstAccount = await Get(supClient, accounts);
+        var secondAccount = await Get(supClient, accounts + "&cursor=" + Cursor(firstAccount));
+        Assert.Equal(new[] { crewA.Id, crewB.Id }.Order(),
+            Ids(firstAccount, "userId").Concat(Ids(secondAccount, "userId")).Order());
+        Assert.Equal(new[] { crewB.Id }, Ids(await Get(supClient, $"/api/v1/users?projectId={alpha.Id}&search=" +
+            Uri.EscapeDataString(crewB.Email!)), "userId"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await supClient.GetAsync(
+            accounts.Replace(alpha.Id.ToString(), inaccessible.Id.ToString(), StringComparison.Ordinal) +
+            "&cursor=" + Cursor(firstAccount))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await pmClient.GetAsync(accounts)).StatusCode);
+    }
+
+    private static Guid[] Ids(JsonElement page, string property) =>
+        page.GetProperty("items").EnumerateArray().Select(row => row.GetProperty(property).GetGuid()).ToArray();
+
+    private static string Cursor(JsonElement page) => Uri.EscapeDataString(page.GetProperty("nextCursor").GetString()!);
+
     private static async Task Problem(HttpResponseMessage response, HttpStatusCode status, string code)
     {
         using (response)
@@ -617,9 +689,9 @@ public sealed class StaffMembershipReadHttpTests(AuthenticationSqlServerFixture 
     }
 
     private Task<ApplicationUser> User(UserRoleCode role, string? name = null) => sql.CreateUserAsync(name ?? "STAFF-" + Guid.NewGuid().ToString("N"), "Current1!", role);
-    private async Task<Project> Project()
+    private async Task<Project> Project(string name = "Staff read fixture")
     {
-        var row = RoadGuardSystem.BusinessObjects.Projects.Project.Create(Guid.NewGuid(), "STAFF-P-" + Guid.NewGuid().ToString("N"), "Staff read fixture", null, null, null, null, DateTimeOffset.UtcNow);
+        var row = RoadGuardSystem.BusinessObjects.Projects.Project.Create(Guid.NewGuid(), "STAFF-P-" + Guid.NewGuid().ToString("N"), name, null, null, null, null, DateTimeOffset.UtcNow);
         await using var db = sql.CreateDbContext(); db.Add(row); await db.SaveChangesAsync(); return row;
     }
     private async Task<ProjectMember> Member(Guid project, Guid user, UserRoleCode role, bool primary = false, DateOnly? from = null, DateOnly? until = null, ProjectMemberStatus status = ProjectMemberStatus.Active)

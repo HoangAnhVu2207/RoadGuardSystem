@@ -24,10 +24,15 @@ public interface IH6NotificationOperationsRepository
 {
     Task<H6BulkReadFact> MarkManyReadAsync(Guid actor, UserRoleCode role, DateTimeOffset through, int limit, string key, string? snapshotVersion, CancellationToken token)
         => Task.FromResult(new H6BulkReadFact(503, "notification_unavailable", 0, false, through));
+    Task<NotificationPageReadResult?> SearchInboxAsync(Guid actor, UserRoleCode role,
+        NotificationInboxFilter filter, DateTimeOffset? before, Guid? beforeId, int limit, CancellationToken token);
     Task<WeeklyDigestReadFact?> WeeklyDigestAsync(Guid actorId, UserRoleCode role, Guid projectId, Guid digestId, CancellationToken token);
     Task<H6ScopeFact?> ScopeAsync(Guid actorId, UserRoleCode authenticatedRole, Guid notificationId, CancellationToken cancellationToken);
     Task<H6ClockPageFact> ClocksPageAsync(Guid actorId, UserRoleCode authenticatedRole, Guid projectId,
         H6ClockCursorFact? cursor, int limit, CancellationToken cancellationToken);
 }
+
+public sealed record NotificationInboxFilter(Guid? ProjectId, bool? Read, DateTimeOffset? From, DateTimeOffset? To,
+    string? Search);
 
 public sealed record H6BulkReadFact(int Status, string? Code, int Updated, bool HasMore, DateTimeOffset Through, string? SnapshotVersion = null);

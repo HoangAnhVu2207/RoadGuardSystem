@@ -7,6 +7,7 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.API.Authentication;
 using RoadGuardSystem.API.Middlewares;
 using RoadGuardSystem.DTOs.Defects;
+using RoadGuardSystem.Repositories.Cases;
 using RoadGuardSystem.Services.Defects;
 
 namespace RoadGuardSystem.API.Controllers;
@@ -66,6 +67,24 @@ public sealed class CandidatesController : ControllerBase
         if (!Actor(out var actor, out var role)) return Error(401, "unauthenticated");
         if (Service is not { } service) return Error(503, "service_unavailable");
         var result = await service.PendingAiAsync(actor, role, projectId, missionId, cursor, limit, ct);
+        return result.Value is null ? Error(result.Status, result.Code!) : Ok(result.Value);
+    }
+
+    [HttpGet("~/api/v{version:apiVersion}/projects/{projectId:guid}/operations/ai-candidates", Name = "searchProjectAiCandidates")]
+    [WebCookieEligible, AuthenticationChallengeCode("unauthenticated")]
+    [ProducesResponseType<AiCandidateOperationsPageDto>(200)]
+    [ProducesResponseType<ProblemDetails>(400)]
+    [ProducesResponseType<ProblemDetails>(403)]
+    [ProducesResponseType<ProblemDetails>(409)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> SearchAi(Guid projectId, [FromServices] IRoutingCursorCodec codec,
+        [FromQuery] Guid? missionId, [FromQuery] string? search, [FromQuery] string? sourceStatus,
+        [FromQuery] string? decision, [FromQuery] string? cursor, [FromQuery] int limit = 50, CancellationToken ct = default)
+    {
+        if (!Actor(out var actor, out var role)) return Error(401, "unauthenticated");
+        if (Service is not { } service) return Error(503, "service_unavailable");
+        var result = await service.SearchAiAsync(actor, role, projectId,
+            new(missionId, search, sourceStatus, decision, limit, cursor), codec, ct);
         return result.Value is null ? Error(result.Status, result.Code!) : Ok(result.Value);
     }
 

@@ -266,6 +266,19 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         var candidates = new[] { Guid.NewGuid(), Guid.NewGuid() };
         foreach (var candidate in candidates)
             await CrewTaskRouteTestData.SeedRoute(db, route.ProjectId, candidate, "g1", [(section.RoadSectionId, section.Id)]);
+        var operations = $"/api/v1/projects/{route.ProjectId}/operations/verification-inbox";
+        var firstPage = await Get(pm, $"{operations}?routeId={candidates[0]}&limit=1");
+        var operationsCursor = Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!);
+        var secondPage = await Get(pm, $"{operations}?routeId={candidates[0]}&limit=1&cursor={operationsCursor}");
+        var last = Assert.Single(secondPage.GetProperty("items").EnumerateArray());
+        var lastReport = last.GetProperty("reportId").GetGuid();
+        var found = Assert.Single((await Get(pm, $"{operations}?search={lastReport:N}&status=OPEN"))
+            .GetProperty("items").EnumerateArray());
+        Assert.Equal(lastReport, found.GetProperty("reportId").GetGuid());
+        Assert.False(found.GetProperty("isHistorical").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, (await pm.GetAsync($"{operations}?search={lastReport:D}&cursor={operationsCursor}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await sup.GetAsync(operations)).StatusCode);
+
         var pending = (await Get(pm, path)).GetProperty("items")[0];
         Assert.True(!pending.TryGetProperty("routeId", out var chosen) || chosen.ValueKind == JsonValueKind.Null);
         Assert.Equal(section.Id, pending.GetProperty("roadSectionVersionId").GetGuid());
@@ -540,6 +553,12 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         using var managerClient = await WebCookieTestClient.Login(factory, manager.Email!);
         using var forbidden = await managerClient.GetAsync(inbox);
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        const string operations = "/api/v1/operations/routing-inbox";
+        var exact = Assert.Single((await Get(client, $"{operations}?search={missingAccuracy.ReportId:N}&limit=1"))
+            .GetProperty("items").EnumerateArray());
+        Assert.Equal(missingAccuracy.CaseId, exact.GetProperty("caseId").GetGuid());
+        Assert.Equal(missingAccuracy.ReportId, exact.GetProperty("reportId").GetGuid());
+        Assert.Equal(HttpStatusCode.Forbidden, (await managerClient.GetAsync($"{operations}?search={missingAccuracy.CaseId}")).StatusCode);
         var assessment = await Get(client, $"/api/v1/cases/{eligible.CaseId}/routing?reportId={eligible.ReportId}");
         using var assigned = await Write(client, eligible.CaseId, "route", assessment.GetProperty("version").GetString()!,
             Guid.NewGuid().ToString(), new

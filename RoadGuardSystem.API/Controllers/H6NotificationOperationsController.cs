@@ -17,6 +17,23 @@ namespace RoadGuardSystem.API.Controllers;
 [Route("api/v{version:apiVersion}")]
 public sealed class H6NotificationOperationsController(H6NotificationReadService service) : ControllerBase
 {
+    [HttpGet("notifications/operations", Name = "ListOperationsNotifications")]
+    [ProducesResponseType<NotificationPageDto>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> SearchInbox([FromQuery] Guid? projectId, [FromQuery] bool? read,
+        [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to, [FromQuery] string? search,
+        [FromQuery] string? cursor, [FromQuery] int limit = 25, CancellationToken token = default)
+    {
+        if (!Actor(out var actor, out var role)) return Error(401, "unauthorized");
+        var result = await service.SearchInboxAsync(actor, role, projectId, read, from, to, search, cursor, limit, token);
+        return result.Status switch
+        {
+            NotificationServiceStatus.Success => Ok(result.Page),
+            NotificationServiceStatus.Unauthorized => Error(401, "unauthorized"),
+            NotificationServiceStatus.Forbidden => Error(403, "access_forbidden"),
+            _ => Error(400, "validation_error")
+        };
+    }
+
     [HttpPost("notifications/read-batch")]
     [ProducesResponseType<MarkNotificationsReadResponse>(200)]
     public async Task<IActionResult> MarkManyRead(MarkNotificationsReadRequest input,

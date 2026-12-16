@@ -49,7 +49,7 @@ public sealed class CollectionReadService(ICollectionReadRepository repository, 
         }
     }
     public async Task<AuthorizedCollectionPage<T>> ReadAsync<T>(Guid actor, UserRoleCode role, Guid project, CollectionResource resource,
-        Guid? parent, string? mode, Guid? after, int limit, CancellationToken ct)
+        Guid? parent, string? mode, Guid? after, int limit, CancellationToken ct, string search = "", Guid? routeVersion = null, double? station = null)
     {
         await AuthorizeAsync(actor, role, project, resource, parent, ct);
         var visible = new List<(Guid Id, T Value)>();
@@ -57,12 +57,15 @@ public sealed class CollectionReadService(ICollectionReadRepository repository, 
         while (visible.Count <= limit)
         {
             var ids = await repository.CandidatesAsync(resource, actor, project, parent, mode, scanned, 100, ct);
+            var atStation = routeVersion.HasValue ? await repository.SurveyScopeMatchesAsync(resource, project,
+                ids, routeVersion.Value, station, ct) : null;
             var batch = role is UserRoleCode.ProjectManager or UserRoleCode.Supervisor &&
                 resource is CollectionResource.SurveyPlans or CollectionResource.SurveyTasks
                 ? (await repository.SurveySummariesAsync(resource, project, ids, ct)).ToDictionary(row => row.Id) : null;
             foreach (var id in ids)
             {
                 ct.ThrowIfCancellationRequested();
+                if (atStation is not null && !atStation.Contains(id)) { scanned = id; continue; }
                 var value = batch is not null ? batch.GetValueOrDefault(id) : await ReadOneAsync(actor, role, project, resource, parent, id, ct);
                 scanned = id;
                 if (value is not null)
@@ -70,6 +73,7 @@ public sealed class CollectionReadService(ICollectionReadRepository repository, 
                     // Serialize only a successfully authorized detail, then project into a closed typed summary.
                     var summary = JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, Json), Json)
                         ?? throw new InvalidOperationException("Collection summary could not be projected.");
+                    if (search.Length > 0 && !Matches(summary, search)) continue;
                     visible.Add((id, summary));
                     if (visible.Count > limit) break;
                 }
@@ -78,6 +82,23 @@ public sealed class CollectionReadService(ICollectionReadRepository repository, 
         }
         return new(visible.Take(limit).Select(x => x.Value).ToArray(), visible.Count > limit ? visible[limit - 1].Id : null);
     }
+    // Only search fields the actor can already read, never the underlying private payload.
+    private static bool Matches<T>(T summary, string term)
+    {
+        bool HasScope(RoadGuardSystem.DTOs.Collections.SurveyScopeSummary[]? rows) => rows?.Any(row =>
+            WebSearch.Contains(term, row.RouteVersionId, row.SegmentSetId, row.TargetBand)) == true;
+        return summary switch
+        {
+            SurveyTaskSummary s => WebSearch.Contains(term, s.Id, s.Status, s.OperatorId, s.OperatorDisplayName,
+                s.PlanId, s.SurveyType) || HasScope(s.ScopeSummary),
+            SurveyPlanSummary s => WebSearch.Contains(term, s.Id, s.Status, s.SurveyType) || HasScope(s.ScopeSummary),
+            MockRunSummary s => WebSearch.Contains(term, s.Id, s.Stage, s.Mode, s.Status, s.ProcessingJobId, s.DatasetId, s.SurveyTaskId),
+            OfflinePackageSummary s => WebSearch.Contains(term, s.Id, s.SourceBatchId, s.OriginalActorId),
+            RetentionEvaluationSummary s => WebSearch.Contains(term, s.Id, s.Status, s.PolicyVersion),
+            _ => false
+        };
+    }
+
     private async Task<object?> ReadOneAsync(Guid actor, UserRoleCode role, Guid project, CollectionResource resource, Guid? parent, Guid id, CancellationToken ct)
     {
         switch (resource)

@@ -1,4 +1,5 @@
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.Repositories.DirectoryQueries;
 
 namespace RoadGuardSystem.Repositories.Projects;
 
@@ -17,4 +18,6 @@ public interface IProjectListRepository
         Guid actorUserId, UserRoleCode actorRole, DateOnly effectiveOn,
         string? search, ProjectStatus? status, DateTimeOffset? afterCreatedAt,
         Guid? afterId, int limit, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ProjectListPersistenceItem>> ListByNameAsync(Guid actorUserId, UserRoleCode actorRole, DateOnly effectiveOn,
+        string? search, ProjectStatus? status, DirectoryNamePosition? after, int limit, CancellationToken cancellationToken);
 }

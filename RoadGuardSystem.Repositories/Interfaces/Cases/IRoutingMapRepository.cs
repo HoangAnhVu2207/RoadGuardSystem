@@ -19,6 +19,10 @@ public interface IRoutingMapRepository
         Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token);
     Task<ReporterVerificationInboxPage> VerificationInboxAsync(Guid actor, UserRoleCode role, Guid projectId,
         int limit, string? cursor, Func<Guid, CancellationToken, Task<bool>> access, CancellationToken token);
+    Task<VerificationOperationsPage> SearchVerificationAsync(Guid actor, UserRoleCode role, Guid projectId,
+        VerificationOperationsQuery input, Func<Guid, CancellationToken, Task<bool>> access, CancellationToken ct);
+    Task<RoutingOperationsPage> SearchReporterAsync(Guid actor, UserRoleCode role, string? input,
+        int limit, string? cursor, CancellationToken ct);
     Task<ReporterVerificationView> VerificationAsync(Guid actor, UserRoleCode role, Guid caseId,
         Func<Guid, CancellationToken, Task<bool>> access, CancellationToken token);
     Task<ReporterRoutingInboxPage> ReporterInboxAsync(Guid actor, UserRoleCode role, int limit, string? cursor, CancellationToken token);

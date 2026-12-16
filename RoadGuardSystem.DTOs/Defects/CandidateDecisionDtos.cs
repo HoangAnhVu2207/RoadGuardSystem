@@ -31,7 +31,22 @@ public sealed record AiDecisionRequestDto(string? Decision, [property: JsonRequi
 
 public sealed record AiCandidatePointDto(decimal Latitude, decimal Longitude, decimal AccuracyMeters);
 public sealed record AiCandidateItemDto(Guid CandidateId, string Code, Guid FrameFileId, AiCandidatePointDto Point,
-    string Version, Guid SourceId);
+    string Version, Guid SourceId)
+{
+    public AiCandidateTraceDto? Trace { get; init; }
+}
+public sealed record AiCandidateBoundingBoxDto(decimal X, decimal Y, decimal Width, decimal Height);
+public sealed record AiCandidateTraceDto(string SourceStatus, Guid FrameFileId, string FrameFileVersion,
+    Guid RouteVersionId, string GeometryVersion, string CoordinateSystem, long? TimestampMs,
+    AiCandidateBoundingBoxDto? BoundingBox, int? FrameWidth, int? FrameHeight, Guid? SourceVideoFileId,
+    string? SourceVideoFileVersion, Guid? ClipId, Guid? LegId, int? ClipGeneration, string? MissionGeometryVersion);
+public sealed record AiCandidateOperationsQuery(Guid? MissionId, string? Search, string? SourceStatus, string? Decision,
+    int Limit, string? Cursor);
+public sealed record AiCandidateOperationsItemDto(Guid CandidateId, Guid MissionId, Guid SourceId, string? Code,
+    string SourceStatus, string Decision, bool CanDecide, string? Version, AiCandidatePointDto? Point,
+    AiCandidateTraceDto? Trace);
+public sealed record AiCandidateOperationsPageDto(IReadOnlyList<AiCandidateOperationsItemDto> Items,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? NextCursor);
 public sealed record AiCandidatePageDto(IReadOnlyList<AiCandidateItemDto> Items,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? NextCursor);
 public sealed record AiDecisionResponseDto(Guid CandidateId,

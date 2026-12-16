@@ -1,11 +1,39 @@
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.DTOs.Messaging;
 using RoadGuardSystem.Repositories.Messaging;
+using RoadGuardSystem.Repositories.Cases;
+using RoadGuardSystem.Repositories.DirectoryQueries;
+using RoadGuardSystem.Services.Staff;
 
 namespace RoadGuardSystem.Services.Messaging;
 
-public sealed class H6NotificationReadService(IH6NotificationOperationsRepository repository)
+public sealed class H6NotificationReadService(IH6NotificationOperationsRepository repository, IRoutingCursorCodec cursors)
 {
+    private sealed record InboxPosition(DateTimeOffset OccurredAt, Guid Id);
+
+    public async Task<NotificationPageServiceResult> SearchInboxAsync(Guid actor, UserRoleCode role, Guid? project,
+        bool? read, DateTimeOffset? from, DateTimeOffset? to, string? search, string? cursor, int limit, CancellationToken token)
+    {
+        if (role is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor))
+            return new(NotificationServiceStatus.Forbidden);
+        search = DirectorySearch.Normalize(search);
+        from = from?.ToUniversalTime();
+        to = to?.ToUniversalTime();
+        var filter = new NotificationInboxFilter(project, read, from, to, search);
+        var scope = new { Operation = "web-notification-inbox-v1", actor, role, filter };
+        if (limit is < 1 or > 100 || search?.Length > 255 || project == Guid.Empty || from >= to ||
+            !DirectoryCursor.TryDecode<InboxPosition>(cursors, cursor, scope, out var position))
+            return new(NotificationServiceStatus.InvalidInput);
+
+        var page = await repository.SearchInboxAsync(actor, role, filter, position?.OccurredAt, position?.Id,
+            limit, token);
+        if (page is null) return new(NotificationServiceStatus.Unauthorized);
+        var next = page.NextOccurredAtUtc is DateTimeOffset at && page.NextId is Guid id
+            ? DirectoryCursor.Encode(cursors, new InboxPosition(at, id), scope)
+            : null;
+        return new(NotificationServiceStatus.Success, new(page.Items.Select(NotificationService.ToDto).ToArray(), next, page.AsOf));
+    }
+
     public Task<H6BulkReadFact> MarkManyReadAsync(Guid actor, UserRoleCode role, MarkNotificationsReadRequest input,
         string? key, CancellationToken token)
     {

@@ -10,6 +10,10 @@ public interface IStaffReadService
 {
     Task<StaffReadResult<StaffPageResponseDto<StaffUserResponseDto>>> UsersAsync(Guid actor, UserRoleCode role,
         string? search, string? filterRole, string? status, int limit, string? cursor, CancellationToken token);
+    Task<StaffReadResult<StaffPageResponseDto<StaffUserResponseDto>>> UsersByNameAsync(Guid actor, UserRoleCode role,
+        Guid? project, string? search, string? filterRole, string? status, int limit, string? cursor, CancellationToken token);
+    Task<StaffReadResult<StaffPageResponseDto<ProjectMemberResponseDto>>> OperationsMembersAsync(Guid actor, UserRoleCode role,
+        Guid project, string? search, string? filterRole, int limit, string? cursor, CancellationToken token);
     Task<StaffReadResult<StaffAccountResponseDto>> AccountAsync(Guid actor, UserRoleCode role, Guid user, CancellationToken token);
     Task<StaffReadResult<StaffPageResponseDto<ProjectMemberResponseDto>>> MembersAsync(Guid actor, UserRoleCode role, Guid project,
         string? search, string? filterRole, string? status, bool includeHistory, int limit, string? cursor, CancellationToken token);

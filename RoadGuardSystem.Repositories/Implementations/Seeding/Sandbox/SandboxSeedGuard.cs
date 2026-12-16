@@ -89,7 +89,10 @@ public static class SandboxSeedGuard
         // installation receipt, before and after applying RC4-WEB-PM-06.schema.sql.
         const string r4 = "29380F81D73E15CA6DF73F324EAD0253018608F71AE64AB9C41120824F36B2B4";
         const string webPm06 = "B720813752006D71CE674AA361D4FC87F2C74F6274394B0FBA6BC52B412E42AD";
-        if (signature is not (r4 or webPm06))
+        // B6.1 adds the four nullable mission timestamps. Older local installations remain valid.
+        const string r4B61 = "D4931AC7D767B8BA63016FD46FFBF5C4F674FD9BFB7E36970758B3770A22B1AC";
+        const string webPm06B61 = "20ADC65FC26A27216C71E3B63BB705A85945D3D37B673D9C0EB49C7F29CC53B6";
+        if (signature is not (r4 or webPm06 or r4B61 or webPm06B61))
             throw new InvalidOperationException($"SchemaMismatch: R4 structure signature {signature}");
         return true;
     }

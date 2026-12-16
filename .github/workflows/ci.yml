@@ -154,14 +154,18 @@ jobs:
           wait "$sql_pull"
       - if: matrix.minio
         uses: ./.github/actions/pinned-minio
-      - name: Generate synthetic MP4 and embedded GPS fixtures
-        if: matrix.lane == 9
+      - name: Provide FFmpeg for Reporter photo sanitization and drone media
+        if: matrix.lane == 8 || matrix.lane == 9
         shell: bash
         run: |
           if ! command -v ffmpeg || ! command -v ffprobe; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
+      - name: Generate synthetic MP4 and embedded GPS fixtures
+        if: matrix.lane == 9
+        shell: bash
+        run: |
           python3 tests/CI/create_b6_media.py "$RUNNER_TEMP/b6-media"
           echo "ROADGUARD_B6_MEDIA=$RUNNER_TEMP/b6-media" >> "$GITHUB_ENV"
       - name: Run API tests

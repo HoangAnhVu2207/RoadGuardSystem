@@ -35,8 +35,16 @@ public sealed partial class RoutingMapRepository
             history = string.IsNullOrEmpty(history) ? "ACTIVE" : history;
 
             const string purpose = "operations.verification-inbox.v1";
-            var binding = new { projectId, search, caseStatus, history, input.RouteId,
-                From = input.From?.ToUniversalTime(), To = input.To?.ToUniversalTime() };
+            var binding = new
+            {
+                projectId,
+                search,
+                caseStatus,
+                history,
+                input.RouteId,
+                From = input.From?.ToUniversalTime(),
+                To = input.To?.ToUniversalTime()
+            };
             if (!RoutingOperationsCursor.TryDecode(codec, input.Cursor, actor, purpose, binding, out var after))
                 Fail(400, "invalid_cursor");
             if (!await ReporterVerificationPoint.IsAvailableAsync(db, ct)) Fail(503, "service_unavailable");
@@ -55,8 +63,14 @@ public sealed partial class RoutingMapRepository
                             incident.Status != IncidentCaseStatus.AwaitingEvidence)
                         let sourceRouteId = db.Set<ReporterFieldSource>().Where(s => s.PointId == point.Id)
                             .OrderByDescending(s => s.Revision).Select(s => (Guid?)s.RouteId).FirstOrDefault()
-                        select new { point, historical, incident.Status, sourceRouteId,
-                            Version = EF.Property<byte[]>(incident, "RowVersion") };
+                        select new
+                        {
+                            point,
+                            historical,
+                            incident.Status,
+                            sourceRouteId,
+                            Version = EF.Property<byte[]>(incident, "RowVersion")
+                        };
 
             if (history == "ACTIVE") query = query.Where(row => !row.historical);
             if (history == "HISTORICAL") query = query.Where(row => row.historical);
@@ -124,8 +138,14 @@ public sealed partial class RoutingMapRepository
             var query = from link in db.Set<HuyCaseReportLink>().AsNoTracking()
                         join incident in db.IncidentCases.AsNoTracking() on link.CaseId equals incident.Id
                         where link.EndedAt == null && incident.Status == IncidentCaseStatus.Unassigned && incident.ProjectId == null
-                        select new { link.Id, link.CaseId, link.ReportId, link.StartedAt,
-                            Version = EF.Property<byte[]>(incident, "RowVersion") };
+                        select new
+                        {
+                            link.Id,
+                            link.CaseId,
+                            link.ReportId,
+                            link.StartedAt,
+                            Version = EF.Property<byte[]>(incident, "RowVersion")
+                        };
             if (await ReporterSupplementRequest.IsAvailableAsync(db, ct))
                 query = query.Where(row => !db.Set<ReporterSupplementRequest>().Any(request =>
                     request.ReportId == row.ReportId && request.FulfilledAt == null));

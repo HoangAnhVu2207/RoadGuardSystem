@@ -54,9 +54,17 @@ public sealed class B4AiCandidateHttpTests(AuthenticationSqlServerFixture sql) :
         var incident = await db.Set<HuyCaseReportLink>().SingleAsync(x => x.ReportId == report);
         db.Add(new ReporterVerificationPoint
         {
-            Id = Guid.NewGuid(), CaseId = incident.CaseId, ReportId = report, ProjectId = seed.Project,
-            RoadSectionVersionId = seed.Route, EvidenceId = Guid.NewGuid(), ReportVersion = "v1",
-            Latitude = 10, Longitude = 105, AccuracyMeters = 1, CreatedAt = DateTimeOffset.UtcNow
+            Id = Guid.NewGuid(),
+            CaseId = incident.CaseId,
+            ReportId = report,
+            ProjectId = seed.Project,
+            RoadSectionVersionId = seed.Route,
+            EvidenceId = Guid.NewGuid(),
+            ReportVersion = "v1",
+            Latitude = 10,
+            Longitude = 105,
+            AccuracyMeters = 1,
+            CreatedAt = DateTimeOffset.UtcNow
         });
         await db.SaveChangesAsync();
         var error = await Assert.ThrowsAsync<CaseWorkflowException>(() =>
@@ -147,8 +155,13 @@ public sealed class B4AiCandidateHttpTestsWithMission(AuthenticationSqlServerFix
         Assert.Equal(HttpStatusCode.Forbidden, wrongFrame.StatusCode);
         Assert.Equal("evidence_forbidden", (await wrongFrame.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
 
-        var confirm = new { decision = "CONFIRM", targetDefectId = (Guid?)null, reason = "Visible damage",
-            classification = new { defectTypeCode = "POTHOLE", severity = "HIGH" } };
+        var confirm = new
+        {
+            decision = "CONFIRM",
+            targetDefectId = (Guid?)null,
+            reason = "Visible damage",
+            classification = new { defectTypeCode = "POTHOLE", severity = "HIGH" }
+        };
         var dismiss = new { decision = "DISMISS", targetDefectId = (Guid?)null, reason = "No damage" };
         async Task<HttpResponseMessage> Post(int index, object body, Guid? key = null, string? version = null)
         {
@@ -176,8 +189,13 @@ public sealed class B4AiCandidateHttpTestsWithMission(AuthenticationSqlServerFix
         Assert.Equal(HttpStatusCode.NotFound, (await Post(6, confirm, version: "foreign-project")).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Post(0, new { decision = "CONFIRM", targetDefectId = (Guid?)null, reason = "Missing classification" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Post(0, new { decision = "DISMISS", targetDefectId = (Guid?)null, reason = "untrusted", approveTraining = true })).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Post(3, new { decision = "CONFIRM", targetDefectId = (Guid?)null, reason = "Healthy patch",
-            classification = new { defectTypeCode = "REPAIR_PATCH", severity = "LOW" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Post(3, new
+        {
+            decision = "CONFIRM",
+            targetDefectId = (Guid?)null,
+            reason = "Healthy patch",
+            classification = new { defectTypeCode = "REPAIR_PATCH", severity = "LOW" }
+        })).StatusCode);
         var key = Guid.NewGuid();
         var confirmed = await Success(await Post(0, confirm, key), 0);
         var defect = confirmed.GetProperty("defectId").GetGuid();
@@ -307,14 +325,36 @@ public sealed class B4AiCandidateHttpTestsWithMission(AuthenticationSqlServerFix
         job.Complete(now);
         var attempt = ProcessingAttempt.Create(Guid.NewGuid(), job.Id, 1, now.AddMinutes(-1), now, ProcessingAttemptErrorType.None, null);
         var video = StoredFile.Create(Guid.NewGuid(), "private/" + Guid.NewGuid(), "source.mp4", "video/mp4", 100, hash, seed.Pm, now, null);
-        var run = new AiMockRun { Id = Guid.NewGuid(), ProjectId = seed.Project, DatasetVersionId = data.Id,
-            ProcessingJobId = job.Id, AttemptId = attempt.Id, ModelVersionId = model.Id, RouteVersionId = seed.Route,
-            SegmentSetId = seed.Set, CreatedBy = seed.Pm, CreatedAt = now, FixtureVersion = "fixture", GeometryVersion = "geometry",
-            ManifestHash = hash, CanonicalManifest = "{}" };
+        var run = new AiMockRun
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = seed.Project,
+            DatasetVersionId = data.Id,
+            ProcessingJobId = job.Id,
+            AttemptId = attempt.Id,
+            ModelVersionId = model.Id,
+            RouteVersionId = seed.Route,
+            SegmentSetId = seed.Set,
+            CreatedBy = seed.Pm,
+            CreatedAt = now,
+            FixtureVersion = "fixture",
+            GeometryVersion = "geometry",
+            ManifestHash = hash,
+            CanonicalManifest = "{}"
+        };
         db.AddRange(survey, data, block, model, job, attempt, video, run);
         await db.SaveChangesAsync();
-        var result = new AiResultProvenance { Id = Guid.NewGuid(), RunId = run.Id, ProcessingJobId = job.Id,
-            AttemptId = attempt.Id, ManifestHash = hash, ResultHash = hash, CanonicalResult = "{}", CompletedAt = now };
+        var result = new AiResultProvenance
+        {
+            Id = Guid.NewGuid(),
+            RunId = run.Id,
+            ProcessingJobId = job.Id,
+            AttemptId = attempt.Id,
+            ManifestHash = hash,
+            ResultHash = hash,
+            CanonicalResult = "{}",
+            CompletedAt = now
+        };
         db.AddRange(result, new AiManifestFileReference { RunId = run.Id, FileId = video.Id, FileVersion = "v1" });
         await db.SaveChangesAsync();
         var proofs = new Dictionary<Guid, AiCandidateFactsV1>();
@@ -323,10 +363,23 @@ public sealed class B4AiCandidateHttpTestsWithMission(AuthenticationSqlServerFix
             var type = i == 3 ? "REPAIR_PATCH" : "POTHOLE";
             var frame = StoredFile.Create(Guid.NewGuid(), "private/" + Guid.NewGuid(), "frame.jpg", "image/jpeg", 32, hash, seed.Pm, now, null);
             var detection = AIDetection.Create(Guid.NewGuid(), job.Id, model.Id, seed.Route, null, type, .8m, null, null, "{}");
-            db.AddRange(frame, detection, new AiDetectionProvenance { DetectionId = detection.Id, RunId = run.Id, ResultId = result.Id,
-                SourceVideoFileId = video.Id, SourceVideoFileVersion = "v1", FrameFileId = frame.Id, FrameFileVersion = "f1",
-                DerivationHash = hash, TimestampMilliseconds = i, SourceDurationMilliseconds = 1000,
-                BoxX = .1m, BoxY = .1m, BoxWidth = .2m, BoxHeight = .2m });
+            db.AddRange(frame, detection, new AiDetectionProvenance
+            {
+                DetectionId = detection.Id,
+                RunId = run.Id,
+                ResultId = result.Id,
+                SourceVideoFileId = video.Id,
+                SourceVideoFileVersion = "v1",
+                FrameFileId = frame.Id,
+                FrameFileVersion = "f1",
+                DerivationHash = hash,
+                TimestampMilliseconds = i,
+                SourceDurationMilliseconds = 1000,
+                BoxX = .1m,
+                BoxY = .1m,
+                BoxWidth = .2m,
+                BoxHeight = .2m
+            });
             await db.SaveChangesAsync();
             proofs.Add(detection.Id, new("v1", detection.Id, seed.Project, data.Id, model.Id, run.Id, job.Id, attempt.Id,
                 result.Id, hash, hash, "fixture", "MOCK", video.Id, "v1", frame.Id, "f1", hash, 32, "image/jpeg", i, type,

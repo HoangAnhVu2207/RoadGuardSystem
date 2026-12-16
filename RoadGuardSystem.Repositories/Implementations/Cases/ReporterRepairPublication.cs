@@ -60,7 +60,9 @@ internal static class ReporterRepairPublication
             db.Set<CasePublication>().Add(publication);
             db.Set<HuyPublicationRecipient>().Add(new()
             {
-                PublicationId = publication.Id, ReportId = recipient.ReportId, RepairProgressStatus = current.Status,
+                PublicationId = publication.Id,
+                ReportId = recipient.ReportId,
+                RepairProgressStatus = current.Status,
                 RepairAcceptanceFingerprint = current.AcceptanceFingerprint
             });
             foreach (var defect in defects)

@@ -35,17 +35,26 @@ public sealed class DiscoveryCollectionOperationFilter : IOperationFilter
             or nameof(DiscoveryCollectionsController.OfflinePackages) or nameof(DiscoveryCollectionsController.RetentionEvaluations))
             operation.Parameters.Add(new OpenApiParameter
             {
-                Name = "search", In = ParameterLocation.Query,
+                Name = "search",
+                In = ParameterLocation.Query,
                 Description = "Search visible identifiers and summary labels before pagination.",
                 Schema = new OpenApiSchema { Type = "string", MaxLength = 255 }
             });
         if (context.MethodInfo.Name is nameof(DiscoveryCollectionsController.SurveyPlans) or nameof(DiscoveryCollectionsController.SurveyTasks))
         {
-            operation.Parameters.Add(new OpenApiParameter { Name = "routeVersionId", In = ParameterLocation.Query,
-                Schema = new OpenApiSchema { Type = "string", Format = "uuid" } });
-            operation.Parameters.Add(new OpenApiParameter { Name = "stationM", In = ParameterLocation.Query,
+            operation.Parameters.Add(new OpenApiParameter
+            {
+                Name = "routeVersionId",
+                In = ParameterLocation.Query,
+                Schema = new OpenApiSchema { Type = "string", Format = "uuid" }
+            });
+            operation.Parameters.Add(new OpenApiParameter
+            {
+                Name = "stationM",
+                In = ParameterLocation.Query,
                 Description = "Calibrated station on a persisted scope segment. Requires routeVersionId.",
-                Schema = new OpenApiSchema { Type = "number", Format = "double" } });
+                Schema = new OpenApiSchema { Type = "number", Format = "double" }
+            });
         }
         operation.Description = "Owner-approved additive discovery. Unknown/repeated query keys return 400. Typed summaries exclude private payloads; use current detail authority and ETag for subsequent operations. Responses use private, no-store.";
         operation.Responses["200"].Headers["Cache-Control"] = new OpenApiHeader { Schema = new OpenApiSchema { Type = "string" }, Description = "private, no-store" };

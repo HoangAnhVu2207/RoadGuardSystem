@@ -80,7 +80,12 @@ public sealed class CaseVerification
         }).ToList().AsReadOnly();
         var snapshot = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            caseId, projectId, routeId, caseVersion, reports = reports.Select(r => r.ReportId), current
+            caseId,
+            projectId,
+            routeId,
+            caseVersion,
+            reports = reports.Select(r => r.ReportId),
+            current
         });
         return new CaseVerification(reports, Convert.ToBase64String(SHA256.HashData(snapshot)), hasScope: true);
     }

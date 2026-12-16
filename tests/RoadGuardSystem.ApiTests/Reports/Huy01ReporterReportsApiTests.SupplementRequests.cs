@@ -35,9 +35,14 @@ public sealed partial class Huy01ReporterReportsApiTests
         var b = await UploadVerifiedAsync(owner, factory);
         var c = await UploadVerifiedAsync(owner, factory);
         static object Photo((Guid FileId, string Version) file, decimal longitude, decimal? accuracy, string source = "CAPTURE")
-            => new { fileId = file.FileId, fileVersion = file.Version, locationSource = source,
+            => new
+            {
+                fileId = file.FileId,
+                fileVersion = file.Version,
+                locationSource = source,
                 capturedAt = longitude == 105 ? "2026-01-01T07:00:00Z" : "2026-01-01T07:05:00Z",
-                location = source == "UNKNOWN" ? null : new { latitude = 10m, longitude, accuracyMeters = accuracy } };
+                location = source == "UNKNOWN" ? null : new { latitude = 10m, longitude, accuracyMeters = accuracy }
+            };
         var key = Guid.NewGuid().ToString();
         Task<HttpResponseMessage> Create(string id, params object[] evidence)
             => SendAsync(owner, HttpMethod.Post, "/api/v1/reports", new { description = "One defect", evidence }, id);
@@ -225,8 +230,12 @@ public sealed partial class Huy01ReporterReportsApiTests
         var submitKey = Guid.NewGuid().ToString();
         Task<HttpResponseMessage> Submit(object payload, string etag, string idempotencyKey)
             => SendAsync(owner, HttpMethod.Post, detailPath + "/supplements", payload, idempotencyKey, etag);
-        using var missingGps = await Submit(new { description = "Missing GPS", evidence = new[] {
-            new { fileId = second.FileId, fileVersion = second.Version, locationSource = "UNKNOWN" } } }, tag, submitKey);
+        using var missingGps = await Submit(new
+        {
+            description = "Missing GPS",
+            evidence = new[] {
+            new { fileId = second.FileId, fileVersion = second.Version, locationSource = "UNKNOWN" } }
+        }, tag, submitKey);
         Assert.Equal(HttpStatusCode.BadRequest, missingGps.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Submit(Photo(foreign, 105), tag, submitKey)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await Submit(Photo(first, 105), tag, submitKey)).StatusCode);
@@ -310,9 +319,17 @@ public sealed partial class Huy01ReporterReportsApiTests
         await db.SaveChangesAsync();
         db.Add(new ReporterVerificationPoint
         {
-            Id = Guid.NewGuid(), ProjectId = project.Id, ReportId = id, CaseId = incident.Id, RoadSectionVersionId = section.Id,
-            EvidenceId = report.OriginalEvidence[0].Id, ReportVersion = created.Headers.ETag!.Tag.Trim('"'),
-            Latitude = 10, Longitude = 105, AccuracyMeters = 5, CreatedAt = now
+            Id = Guid.NewGuid(),
+            ProjectId = project.Id,
+            ReportId = id,
+            CaseId = incident.Id,
+            RoadSectionVersionId = section.Id,
+            EvidenceId = report.OriginalEvidence[0].Id,
+            ReportVersion = created.Headers.ETag!.Tag.Trim('"'),
+            Latitude = 10,
+            Longitude = 105,
+            AccuracyMeters = 5,
+            CreatedAt = now
         });
         await db.SaveChangesAsync();
         using var late = await SendAsync(owner, HttpMethod.Post, $"/api/v1/reports/{id}/supplements",

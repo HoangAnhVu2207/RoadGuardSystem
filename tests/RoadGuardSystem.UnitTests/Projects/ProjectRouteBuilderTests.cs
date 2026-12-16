@@ -12,7 +12,8 @@ public sealed class ProjectRouteBuilderTests
     {
         var first = Source([(0, 0), (2600, 0)], [0m, 2600m], [new(0, 2600, 3)]);
         var second = Source([(9000, 0), (3400, 0), (2600, 0)], [0m, 5600m, 6400m],
-            [new(0, 5600, 5), new(5600, 6400, 4)]) with { WarrantyEndsAt = Warranty.AddDays(-1) };
+            [new(0, 5600, 5), new(5600, 6400, 4)]) with
+        { WarrantyEndsAt = Warranty.AddDays(-1) };
 
         var result = Assert.IsType<ProjectRouteLayout>(ProjectRouteBuilder.FindUniqueFullPath([second, first]));
         Assert.Equal(new[] { first.RoadSectionId, second.RoadSectionId }, result.Sections.Select(section => section.Source.RoadSectionId));

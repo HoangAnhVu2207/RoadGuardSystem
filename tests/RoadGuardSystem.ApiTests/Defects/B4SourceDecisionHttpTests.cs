@@ -113,8 +113,11 @@ public sealed class B4SourceDecisionHttpTests(AuthenticationSqlServerFixture sql
         await Error(await Send(pm, seed, create, d1.ETag), 409, "source_conflict");
         var linked = await Written(await Send(pm, seed, new
         {
-            action = "LINK", sourceIds = new[] { b.Id }, targetDefectId = d1.Id,
-            reason = "Same defect", evidenceFileIds = new[] { b.File }
+            action = "LINK",
+            sourceIds = new[] { b.Id },
+            targetDefectId = d1.Id,
+            reason = "Same defect",
+            evidenceFileIds = new[] { b.File }
         }, d1.ETag), b.Report);
         Assert.Equal(d1.Id, linked.Id);
         var page = await Page(pm, seed.Worklist);
@@ -157,8 +160,15 @@ public sealed class B4SourceDecisionHttpTests(AuthenticationSqlServerFixture sql
         var a = await Source(seed);
         var other = await User(UserRoleCode.ProjectManager);
         await using var db = sql.CreateDbContext();
-        db.Add(new ProjectMember { Id = Guid.NewGuid(), ProjectId = seed.Project, UserId = other.Id,
-            RoleCode = other.RoleCode, Status = ProjectMemberStatus.Active, ValidFrom = new DateOnly(2000, 1, 1) });
+        db.Add(new ProjectMember
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = seed.Project,
+            UserId = other.Id,
+            RoleCode = other.RoleCode,
+            Status = ProjectMemberStatus.Active,
+            ValidFrom = new DateOnly(2000, 1, 1)
+        });
         await db.SaveChangesAsync();
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
         using var pm = await WebCookieTestClient.Login(factory, seed.Manager.Email!);
@@ -206,8 +216,14 @@ public sealed class B4SourceDecisionHttpTests(AuthenticationSqlServerFixture sql
         var density = await pm.GetFromJsonAsync<JsonElement>($"{seed.Density}?from=2000-01-01&to=2100-01-01");
         Assert.Equal(0, density.GetProperty("distinctCount").GetInt32());
         foreach (var target in new[] { wrong.Id, unrelated.Id })
-            await Error(await Send(pm, seed, new { action = "LINK", sourceIds = new[] { a.Id },
-                targetDefectId = target, reason = "Same damage", evidenceFileIds = new[] { a.File } }, page.ETag), 409, "source_conflict");
+            await Error(await Send(pm, seed, new
+            {
+                action = "LINK",
+                sourceIds = new[] { a.Id },
+                targetDefectId = target,
+                reason = "Same damage",
+                evidenceFileIds = new[] { a.File }
+            }, page.ETag), 409, "source_conflict");
         var created = await Written(await Send(pm, seed, Create(a.Id, a.File), page.ETag), a.Report);
         var road = await db.RoadSectionVersions.Where(v => v.Id == seed.Section).Select(v => v.RoadSectionId).SingleAsync();
         var obligation = RepairObligation.Create(Guid.NewGuid(), seed.Project, created.Id, RepairObligationKind.FormalRepair, true,
@@ -289,8 +305,14 @@ public sealed class B4SourceDecisionHttpTests(AuthenticationSqlServerFixture sql
             VALUES ({package},{seed.Project},{seed.Route},{task},'CLOSED',{now},{now},{seed.Manager.Id});
             INSERT dbo.NormalRepairClaims (ProjectId,DefectId,PackageId,ReleasedAt) VALUES ({seed.Project},{d1.Id},{package},{now})
             """);
-        var body = new { action = "LINK", sourceIds = new[] { later.Id }, targetDefectId = d1.Id,
-            reason = "Same area", evidenceFileIds = new[] { later.File } };
+        var body = new
+        {
+            action = "LINK",
+            sourceIds = new[] { later.Id },
+            targetDefectId = d1.Id,
+            reason = "Same area",
+            evidenceFileIds = new[] { later.File }
+        };
         await Error(await Send(pm, seed, body, (await Page(pm, seed.Worklist)).ETag), 409, "repaired_defect_requires_recurrence_review");
         Assert.False(await db.Set<PointDefectLink>().AnyAsync(x => x.PointId == later.Id));
     }
@@ -376,8 +398,12 @@ public sealed class B4SourceDecisionHttpTests(AuthenticationSqlServerFixture sql
 
     private static object Create(Guid source, Guid file, string action = "CREATE") => new
     {
-        action, sourceIds = new[] { source }, targetDefectId = (Guid?)null, reason = "Confirmed by Crew",
-        evidenceFileIds = new[] { file }, classification = new { defectTypeCode = "POTHOLE", severity = "HIGH" }
+        action,
+        sourceIds = new[] { source },
+        targetDefectId = (Guid?)null,
+        reason = "Confirmed by Crew",
+        evidenceFileIds = new[] { file },
+        classification = new { defectTypeCode = "POTHOLE", severity = "HIGH" }
     };
 
     private static async Task<HttpResponseMessage> Send(HttpClient client, Seed seed, object body, string? etag, Guid? key = null)

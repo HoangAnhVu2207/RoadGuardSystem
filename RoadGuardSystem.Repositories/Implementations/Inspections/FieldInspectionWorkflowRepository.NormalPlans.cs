@@ -71,22 +71,32 @@ public sealed partial class FieldInspectionWorkflowRepository
         var fastTrack = await ReadNormalFastTrackAsync(project, package.RouteId, fastTrackIds, ct);
         var fastTrackSummary = fastTrack.Select(row => new
         {
-            ResultId = row.Id, row.State, row.DefectId,
+            ResultId = row.Id,
+            row.State,
+            row.DefectId,
             Point = Decode<CrewReviewEvidence>(row.ResultJson).Point,
             EvidenceRefs = Decode<CrewReviewEvidence>(row.ResultJson).EvidenceRefs ?? []
         }).ToArray();
         return new(200, Value: new
         {
-            package.RouteId, Items = items.Select(item => item.View), FastTrackResultIds = fastTrackIds,
-            PackageId = package.Id, PlanRevisionId = package.CurrentRevisionId, package.State, Version = package.Tag,
+            package.RouteId,
+            Items = items.Select(item => item.View),
+            FastTrackResultIds = fastTrackIds,
+            PackageId = package.Id,
+            PlanRevisionId = package.CurrentRevisionId,
+            package.State,
+            Version = package.Tag,
             Kind = NormalPackageKind(package),
             CanConfirm = command.Role == UserRoleCode.Supervisor && package.FastTrackOnly && package.State == "SUBMITTED" &&
                 fastTrack.Length == fastTrackIds.Length,
-            package.ClosedAt, package.ClosedBy,
+            package.ClosedAt,
+            package.ClosedBy,
             Withdrawal = package.State == "WITHDRAWN" ? await db.Database.SqlQuery<NormalWithdrawal>($"""
                 SELECT ActorId,WithdrawnAt,Reason FROM dbo.NormalRepairWithdrawals WHERE PackageId={package.Id}
                 """).SingleAsync(ct) : null,
-            scope.Defects, FastTrackSummary = fastTrackSummary, Comments = comments,
+            scope.Defects,
+            FastTrackSummary = fastTrackSummary,
+            Comments = comments,
             EvidenceRefs = scope.Evidence.Concat(fastTrackSummary.SelectMany(row => row.EvidenceRefs)).Distinct().ToArray()
         }, Version: package.Tag);
     }
@@ -122,7 +132,8 @@ public sealed partial class FieldInspectionWorkflowRepository
 
         var items = input.Items.Select(item => item with
         {
-            Method = item.Method.Trim(), CheckIds = item.CheckIds.Select(check => check.Trim()).ToArray()
+            Method = item.Method.Trim(),
+            CheckIds = item.CheckIds.Select(check => check.Trim()).ToArray()
         }).OrderBy(item => item.DefectId).ToArray();
         var defects = items.Select(item => item.DefectId).ToArray();
         NormalPackageRow? existing = null;
@@ -155,7 +166,11 @@ public sealed partial class FieldInspectionWorkflowRepository
         var scope = fastTrackOnly ? new CrewTaskScope([], [], []) : await ResolveNormalPlanScopeAsync(project, route, defects, now, ct);
         var package = existing ?? new NormalPackageRow
         {
-            Id = Guid.NewGuid(), ProjectId = project, RouteId = route.RouteId, CreatedAt = now, FastTrackOnly = fastTrackOnly
+            Id = Guid.NewGuid(),
+            ProjectId = project,
+            RouteId = route.RouteId,
+            CreatedAt = now,
+            FastTrackOnly = fastTrackOnly
         };
         var revision = Guid.NewGuid();
         if (existing is null)
@@ -220,8 +235,14 @@ public sealed partial class FieldInspectionWorkflowRepository
         package.State = "SUBMITTED";
         return new(201, Value: new
         {
-            package.RouteId, Items = items, FastTrackResultIds = fastTrackIds, PackageId = package.Id,
-            PlanRevisionId = revision, package.State, Kind = NormalPackageKind(package), Version = package.Tag
+            package.RouteId,
+            Items = items,
+            FastTrackResultIds = fastTrackIds,
+            PackageId = package.Id,
+            PlanRevisionId = revision,
+            package.State,
+            Kind = NormalPackageKind(package),
+            Version = package.Tag
         }, Version: package.Tag, ResourceId: package.Id);
     }
 
@@ -371,10 +392,10 @@ public sealed partial class FieldInspectionWorkflowRepository
         return scope with
         {
             Defects = scope.Defects.Select(defect => defect with
-                {
-                    PhotoFileIds = defect.PhotoFileIds.Concat(grouped[defect.DefectId].Select(frame => frame.FrameFileId))
+            {
+                PhotoFileIds = defect.PhotoFileIds.Concat(grouped[defect.DefectId].Select(frame => frame.FrameFileId))
                         .Concat(fastTrackByDefect[defect.DefectId].Select(source => source.FileId)).Distinct().Order().ToArray()
-                }).OrderBy(defect => defect.DefectId).ToArray(),
+            }).OrderBy(defect => defect.DefectId).ToArray(),
             Evidence = scope.Evidence.Concat(frames.Select(frame => new CrewTaskEvidence(frame.FrameFileId, frame.SourceId)))
                 .Concat(fastTrack.Select(source => new CrewTaskEvidence(source.FileId, source.SourceId)))
                 .Distinct().OrderBy(e => e.SourceId).ThenBy(e => e.FileId).ToArray()
@@ -383,8 +404,11 @@ public sealed partial class FieldInspectionWorkflowRepository
 
     private static object NormalPlanHead(NormalPackageRow package) => new
     {
-        PackageId = package.Id, PlanRevisionId = package.CurrentRevisionId, package.State,
-        Kind = NormalPackageKind(package), Version = package.Tag
+        PackageId = package.Id,
+        PlanRevisionId = package.CurrentRevisionId,
+        package.State,
+        Kind = NormalPackageKind(package),
+        Version = package.Tag
     };
 
     private static string NormalPackageKind(NormalPackageRow package) =>

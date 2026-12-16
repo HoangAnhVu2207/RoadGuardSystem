@@ -163,7 +163,10 @@ public sealed partial class DroneMissionRepository
             var saved = await Touch(row, token);
             return new(200, new
             {
-                missionId = row.Id, requestedLegIds = input.LegIds, supplementLegs = children, version = Version(saved)
+                missionId = row.Id,
+                requestedLegIds = input.LegIds,
+                supplementLegs = children,
+                version = Version(saved)
             }, Version(saved));
         }, ct);
 

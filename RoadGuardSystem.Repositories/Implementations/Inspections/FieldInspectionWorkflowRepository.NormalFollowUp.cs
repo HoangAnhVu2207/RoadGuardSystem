@@ -40,8 +40,13 @@ public sealed partial class FieldInspectionWorkflowRepository
             VALUES ({package.Id},{package.CurrentRevisionId},{command.ActorId},{now},{reason})
             """, ct);
         db.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), command.ActorId, now, "normal_package_withdrawn",
-            "NormalRepairPackage", package.Id, null, JsonSerializer.Serialize(new { previousState, input.PlanRevisionId,
-                package.ProjectId, defectIds = claims.Order() }, Json), reason, "rc4.normal-plan", null,
+            "NormalRepairPackage", package.Id, null, JsonSerializer.Serialize(new
+            {
+                previousState,
+                input.PlanRevisionId,
+                package.ProjectId,
+                defectIds = claims.Order()
+            }, Json), reason, "rc4.normal-plan", null,
             ["previousState", "planRevisionId", "projectId", "defectIds"]));
         await db.SaveChangesAsync(ct);
         return new(200, Value: NormalPlanHead(package), Version: package.Tag, ResourceId: package.Id);
@@ -77,8 +82,15 @@ public sealed partial class FieldInspectionWorkflowRepository
             await NormalRepairDefectClaims.LockActiveOrClosed(db, package.ProjectId)
                 .AnyAsync(row => row.DefectId == input.NewDefectId && row.Closed, ct))
             Deny(409, "genuine_recurrence_source_required");
-        var receipt = new { input.NewDefectId, input.PreviousDefectId, PackageId = package.Id,
-            PriorAttemptId = proof[0], LinkedAt = now, command.ActorId };
+        var receipt = new
+        {
+            input.NewDefectId,
+            input.PreviousDefectId,
+            PackageId = package.Id,
+            PriorAttemptId = proof[0],
+            LinkedAt = now,
+            command.ActorId
+        };
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT dbo.NormalRepairRecurrences
                 (NewDefectId,PreviousDefectId,PackageId,TaskId,PriorAttemptId,ActorId,LinkedAt,Reason)

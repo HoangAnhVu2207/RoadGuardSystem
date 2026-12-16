@@ -39,8 +39,15 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         var since = new DateOnly(2000, 1, 1);
         var drone = DroneDevice.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), DroneDeviceStatus.Active, "QA");
         db.AddRange(project, drone, ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), project.Id, pm.Id, since),
-            new ProjectMember { Id = Guid.NewGuid(), ProjectId = project.Id, UserId = op.Id,
-                RoleCode = op.RoleCode, Status = ProjectMemberStatus.Active, ValidFrom = since });
+            new ProjectMember
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = project.Id,
+                UserId = op.Id,
+                RoleCode = op.RoleCode,
+                Status = ProjectMemberStatus.Active,
+                ValidFrom = since
+            });
         await db.SaveChangesAsync();
         var routeId = Guid.NewGuid();
         var sections = await SeedPositionSections(db, project.Id);
@@ -69,11 +76,25 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
             new { legId = Guid.NewGuid(), fromM = scenario == "gap" ? 3001 : boundary, toM = 4000,
                 stripId = scenario == "unknown-position" ? "ANYWHERE" : "CENTER" }
         };
-        using var missingDue = await Post(web, collection, new { routeId, operatorId = op.Id, geometryVersion = "g1",
-            legs = slots, verificationTargets = Array.Empty<object>() }, Guid.NewGuid(), csrf: true);
+        using var missingDue = await Post(web, collection, new
+        {
+            routeId,
+            operatorId = op.Id,
+            geometryVersion = "g1",
+            legs = slots,
+            verificationTargets = Array.Empty<object>()
+        }, Guid.NewGuid(), csrf: true);
         Assert.Equal(HttpStatusCode.BadRequest, missingDue.StatusCode);
-        var input = new { routeId, operatorId = op.Id, geometryVersion = "g1", legs = slots,
-            dueAt = DateTimeOffset.UtcNow.AddDays(1), verificationTargets = Array.Empty<object>(), planMode = "MISSION_POSITIONS" };
+        var input = new
+        {
+            routeId,
+            operatorId = op.Id,
+            geometryVersion = "g1",
+            legs = slots,
+            dueAt = DateTimeOffset.UtcNow.AddDays(1),
+            verificationTargets = Array.Empty<object>(),
+            planMode = "MISSION_POSITIONS"
+        };
         var key = Guid.NewGuid();
         using var response = await Post(web, collection, input, key, csrf: true);
         Assert.True(response.StatusCode == expected, await response.Content.ReadAsStringAsync());
@@ -248,8 +269,12 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         var path = $"{seed.Detail}/legs/{seed.Leg}/clips";
         if (scenario == "sidecar")
         {
-            using var rejected = await Post(mobile, path, new { videoFileId = video, geometryVersion = "g1",
-                telemetryFileId = Guid.NewGuid() }, Guid.NewGuid(), current.Headers.ETag!.Tag);
+            using var rejected = await Post(mobile, path, new
+            {
+                videoFileId = video,
+                geometryVersion = "g1",
+                telemetryFileId = Guid.NewGuid()
+            }, Guid.NewGuid(), current.Headers.ETag!.Tag);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
             Assert.Equal("invalid_scope", (await rejected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
             return;
@@ -425,8 +450,15 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         var since = new DateOnly(2000, 1, 1);
         var drone = DroneDevice.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), DroneDeviceStatus.Active, "Same model");
         db.AddRange(project, ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), project.Id, pm.Id, since), drone,
-            new ProjectMember { Id = Guid.NewGuid(), ProjectId = project.Id, UserId = op.Id,
-                RoleCode = op.RoleCode, Status = ProjectMemberStatus.Active, ValidFrom = since });
+            new ProjectMember
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = project.Id,
+                UserId = op.Id,
+                RoleCode = op.RoleCode,
+                Status = ProjectMemberStatus.Active,
+                ValidFrom = since
+            });
         await db.SaveChangesAsync();
         var route = Guid.NewGuid();
         var sections = (await SeedSections(db, project.Id)).Append((await SeedSections(db, project.Id))[0]).ToArray();
@@ -444,8 +476,15 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         var geometry = await web.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{project.Id}/routes/{route}");
         var strip = Assert.Single(geometry.GetProperty("requiredStrips").EnumerateArray().Select(s => s.GetProperty("stripId").GetString()).Distinct());
         var legs = new[] { 0, 3000, 6000 }.Select(fromM => new { legId = Guid.NewGuid(), fromM, toM = fromM + 3000, stripId = strip }).ToArray();
-        using var created = await Post(web, collection, new { routeId = route, operatorId = op.Id, geometryVersion = "g1",
-            legs, dueAt = DateTimeOffset.UtcNow.AddDays(1), verificationTargets = Array.Empty<object>() }, Guid.NewGuid(), csrf: true);
+        using var created = await Post(web, collection, new
+        {
+            routeId = route,
+            operatorId = op.Id,
+            geometryVersion = "g1",
+            legs,
+            dueAt = DateTimeOffset.UtcNow.AddDays(1),
+            verificationTargets = Array.Empty<object>()
+        }, Guid.NewGuid(), csrf: true);
         Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("missionId").GetGuid();
         return new(project.Id, id, $"{collection}/{id}", pm, op, drone.Id, legs[0].legId);
@@ -476,8 +515,15 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         var drone = DroneDevice.Create(Guid.NewGuid(), Guid.NewGuid().ToString("N"), DroneDeviceStatus.Active, "B6 fixture");
         db.AddRange(project, ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), project.Id, pm.Id, since), drone);
         foreach (var user in new[] { op, other })
-            db.Add(new ProjectMember { Id = Guid.NewGuid(), ProjectId = project.Id, UserId = user.Id,
-                RoleCode = user.RoleCode, Status = ProjectMemberStatus.Active, ValidFrom = since });
+            db.Add(new ProjectMember
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = project.Id,
+                UserId = user.Id,
+                RoleCode = user.RoleCode,
+                Status = ProjectMemberStatus.Active,
+                ValidFrom = since
+            });
         await db.SaveChangesAsync();
         var route = Guid.NewGuid();
         var sections = await SeedSections(db, project.Id);
@@ -526,8 +572,12 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         using var initial = await mobile.GetAsync(detail);
         initial.EnsureSuccessStatusCode();
         Assert.Equal(missionId, (await initial.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("uploadTargetId").GetGuid());
-        var response = new { decision = accept ? "ACCEPT" : "DECLINE", droneId = accept ? (Guid?)drone.Id : null,
-            reason = accept ? null : "Unable to fly" };
+        var response = new
+        {
+            decision = accept ? "ACCEPT" : "DECLINE",
+            droneId = accept ? (Guid?)drone.Id : null,
+            reason = accept ? null : "Unable to fly"
+        };
         using var responded = await Post(mobile, detail + "/response", response, Guid.NewGuid(), initial.Headers.ETag?.Tag);
         Assert.Equal(HttpStatusCode.OK, responded.StatusCode);
         using var restarted = await Bearer(factory, op.Email!);

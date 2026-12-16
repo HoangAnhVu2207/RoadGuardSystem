@@ -24,11 +24,11 @@ public sealed class ProjectFastTrackPolicyRulesTests
         Assert.Null(ProjectFastTrackPolicyRules.ValidateDraft(complete));
         Assert.Equal("invalid_policy", ProjectFastTrackPolicyRules.ValidateDraft(complete with { Rules = complete.Rules.Skip(1).ToArray() }));
         Assert.Equal("invalid_policy", ProjectFastTrackPolicyRules.ValidateDraft(complete with
-            { Rules = [.. complete.Rules.Skip(1), complete.Rules[^1]] }));
+        { Rules = [.. complete.Rules.Skip(1), complete.Rules[^1]] }));
         Assert.Equal("invalid_policy", ProjectFastTrackPolicyRules.ValidateDraft(complete with
-            { Rules = [.. complete.Rules, new("OTHER", "NORMAL_ONLY")] }));
+        { Rules = [.. complete.Rules, new("OTHER", "NORMAL_ONLY")] }));
         Assert.Equal("invalid_policy", ProjectFastTrackPolicyRules.ValidateDraft(complete with
-            { Rules = [.. complete.Rules.Skip(1), new("OTHER", "NORMAL_ONLY")] }));
+        { Rules = [.. complete.Rules.Skip(1), new("OTHER", "NORMAL_ONLY")] }));
     }
 
     [Fact]

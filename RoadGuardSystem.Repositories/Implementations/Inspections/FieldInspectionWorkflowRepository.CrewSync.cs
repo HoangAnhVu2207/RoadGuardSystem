@@ -257,10 +257,17 @@ public sealed partial class FieldInspectionWorkflowRepository
             measurements = measurements with { VolumeM3 = volume };
         var resultJson = JsonSerializer.Serialize(new
         {
-            Code = code, Measurements = measurements, Point = measuredPoint, Before = before.Select(p =>
-                new { p.FileId, p.CaptureOriginId, p.Capture }), After = after.Select(p => new { p.FileId, p.CaptureOriginId, p.CapturedAt }),
+            Code = code,
+            Measurements = measurements,
+            Point = measuredPoint,
+            Before = before.Select(p =>
+                new { p.FileId, p.CaptureOriginId, p.Capture }),
+            After = after.Select(p => new { p.FileId, p.CaptureOriginId, p.CapturedAt }),
             EvidenceRefs = before.Concat(after).Select(p => new CrewTaskEvidence(p.FileId, p.OriginId)),
-            Timing = timing, entry.Outcome, entry.Note, result.NormalWarnings
+            Timing = timing,
+            entry.Outcome,
+            entry.Note,
+            result.NormalWarnings
         }, Json);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO dbo.CrewTaskResults (Id,ProjectId,TaskId,AssignmentId,Round,ClientResultId,PayloadHash,DefectId,

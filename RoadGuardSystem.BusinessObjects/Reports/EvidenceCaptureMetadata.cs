@@ -13,8 +13,11 @@ public sealed class EvidenceCaptureMetadata
     public EvidenceLocationSource LocationSource { get; private set; }
 
     public static bool IsReporterPin(EvidenceCaptureMetadata? value)
-        => value is { LocationSource: EvidenceLocationSource.Capture, Latitude: not null,
-            Longitude: not null, AccuracyMeters: >= 0 and <= 60 };
+        => value is
+        {
+            LocationSource: EvidenceLocationSource.Capture, Latitude: not null,
+            Longitude: not null, AccuracyMeters: >= 0 and <= 60
+        };
 
     public static EvidenceCaptureMetadata Create(
         DateTimeOffset? capturedAt,

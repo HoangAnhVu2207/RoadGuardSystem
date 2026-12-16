@@ -115,12 +115,25 @@ public sealed class B5NormalMobileHttpTests(AuthenticationSqlServerFixture sql) 
         var verificationClient = Guid.NewGuid();
         var started = DateTimeOffset.UtcNow.AddMinutes(-35);
         var verification = await PhotosAsync(verificationClient, "BEFORE", started, 3);
-        var correctVerify = new { clientResultId = verificationClient, kind = "VERIFICATION", verificationTargetId = mixed.Point,
-            round = 2, before = verification };
+        var correctVerify = new
+        {
+            clientResultId = verificationClient,
+            kind = "VERIFICATION",
+            verificationTargetId = mixed.Point,
+            round = 2,
+            before = verification
+        };
         using var oldRound = await Batch(correctVerify with { round = 1 });
         Assert.Equal("validation_error", await ReceiptCodeAsync(oldRound));
-        using var crossDefect = await Batch(new { correctVerify.clientResultId, correctVerify.kind, correctVerify.verificationTargetId,
-            correctVerify.round, correctVerify.before, defectId = mixed.Rework });
+        using var crossDefect = await Batch(new
+        {
+            correctVerify.clientResultId,
+            correctVerify.kind,
+            correctVerify.verificationTargetId,
+            correctVerify.round,
+            correctVerify.before,
+            defectId = mixed.Rework
+        });
         Assert.Equal("validation_error", await ReceiptCodeAsync(crossDefect));
         using var validVerification = await Batch(correctVerify);
         var verified = Assert.Single((await BodyAsync(validVerification)).GetProperty("receipts").EnumerateArray());
@@ -146,8 +159,17 @@ public sealed class B5NormalMobileHttpTests(AuthenticationSqlServerFixture sql) 
         var repairClient = Guid.NewGuid();
         var before = await PhotosAsync(repairClient, "BEFORE", started, 3);
         var after = await PhotosAsync(repairClient, "AFTER", started.AddMinutes(10), 3);
-        using var repaired = await Batch(new { clientResultId = repairClient, kind = "NORMAL", defectId = mixed.Rework,
-            round = 2, before, after, performedAt = started, finishedAt = started.AddMinutes(8) });
+        using var repaired = await Batch(new
+        {
+            clientResultId = repairClient,
+            kind = "NORMAL",
+            defectId = mixed.Rework,
+            round = 2,
+            before,
+            after,
+            performedAt = started,
+            finishedAt = started.AddMinutes(8)
+        });
         var repairReceipt = Assert.Single((await BodyAsync(repaired)).GetProperty("receipts").EnumerateArray());
         Assert.Equal("ACCEPTED", repairReceipt.GetProperty("status").GetString());
         var repairId = repairReceipt.GetProperty("resultId").GetGuid();
@@ -165,8 +187,14 @@ public sealed class B5NormalMobileHttpTests(AuthenticationSqlServerFixture sql) 
             new { c.AssignmentId, resultIds = new[] { repairId, verificationId }, zeroFindings = false, finishedAt = lateFinish }, tag);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrongCommand.StatusCode);
 
-        var input = new { c.AssignmentId, round = 2, resultIds = new[] { repairId, verificationId }, finishedAt = lateFinish,
-            lateReason = "Mất mạng" };
+        var input = new
+        {
+            c.AssignmentId,
+            round = 2,
+            resultIds = new[] { repairId, verificationId },
+            finishedAt = lateFinish,
+            lateReason = "Mất mạng"
+        };
         var key = Guid.NewGuid();
         using var submitted = await PostAsync(crew, task + "/submit-normal", input, tag, key);
         var sent = await BodyAsync(submitted);
@@ -205,8 +233,12 @@ public sealed class B5NormalMobileHttpTests(AuthenticationSqlServerFixture sql) 
                 var origin = Guid.NewGuid();
                 photos[index] = await CrewCaptureAdmissionHttpTests.SeedUploadProofAsync(db, seed, c with
                 {
-                    OriginId = origin, CaptureOriginId = Guid.NewGuid(), ClientResultId = clientResult,
-                    Purpose = purpose, CapturedAt = capturedAt, ChecksumSha256 = origin.ToString("N") + origin.ToString("N")
+                    OriginId = origin,
+                    CaptureOriginId = Guid.NewGuid(),
+                    ClientResultId = clientResult,
+                    Purpose = purpose,
+                    CapturedAt = capturedAt,
+                    ChecksumSha256 = origin.ToString("N") + origin.ToString("N")
                 }, UploadSessionStatus.Verified, round: 2);
             }
             return photos;
@@ -234,7 +266,8 @@ public sealed class B5NormalMobileHttpTests(AuthenticationSqlServerFixture sql) 
         var scope = JsonSerializer.Serialize(new
         {
             defects = defects.Select(id => new CrewTaskDefect(id, "POTHOLE", new(10.77, 106.701, null), [], "LOW")).ToArray(),
-            targets = Array.Empty<CrewTaskTarget>(), evidence = Array.Empty<CrewTaskEvidence>()
+            targets = Array.Empty<CrewTaskTarget>(),
+            evidence = Array.Empty<CrewTaskEvidence>()
         }, Json);
         var package = Guid.NewGuid();
         var plan = Guid.NewGuid();

@@ -293,8 +293,8 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
         await db.SaveChangesAsync(ct);
         var evidenceIds = conclusion.EvidenceIds.ToHashSet();
         foreach (var source in snapshot.Sources)
-        foreach (var photo in source.Evidence.Where(e => evidenceIds.Contains(e.EvidenceId)))
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            foreach (var photo in source.Evidence.Where(e => evidenceIds.Contains(e.EvidenceId)))
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO dbo.CaseFieldConclusionEvidence (ConclusionId,EvidenceId,SourceId,FileId)
                 VALUES ({conclusion.Id},{photo.EvidenceId},{source.SourceRowId},{photo.FileId})
                 """, ct);

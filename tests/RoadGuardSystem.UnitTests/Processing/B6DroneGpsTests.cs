@@ -98,8 +98,13 @@ public sealed class B6DroneGpsTests
         projectionSrid = 32648,
         measurePoints = new[] { new { measureM = 0, longitude = 106.7m, latitude = 10.8m },
             new { measureM = 100, longitude = 106.701m, latitude = 10.8m } },
-        projectionLimits = new { maxCrossTrackM = 10, maxSampleDistanceM = 120, maxMeasureStepM = 120,
-            branchAmbiguityM = 1 },
+        projectionLimits = new
+        {
+            maxCrossTrackM = 10,
+            maxSampleDistanceM = 120,
+            maxMeasureStepM = 120,
+            branchAmbiguityM = 1
+        },
         legs = new[] { new { legId = leg, fromM = 15m, toM = 85m } }
     });
 

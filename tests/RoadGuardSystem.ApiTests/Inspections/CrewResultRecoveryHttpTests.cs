@@ -52,9 +52,18 @@ public sealed class CrewResultRecoveryHttpTests(AuthenticationSqlServerFixture f
                 var after = new CrewResultPhotoInput[3];
                 for (var i = 0; i < after.Length; i++)
                     after[i] = await Photo(db, seed, id, i + 4, UploadSessionStatus.Verified, "AFTER");
-                entries.Add(new { clientResultId = id, kind = "FAST_TRACK", localDefectId = Guid.NewGuid(),
-                    code = "POTHOLE", before, after, performedAt = last.CapturedAt, finishedAt = last.CapturedAt,
-                    measurements = new { lengthMm = 200, widthMm = 100, depthMm = 10 } });
+                entries.Add(new
+                {
+                    clientResultId = id,
+                    kind = "FAST_TRACK",
+                    localDefectId = Guid.NewGuid(),
+                    code = "POTHOLE",
+                    before,
+                    after,
+                    performedAt = last.CapturedAt,
+                    finishedAt = last.CapturedAt,
+                    measurements = new { lengthMm = 200, widthMm = 100, depthMm = 10 }
+                });
             }
             else entries.Add(Observation(id, before));
             expected.Add(issue switch
@@ -151,7 +160,7 @@ public sealed class CrewResultRecoveryHttpTests(AuthenticationSqlServerFixture f
         var p1 = Guid.NewGuid();
         var p2 = Guid.NewGuid();
         var targets = JsonSerializer.Serialize(new[] { p1, p2 }.Select(pointId => new
-            { pointId, sourceResultId = Guid.NewGuid(), point = new { latitude = 10.77, longitude = 106.701, accuracyMeters = 6 } }));
+        { pointId, sourceResultId = Guid.NewGuid(), point = new { latitude = 10.77, longitude = 106.701, accuracyMeters = 6 } }));
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE dbo.CrewTasks SET Kind='FIELD', WorkScope=JSON_MODIFY(WorkScope, '$.targets', JSON_QUERY({targets}))
                 WHERE Id={seed.Task};
@@ -189,8 +198,14 @@ public sealed class CrewResultRecoveryHttpTests(AuthenticationSqlServerFixture f
         async Task<Guid> Verify(Guid pointId)
         {
             var id = Guid.NewGuid();
-            var batch = await Batch(crew, seed, Guid.NewGuid(), new { clientResultId = id, kind = "VERIFICATION",
-                verificationTargetId = pointId, before = await Photos(db, seed, id, UploadSessionStatus.Verified), outcome = "NO_DEFECT" });
+            var batch = await Batch(crew, seed, Guid.NewGuid(), new
+            {
+                clientResultId = id,
+                kind = "VERIFICATION",
+                verificationTargetId = pointId,
+                before = await Photos(db, seed, id, UploadSessionStatus.Verified),
+                outcome = "NO_DEFECT"
+            });
             var receipt = Assert.Single(batch.GetProperty("receipts").EnumerateArray());
             Assert.Equal("ACCEPTED", receipt.GetProperty("status").GetString());
             return receipt.GetProperty("resultId").GetGuid();
@@ -206,8 +221,14 @@ public sealed class CrewResultRecoveryHttpTests(AuthenticationSqlServerFixture f
 
     private static Task<CrewResultPhotoInput> Photo(RoadGuardDbContext db, Seed seed, Guid id, int index,
         UploadSessionStatus status, string purpose = "BEFORE") =>
-        SeedUploadProofAsync(db, seed, seed.Capture with { ClientResultId = id, OriginId = Guid.NewGuid(),
-            CaptureOriginId = Guid.NewGuid(), Purpose = purpose, ChecksumSha256 = new string((char)('0' + index), 64) }, status);
+        SeedUploadProofAsync(db, seed, seed.Capture with
+        {
+            ClientResultId = id,
+            OriginId = Guid.NewGuid(),
+            CaptureOriginId = Guid.NewGuid(),
+            Purpose = purpose,
+            ChecksumSha256 = new string((char)('0' + index), 64)
+        }, status);
 
     private static string Path(Seed seed) => $"/api/v1/projects/{seed.Project}/crew-tasks/{seed.Task}";
 
@@ -217,8 +238,16 @@ public sealed class CrewResultRecoveryHttpTests(AuthenticationSqlServerFixture f
     private static Task<JsonElement> Batch(HttpClient crew, Seed seed, Guid batchId, params object[] entries)
     {
         var c = seed.Capture;
-        return Post(crew, Path(seed) + "/result-batches", new { c.AssignmentId, c.DeviceId, c.SnapshotId,
-            c.RevisionId, c.TimeAnchorId, batchId, entries }, HttpStatusCode.OK);
+        return Post(crew, Path(seed) + "/result-batches", new
+        {
+            c.AssignmentId,
+            c.DeviceId,
+            c.SnapshotId,
+            c.RevisionId,
+            c.TimeAnchorId,
+            batchId,
+            entries
+        }, HttpStatusCode.OK);
     }
 
     private static async Task<JsonElement> Post(HttpClient crew, string path, object input, HttpStatusCode status,

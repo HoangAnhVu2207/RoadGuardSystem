@@ -47,8 +47,13 @@ public sealed class B5NormalIntegritySqlTests(IdentitySqlServerFixture fixture) 
         var otherProject = Project.Create(Guid.NewGuid(), "B5-2", "B5 claim scope", null, null, null, null, now);
         var actor = new ApplicationUser
         {
-            Id = Guid.NewGuid(), UserName = "b5-plan-pm", DisplayName = "B5 plan PM", PasswordHash = "fixture-test-user",
-            RoleCode = UserRoleCode.ProjectManager, Status = UserStatus.Active, CreatedAt = now
+            Id = Guid.NewGuid(),
+            UserName = "b5-plan-pm",
+            DisplayName = "B5 plan PM",
+            PasswordHash = "fixture-test-user",
+            RoleCode = UserRoleCode.ProjectManager,
+            Status = UserStatus.Active,
+            CreatedAt = now
         };
         var road = RoadSection.Create(Guid.NewGuid(), project.Id, "B5 road");
         var geometry = new GeometryFactory(new PrecisionModel(), 32648);

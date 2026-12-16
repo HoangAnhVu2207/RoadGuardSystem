@@ -198,7 +198,7 @@ public sealed class CaseReportPreviewHttpTests(AuthenticationSqlServerFixture sq
         report.AddSupplement(Guid.NewGuid(), "Closer view", [supplement], now.AddSeconds(1));
         var incident = IncidentCase.CreateUnassigned(Guid.NewGuid(), report.Id, now);
         db.AddRange(report, incident, new HuyCaseReportLink
-            { Id = Guid.NewGuid(), CaseId = incident.Id, ReportId = report.Id, StartedAt = now });
+        { Id = Guid.NewGuid(), CaseId = incident.Id, ReportId = report.Id, StartedAt = now });
         await db.SaveChangesAsync();
         return new(incident.Id, report.Id, original.FileId, supplement.FileId);
     }

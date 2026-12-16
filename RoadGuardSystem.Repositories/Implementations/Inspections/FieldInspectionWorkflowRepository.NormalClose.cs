@@ -41,8 +41,12 @@ public sealed partial class FieldInspectionWorkflowRepository
         var id = Guid.NewGuid();
         var detail = JsonSerializer.Serialize(new
         {
-            packageId = package.Id, package.ProjectId, package.RouteId, input.PlanRevisionId,
-            fastTrackResultIds = ids, closedAt = now
+            packageId = package.Id,
+            package.ProjectId,
+            package.RouteId,
+            input.PlanRevisionId,
+            fastTrackResultIds = ids,
+            closedAt = now
         }, Json);
         db.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), command.ActorId, now, "fast_track_package_closed",
             "NormalRepairPackage", package.Id, null, detail, null, "rc4.normal-execution", id,
@@ -54,8 +58,13 @@ public sealed partial class FieldInspectionWorkflowRepository
         var tag = CrewVersionTag(package.Version + 1);
         return new(200, Value: new
         {
-            PackageId = package.Id, Kind = NormalPackageKind(package), State = "CLOSED",
-            RouteReleased = false, Version = tag, ClosedAt = now, ClosedBy = command.ActorId
+            PackageId = package.Id,
+            Kind = NormalPackageKind(package),
+            State = "CLOSED",
+            RouteReleased = false,
+            Version = tag,
+            ClosedAt = now,
+            ClosedBy = command.ActorId
         }, Version: tag, ResourceId: package.Id);
     }
 
@@ -129,11 +138,17 @@ public sealed partial class FieldInspectionWorkflowRepository
         var id = Guid.NewGuid();
         var detail = JsonSerializer.Serialize(new
         {
-            packageId = package.Id, projectId = package.ProjectId, routeId = package.RouteId, taskId = task.Id,
-            planRevisionId = package.CurrentRevisionId, round = task.Round,
+            packageId = package.Id,
+            projectId = package.ProjectId,
+            routeId = package.RouteId,
+            taskId = task.Id,
+            planRevisionId = package.CurrentRevisionId,
+            round = task.Round,
             attemptIds = latest.Select(item => item.AttemptId).Order(),
             resultIds = latest.Select(item => item.ResultId!.Value).Order(),
-            obligationIds = linked.Order(), fastTrackResultIds, closedAt = now
+            obligationIds = linked.Order(),
+            fastTrackResultIds,
+            closedAt = now
         }, Json);
         db.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), command.ActorId, now, "normal_package_closed", "NormalRepairPackage",
             package.Id, null, detail, null, "rc4.normal-execution", id,
@@ -146,8 +161,14 @@ public sealed partial class FieldInspectionWorkflowRepository
         var tag = CrewVersionTag(package.Version + 1);
         return new(200, Value: new
         {
-            PackageId = package.Id, TaskId = task.Id, State = "CLOSED", task.Round,
-            RouteReleased = true, Version = tag, ClosedAt = now, ClosedBy = command.ActorId
+            PackageId = package.Id,
+            TaskId = task.Id,
+            State = "CLOSED",
+            task.Round,
+            RouteReleased = true,
+            Version = tag,
+            ClosedAt = now,
+            ClosedBy = command.ActorId
         }, Version: tag, ResourceId: package.Id);
     }
 

@@ -60,10 +60,19 @@ public sealed partial class FieldInspectionWorkflowRepository
 
         var task = new CrewTaskRow
         {
-            Id = Guid.NewGuid(), ProjectId = project, RouteId = route.RouteId, Kind = "NORMAL", State = "DRAFT",
-            EndsAt = input.EndsAt, CreatedAt = now, CreatedBy = command.ActorId, Version = 1,
-            RouteSnapshot = JsonSerializer.Serialize(route, Json), WorkScope = revision.ScopeSnapshot,
-            PackageId = package.Id, Round = 1
+            Id = Guid.NewGuid(),
+            ProjectId = project,
+            RouteId = route.RouteId,
+            Kind = "NORMAL",
+            State = "DRAFT",
+            EndsAt = input.EndsAt,
+            CreatedAt = now,
+            CreatedBy = command.ActorId,
+            Version = 1,
+            RouteSnapshot = JsonSerializer.Serialize(route, Json),
+            WorkScope = revision.ScopeSnapshot,
+            PackageId = package.Id,
+            Round = 1
         };
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO dbo.CrewTasks (Id,ProjectId,RouteId,Kind,State,EndsAt,CreatedAt,CreatedBy,RouteSnapshot,WorkScope,PackageId,Round)
@@ -159,8 +168,11 @@ public sealed partial class FieldInspectionWorkflowRepository
         if (native is not null && (native.SampleOnly || native.CalibrationJson is not null || native.JunctionOffsetMeters.HasValue)) return false;
         var frame = "h4-frame-v1:" + Hash(new
         {
-            routeVersionId = section.Id, segmentSetId = (Guid?)null, layoutRevisionId = (Guid?)null,
-            slabId = (string?)null, crsProfileRevisionId = native?.CrsProfileRevisionId
+            routeVersionId = section.Id,
+            segmentSetId = (Guid?)null,
+            layoutRevisionId = (Guid?)null,
+            slabId = (string?)null,
+            crsProfileRevisionId = native?.CrsProfileRevisionId
         });
         if (!string.Equals(scope.LocationVersion, frame, StringComparison.Ordinal)) return false;
         var indexed = new LengthIndexedLine(section.Geometry);

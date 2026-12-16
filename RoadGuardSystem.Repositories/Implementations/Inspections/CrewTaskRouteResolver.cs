@@ -19,7 +19,7 @@ public sealed record CrewTaskRouteSnapshot(Guid RouteId, string GeometryVersion,
         Sections.SelectMany(section => section.WidthIntervals is null
             ? [section]
             : section.WidthIntervals.Select(interval => section with
-                { FromM = (double)interval.FromM, ToM = (double)interval.ToM, WidthM = (double)interval.WidthM }));
+            { FromM = (double)interval.FromM, ToM = (double)interval.ToM, WidthM = (double)interval.WidthM }));
 }
 
 public sealed record CrewTaskRouteSectionSnapshot(Guid SectionId, Guid RoadSectionVersionId, double FromM, double ToM,
@@ -132,7 +132,7 @@ public static class CrewTaskRouteResolver
                 return null;
 
             snapshot.Sections[i] = section with
-                { SegmentSetId = source.SegmentSetId, ReverseSection = source.ReverseSection, WidthIntervals = widths };
+            { SegmentSetId = source.SegmentSetId, ReverseSection = source.ReverseSection, WidthIntervals = widths };
         }
 
         return snapshot with

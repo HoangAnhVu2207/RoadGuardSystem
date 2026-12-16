@@ -68,8 +68,14 @@ public sealed partial class FieldInspectionWorkflowRepository
         {
             var view = JsonSerializer.SerializeToElement(CrewIncidentView(row, UserRoleCode.ProjectManager,
                 task.Status == CrewTaskState.Accepted), Json).Deserialize<Dictionary<string, object>>(Json)!;
-            view["history"] = byIncident[row.Id].Select(e => new { e.Version, e.ActorId, e.State, e.At,
-                Detail = Decode<JsonElement>(e.Detail) }).ToArray();
+            view["history"] = byIncident[row.Id].Select(e => new
+            {
+                e.Version,
+                e.ActorId,
+                e.State,
+                e.At,
+                Detail = Decode<JsonElement>(e.Detail)
+            }).ToArray();
             return (object)view;
         }).ToArray();
     }
@@ -105,8 +111,19 @@ public sealed partial class FieldInspectionWorkflowRepository
 
     private static object CrewIncidentView(CrewIncidentRow row, UserRoleCode role, bool mayWrite) => new
     {
-        IncidentId = row.Id, row.ClientResultId, row.DefectId, row.LocalDefectId, row.VerificationTargetId, Code = row.DefectCode,
-        row.State, row.Reason, row.RejectionCode, row.Decision, row.BeforeLockProven, row.VerificationAttemptId, row.RequestedAt,
+        IncidentId = row.Id,
+        row.ClientResultId,
+        row.DefectId,
+        row.LocalDefectId,
+        row.VerificationTargetId,
+        Code = row.DefectCode,
+        row.State,
+        row.Reason,
+        row.RejectionCode,
+        row.Decision,
+        row.BeforeLockProven,
+        row.VerificationAttemptId,
+        row.RequestedAt,
         Point = row.Anchor is null ? null : Decode<CrewTaskPoint>(row.Anchor),
         ConditionEvidence = row.ConditionEvidence is null ? [] : Decode<CrewTaskEvidence[]>(row.ConditionEvidence),
         Actions = !mayWrite ? [] : (role, row.State) switch
@@ -191,8 +208,11 @@ public sealed partial class FieldInspectionWorkflowRepository
                 row.VerificationAttemptId = Guid.NewGuid();
                 row.RequestedAt = now;
                 row.ConditionEvidence = null;
-                await SaveCrewIncidentAsync(task, row, command.ActorId, now, new { Reason = IncidentReason(request.Reason),
-                    row.VerificationAttemptId }, ct);
+                await SaveCrewIncidentAsync(task, row, command.ActorId, now, new
+                {
+                    Reason = IncidentReason(request.Reason),
+                    row.VerificationAttemptId
+                }, ct);
                 break;
             case CrewIncidentVerificationSubmission submission:
                 if (row.State != "VERIFY_REQUIRED" || row.VerificationAttemptId != submission.VerificationAttemptId ||
@@ -258,14 +278,22 @@ public sealed partial class FieldInspectionWorkflowRepository
         }
         var row = new CrewIncidentRow
         {
-            Id = Guid.NewGuid(), ClientResultId = input.ClientResultId, DefectId = candidate.DefectId,
-            LocalDefectId = candidate.LocalDefectId, VerificationTargetId = candidate.VerificationTargetId,
-            DefectCode = candidate.DefectCode, State = "OPEN", Reason = input.Reason, RejectionCode = candidate.RejectionCode,
+            Id = Guid.NewGuid(),
+            ClientResultId = input.ClientResultId,
+            DefectId = candidate.DefectId,
+            LocalDefectId = candidate.LocalDefectId,
+            VerificationTargetId = candidate.VerificationTargetId,
+            DefectCode = candidate.DefectCode,
+            State = "OPEN",
+            Reason = input.Reason,
+            RejectionCode = candidate.RejectionCode,
             BeforeOriginIds = candidate.BeforeIds,
             BeforeLockProven = proof.BeforeLockProven && anchor is not null && proof.Point is not null &&
                 CrewResultRules.WithinEvidencePoint(new(proof.Point.Latitude, proof.Point.Longitude, proof.Point.AccuracyMeters),
-                    new(anchor.Latitude, anchor.Longitude)), SourceIds = JsonSerializer.Serialize(proof.SourceIds, Json),
-            Anchor = anchor is null ? null : JsonSerializer.Serialize(anchor, Json), Version = 1
+                    new(anchor.Latitude, anchor.Longitude)),
+            SourceIds = JsonSerializer.Serialize(proof.SourceIds, Json),
+            Anchor = anchor is null ? null : JsonSerializer.Serialize(anchor, Json),
+            Version = 1
         };
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO dbo.CrewTaskIncidents (Id, ProjectId, TaskId, AssignmentId, Round, ClientResultId,

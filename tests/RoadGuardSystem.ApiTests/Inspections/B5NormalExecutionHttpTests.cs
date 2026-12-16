@@ -335,8 +335,11 @@ public sealed class B5NormalExecutionHttpTests(AuthenticationSqlServerFixture fi
             Assert.True(tag is not null, await current.Content.ReadAsStringAsync());
             using var publication = await PostAsync(pm, casePath + "/publications", new
             {
-                reportIds = new[] { report }, defectIds = new[] { defect }, evidenceIds = Array.Empty<Guid>(),
-                summary = "Verified NORMAL completion", repairProgressStatus = "ACCEPTED"
+                reportIds = new[] { report },
+                defectIds = new[] { defect },
+                evidenceIds = Array.Empty<Guid>(),
+                summary = "Verified NORMAL completion",
+                repairProgressStatus = "ACCEPTED"
             }, tag);
             await ReadAsync(publication, expected);
         }
@@ -354,7 +357,7 @@ public sealed class B5NormalExecutionHttpTests(AuthenticationSqlServerFixture fi
             db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT dbo.CrewTaskResults (Id,ProjectId,TaskId,AssignmentId,[Round],ClientResultId,PayloadHash,DefectId,
                     VerificationTargetId,PointId,Kind,ResultJson,State,ReceivedAt)
-                VALUES ({result},{seed.Project},{seed.Task},{seed.Capture.AssignmentId},{round},{Guid.NewGuid()},{new string('a',64)},
+                VALUES ({result},{seed.Project},{seed.Task},{seed.Capture.AssignmentId},{round},{Guid.NewGuid()},{new string('a', 64)},
                     {defect},{(kind == "VERIFICATION" ? (Guid?)point : null)},{point},{kind},
                     {evidence},'PENDING_PM',{DateTimeOffset.UtcNow});
                 """);

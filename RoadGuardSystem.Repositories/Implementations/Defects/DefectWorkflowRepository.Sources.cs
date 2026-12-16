@@ -88,8 +88,16 @@ public sealed partial class DefectWorkflowRepository
             var location = GroundPoint(d, linked, accepted);
             var prior = recurrences.GetValueOrDefault(d.Id);
             Guid? acceptedPackageId = closed.TryGetValue(d.Id, out var packageId) ? packageId : null;
-            var version = Digest(new { record.Version, refs, location, prior, acceptedPackageId, links = linked.Select(f => f.Version),
-                frames = accepted.Select(f => f.RowVersion) });
+            var version = Digest(new
+            {
+                record.Version,
+                refs,
+                location,
+                prior,
+                acceptedPackageId,
+                links = linked.Select(f => f.Version),
+                frames = accepted.Select(f => f.RowVersion)
+            });
             var confirmed = dates.TryGetValue(d.Id, out var auditDate) ? auditDate : d.ReportedAt;
             rows.Add(new(d.Id, d.DefectTypeCode, d.Severity, d.Status, confirmed, location,
                 refs.Select(x => x.SourceId).Distinct().ToArray(), refs, version,
@@ -183,9 +191,18 @@ public sealed partial class DefectWorkflowRepository
         {
             db.Add(new PointDefectLink
             {
-                Id = Guid.NewGuid(), ActorId = command.Actor, ProjectId = command.Project, RouteId = command.Route,
-                CaseId = source.CaseId, ReportId = source.ReportId, PointId = source.PointId, ResultId = source.ResultId,
-                DefectId = defectId, Action = command.Action, Reason = command.Reason, CreatedAt = now,
+                Id = Guid.NewGuid(),
+                ActorId = command.Actor,
+                ProjectId = command.Project,
+                RouteId = command.Route,
+                CaseId = source.CaseId,
+                ReportId = source.ReportId,
+                PointId = source.PointId,
+                ResultId = source.ResultId,
+                DefectId = defectId,
+                Action = command.Action,
+                Reason = command.Reason,
+                CreatedAt = now,
                 SourceVersion = source.Version,
                 EvidenceFileIdsJson = JsonSerializer.Serialize(command.Evidence.Intersect(source.Evidence.Select(e => e.FileId)))
             });

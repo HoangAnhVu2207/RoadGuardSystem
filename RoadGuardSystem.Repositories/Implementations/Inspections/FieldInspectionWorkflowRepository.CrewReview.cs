@@ -51,15 +51,31 @@ public sealed partial class FieldInspectionWorkflowRepository
             var evidence = Decode<CrewReviewEvidence>(row.ResultJson);
             return new
             {
-                ResultId = row.Id, TaskId = task.Id, row.DefectId, row.PointId, row.Kind, evidence.Code, task.RevisionId,
-                evidence.Measurements, evidence.Before, evidence.After, row.State, Version = CrewVersionTag(row.Version),
-                evidence.EvidenceRefs, Severity = ConfirmedCrewSeverity(row, severities), evidence.Timing, evidence.Point, evidence.Outcome, evidence.Note,
+                ResultId = row.Id,
+                TaskId = task.Id,
+                row.DefectId,
+                row.PointId,
+                row.Kind,
+                evidence.Code,
+                task.RevisionId,
+                evidence.Measurements,
+                evidence.Before,
+                evidence.After,
+                row.State,
+                Version = CrewVersionTag(row.Version),
+                evidence.EvidenceRefs,
+                Severity = ConfirmedCrewSeverity(row, severities),
+                evidence.Timing,
+                evidence.Point,
+                evidence.Outcome,
+                evidence.Note,
                 CanReview = !supervisor && row.State == "PENDING_PM"
             };
         }).ToArray();
         return new(200, Value: new
         {
-            Items = items, NormalReviewReady = task.Kind == "NORMAL" && task.Status == CrewTaskState.Submitted,
+            Items = items,
+            NormalReviewReady = task.Kind == "NORMAL" && task.Status == CrewTaskState.Submitted,
             NextCursor = rows.Length > input.Limit ? page[^1].Id.ToString("D") : null
         });
     }
@@ -127,7 +143,11 @@ public sealed partial class FieldInspectionWorkflowRepository
         var tag = CrewVersionTag(version);
         var value = new Dictionary<string, object?>
         {
-            ["resultId"] = resultId, ["state"] = state, ["defectId"] = row.DefectId, ["version"] = tag, ["severity"] = severity
+            ["resultId"] = resultId,
+            ["state"] = state,
+            ["defectId"] = row.DefectId,
+            ["version"] = tag,
+            ["severity"] = severity
         };
         if (input.Decision == "VERIFY_AGAIN")
         {

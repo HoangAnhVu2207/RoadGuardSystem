@@ -195,8 +195,12 @@ public sealed class B6DroneUploadHttpTests(AuthenticationSqlServerFixture sql)
         foreach (var (member, projectId) in new[] { (op, project.Id), (other, project.Id), (op, otherProject.Id) })
             db.Add(new ProjectMember
             {
-                Id = Guid.NewGuid(), ProjectId = projectId, UserId = member.Id, RoleCode = member.RoleCode,
-                Status = ProjectMemberStatus.Active, ValidFrom = since
+                Id = Guid.NewGuid(),
+                ProjectId = projectId,
+                UserId = member.Id,
+                RoleCode = member.RoleCode,
+                Status = ProjectMemberStatus.Active,
+                ValidFrom = since
             });
         await db.SaveChangesAsync();
         await CrewTaskRouteTestData.InstallSchema(db);

@@ -56,10 +56,18 @@ public static class LocalAccountRoster
             {
                 var user = new ApplicationUser
                 {
-                    Id = Guid.NewGuid(), UserName = email, NormalizedUserName = email.ToUpperInvariant(),
-                    DisplayName = email.Split('@')[0], Email = email, NormalizedEmail = email.ToUpperInvariant(),
-                    RoleCode = role, Status = UserStatus.Active, MustChangePassword = false, EmailConfirmed = true,
-                    SecurityStamp = Guid.NewGuid().ToString("N"), CreatedAt = DateTimeOffset.UtcNow
+                    Id = Guid.NewGuid(),
+                    UserName = email,
+                    NormalizedUserName = email.ToUpperInvariant(),
+                    DisplayName = email.Split('@')[0],
+                    Email = email,
+                    NormalizedEmail = email.ToUpperInvariant(),
+                    RoleCode = role,
+                    Status = UserStatus.Active,
+                    MustChangePassword = false,
+                    EmailConfirmed = true,
+                    SecurityStamp = Guid.NewGuid().ToString("N"),
+                    CreatedAt = DateTimeOffset.UtcNow
                 };
                 user.PasswordHash = hasher.HashPassword(user, password);
                 db.Users.Add(user);

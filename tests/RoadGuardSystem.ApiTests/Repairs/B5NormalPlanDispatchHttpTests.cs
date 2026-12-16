@@ -188,8 +188,12 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
             using var decision = await PostAsync(sup, path + "/decision", new
             {
                 planRevisionId,
-                items = seed.Defects.Select(id => new { defectId = id, decision = state == "RETURNED" ? "RETURN" : "PASS",
-                    reason = state == "RETURNED" ? "Adjust method" : null })
+                items = seed.Defects.Select(id => new
+                {
+                    defectId = id,
+                    decision = state == "RETURNED" ? "RETURN" : "PASS",
+                    reason = state == "RETURNED" ? "Adjust method" : null
+                })
             }, tag);
             await ReadAsync(decision, HttpStatusCode.OK);
             tag = Tag(decision);
@@ -239,7 +243,10 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         await ReadAsync(approved, HttpStatusCode.OK);
         using var refused = await PostAsync(pm, path + "/dispatch", new
         {
-            planRevisionId = revisionId, crewId = seed.Crew, expectedRevisionId = seed.Policy, endsAt = DateTimeOffset.UtcNow.AddDays(1)
+            planRevisionId = revisionId,
+            crewId = seed.Crew,
+            expectedRevisionId = seed.Policy,
+            endsAt = DateTimeOffset.UtcNow.AddDays(1)
         }, Tag(approved));
         await AssertProblemAsync(refused, HttpStatusCode.Conflict, "warranty_not_active");
         Assert.Equal(0, await db.Database.SqlQuery<int>($"""
@@ -286,8 +293,13 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         var tag = Tag(approved);
         var results = await Task.WhenAll(
             PostAsync(pm, packagePath + "/withdraw", new { planRevisionId = revisionId, reason = "Revise scope" }, tag),
-            PostAsync(pm, packagePath + "/dispatch", new { planRevisionId = revisionId, crewId = seed.Crew,
-                expectedRevisionId = policy, endsAt }, tag));
+            PostAsync(pm, packagePath + "/dispatch", new
+            {
+                planRevisionId = revisionId,
+                crewId = seed.Crew,
+                expectedRevisionId = policy,
+                endsAt
+            }, tag));
         using var winner = Assert.Single(results, r => r.IsSuccessStatusCode);
         using var loser = Assert.Single(results, r => !r.IsSuccessStatusCode);
         await AssertProblemAsync(loser, HttpStatusCode.PreconditionFailed, "concurrency_conflict");
@@ -316,8 +328,11 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         var (roadId, sectionVersionId) = seed.Sections[0];
         var frameSource = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            routeVersionId = sectionVersionId, segmentSetId = (Guid?)null, layoutRevisionId = (Guid?)null,
-            slabId = (string?)null, crsProfileRevisionId = (Guid?)null
+            routeVersionId = sectionVersionId,
+            segmentSetId = (Guid?)null,
+            layoutRevisionId = (Guid?)null,
+            slabId = (string?)null,
+            crsProfileRevisionId = (Guid?)null
         }, Json);
         var frame = "h4-frame-v1:" + Convert.ToHexString(SHA256.HashData(frameSource)).ToLowerInvariant();
         var obligation = RepairObligation.Create(Guid.NewGuid(), seed.Project, seed.Defects[0],
@@ -340,7 +355,10 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         var endsAt = DateTimeOffset.UtcNow.AddDays(1);
         using var stale = await PostAsync(pm, packagePath + "/dispatch", new
         {
-            planRevisionId = revisionId, crewId = seed.Crew, expectedRevisionId = Guid.NewGuid(), endsAt
+            planRevisionId = revisionId,
+            crewId = seed.Crew,
+            expectedRevisionId = Guid.NewGuid(),
+            endsAt
         }, Tag(approved));
         await AssertProblemAsync(stale, HttpStatusCode.Conflict, "stale_policy");
         Assert.False(await db.Database.SqlQuery<Guid>($"""
@@ -429,8 +447,11 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         {
             var input = fixture.Capture with
             {
-                OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(), ClientResultId = clientResult,
-                ChecksumSha256 = new string((char)('a' + index), 64), Purpose = index < 3 ? "BEFORE" : "AFTER",
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
+                ClientResultId = clientResult,
+                ChecksumSha256 = new string((char)('a' + index), 64),
+                Purpose = index < 3 ? "BEFORE" : "AFTER",
                 CapturedAt = now.AddHours(index < 3 ? -2 : -1)
             };
             var photo = await CrewCaptureAdmissionHttpTests.SeedUploadProofAsync(db, fixture, input,
@@ -441,13 +462,16 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         }
         var payload = JsonSerializer.Serialize(new
         {
-            code = "POTHOLE", point = new { latitude = 10.77, longitude = 106.701, accuracyMeters = 6, capturedAt = now.AddHours(-2) },
-            before, after, evidenceRefs = photos
+            code = "POTHOLE",
+            point = new { latitude = 10.77, longitude = 106.701, accuracyMeters = 6, capturedAt = now.AddHours(-2) },
+            before,
+            after,
+            evidenceRefs = photos
         }, Json);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT dbo.CrewTaskResults (Id, ProjectId, TaskId, AssignmentId, Round, ClientResultId, PayloadHash, DefectId,
                 LocalDefectId, PointId, Kind, ResultJson, State, ReceivedAt)
-            VALUES ({result},{seed.Project},{task},{fixture.Capture.AssignmentId},1,{clientResult},{new string('f',64)},{defect},
+            VALUES ({result},{seed.Project},{task},{fixture.Capture.AssignmentId},1,{clientResult},{new string('f', 64)},{defect},
                 {local},{point},'FAST_TRACK',{payload},'PENDING_PM',{now});
             """);
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
@@ -486,20 +510,32 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         {
             retryBefore[index] = await CrewCaptureAdmissionHttpTests.SeedUploadProofAsync(db, fixture, capture with
             {
-                ClientResultId = nextResult, OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(),
-                CapturedAt = start.AddSeconds(-index), ChecksumSha256 = new string((char)('1' + index), 64)
+                ClientResultId = nextResult,
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
+                CapturedAt = start.AddSeconds(-index),
+                ChecksumSha256 = new string((char)('1' + index), 64)
             }, UploadSessionStatus.Verified);
             retryAfter[index] = await CrewCaptureAdmissionHttpTests.SeedUploadProofAsync(db, fixture, capture with
             {
-                ClientResultId = nextResult, OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(), Purpose = "AFTER",
-                CapturedAt = finish.AddSeconds(-index), ChecksumSha256 = new string((char)('4' + index), 64)
+                ClientResultId = nextResult,
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
+                Purpose = "AFTER",
+                CapturedAt = finish.AddSeconds(-index),
+                ChecksumSha256 = new string((char)('4' + index), 64)
             }, UploadSessionStatus.Verified, hasGps: false);
         }
         using var crew = await CrewCaptureAdmissionHttpTests.LoginAsync(factory, fixture.CrewEmail);
         using var retry = await PostAsync(crew, $"/api/v1/projects/{seed.Project}/crew-tasks/{task}/result-batches", new
         {
-            capture.AssignmentId, capture.DeviceId, capture.SnapshotId, capture.RevisionId, capture.TimeAnchorId,
-            batchId = Guid.NewGuid(), entries = new[]
+            capture.AssignmentId,
+            capture.DeviceId,
+            capture.SnapshotId,
+            capture.RevisionId,
+            capture.TimeAnchorId,
+            batchId = Guid.NewGuid(),
+            entries = new[]
             {
                 new { clientResultId = nextResult, kind = "FAST_TRACK", localDefectId = local, code = "POTHOLE",
                     point = retryBefore[0].Capture, before = retryBefore, after = retryAfter, performedAt = start, finishedAt = finish,
@@ -579,8 +615,12 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
             var jpeg = TestAfterJpeg(captured);
             var captureInput = seed.Fields.Capture with
             {
-                OriginId = captured, CaptureOriginId = Guid.NewGuid(), ClientResultId = clientId,
-                Purpose = "AFTER", CapturedAt = now, ChecksumSha256 = CrewPreparationTestClient.Hash(jpeg)
+                OriginId = captured,
+                CaptureOriginId = Guid.NewGuid(),
+                ClientResultId = clientId,
+                Purpose = "AFTER",
+                CapturedAt = now,
+                ChecksumSha256 = CrewPreparationTestClient.Hash(jpeg)
             };
             var entry = await CrewCaptureAdmissionHttpTests.SeedUploadProofAsync(db, seed.Fields, captureInput,
                 UploadSessionStatus.Verified, hasGps: false);
@@ -594,7 +634,7 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
             INSERT dbo.CrewTaskResults (Id,ProjectId,TaskId,AssignmentId,Round,ClientResultId,PayloadHash,
                 DefectId,PointId,Kind,ResultJson,State,ReceivedAt,[Version])
             VALUES ({fastTrackResult},{seed.Project},{seed.Fields.Task},{seed.Fields.Capture.AssignmentId},1,{clientId},
-                {new string('a',64)},{fastTrackDefect.Id},{Guid.NewGuid()},'FAST_TRACK',{resultJson},'ACCEPTED',{now},2);
+                {new string('a', 64)},{fastTrackDefect.Id},{Guid.NewGuid()},'FAST_TRACK',{resultJson},'ACCEPTED',{now},2);
             INSERT dbo.CrewTaskResultReviews (ResultId,[Version],ActorId,Decision,ReviewedAt)
             VALUES ({fastTrackResult},2,{pmId},'ACCEPT',{now});
             """);
@@ -618,7 +658,10 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         await ReadAsync(decision, HttpStatusCode.OK);
         using var dispatch = await PostAsync(pm, package + "/dispatch", new
         {
-            planRevisionId, crewId = seed.Crew, expectedRevisionId = seed.Policy, endsAt = now.AddHours(1)
+            planRevisionId,
+            crewId = seed.Crew,
+            expectedRevisionId = seed.Policy,
+            endsAt = now.AddHours(1)
         }, Tag(decision));
         var offered = await ReadAsync(dispatch, HttpStatusCode.Created);
         var taskId = offered.GetProperty("taskId").GetGuid();
@@ -659,7 +702,11 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
             var after = await PhotosAsync(clientResultId, "AFTER", DateTimeOffset.UtcNow);
             using var response = await PostAsync(crew, task + "/result-batches", new
             {
-                capture.AssignmentId, capture.DeviceId, capture.SnapshotId, capture.RevisionId, capture.TimeAnchorId,
+                capture.AssignmentId,
+                capture.DeviceId,
+                capture.SnapshotId,
+                capture.RevisionId,
+                capture.TimeAnchorId,
                 batchId = Guid.NewGuid(),
                 entries = new[] { new { clientResultId, kind = "NORMAL", defectId, round, before, after,
                     performedAt = beforeAt, finishedAt = after[^1].CapturedAt } }
@@ -764,7 +811,10 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
             newCase.Triage(seed.Project, CaseVerificationMethod.ExistingEvidence, "Test Fast Track routing", now);
             db.AddRange(file, input, newCase, new HuyCaseReportLink
             {
-                Id = Guid.NewGuid(), CaseId = newCase.Id, ReportId = id, StartedAt = now
+                Id = Guid.NewGuid(),
+                CaseId = newCase.Id,
+                ReportId = id,
+                StartedAt = now
             });
             await db.SaveChangesAsync();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -798,8 +848,12 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
                 var afterJpeg = TestAfterJpeg(origin);
                 photos[index] = await CrewCaptureAdmissionHttpTests.SeedUploadProofAsync(db, fields, capture with
                 {
-                    OriginId = origin, CaptureOriginId = Guid.NewGuid(), ClientResultId = clientResultId,
-                    Purpose = purpose, CapturedAt = capturedAt, ChecksumSha256 = purpose == "AFTER"
+                    OriginId = origin,
+                    CaptureOriginId = Guid.NewGuid(),
+                    ClientResultId = clientResultId,
+                    Purpose = purpose,
+                    CapturedAt = capturedAt,
+                    ChecksumSha256 = purpose == "AFTER"
                         ? CrewPreparationTestClient.Hash(afterJpeg) : origin.ToString("N") + origin.ToString("N")
                 }, UploadSessionStatus.Verified, round: round);
                 if (purpose == "AFTER") testPhotos.Add(photos[index].FileId, afterJpeg);
@@ -814,8 +868,11 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
             await ReadAsync(detail, HttpStatusCode.OK);
             using var publication = await PostAsync(pm, casePath + "/publications", new
             {
-                reportIds = new[] { report.Id }, defectIds = new[] { firstDefect }, evidenceIds = Array.Empty<Guid>(),
-                summary = "Verified NORMAL completion", repairProgressStatus = "ACCEPTED"
+                reportIds = new[] { report.Id },
+                defectIds = new[] { firstDefect },
+                evidenceIds = Array.Empty<Guid>(),
+                summary = "Verified NORMAL completion",
+                repairProgressStatus = "ACCEPTED"
             }, Tag(detail));
             await ReadAsync(publication, status);
         }
@@ -873,7 +930,9 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
 
     private static object Draft(PlanSeed seed, Guid? previousRevisionId = null, Guid[]? defects = null, Guid[]? fastTrackResults = null) => new
     {
-        routeId = seed.Route, previousRevisionId, fastTrackResultIds = fastTrackResults ?? [],
+        routeId = seed.Route,
+        previousRevisionId,
+        fastTrackResultIds = fastTrackResults ?? [],
         items = (defects ?? seed.Defects).Select(defectId => new { defectId, method = "Repair with compatible mix", feasible = true, checkIds = new[] { "surface-clean" } })
     };
 

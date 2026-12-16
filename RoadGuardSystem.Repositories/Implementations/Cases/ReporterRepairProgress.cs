@@ -34,10 +34,10 @@ internal static class ReporterRepairProgress
         }
         // Legacy reports without verification points retain their candidate lineage.
         var legacy = await (from head in db.Set<HuyCandidateSourceHead>()
-                  join link in db.Set<HuyDefectSourceLink>() on head.DecisionId equals link.DecisionId
-                  where head.SourceKind == CandidateSourceKind.Report && head.SourceId == report &&
-                      link.SourceKind == CandidateSourceKind.Report && link.SourceId == report && link.EndedAt == null
-                  select link.DefectId).Distinct().ToArrayAsync(ct);
+                            join link in db.Set<HuyDefectSourceLink>() on head.DecisionId equals link.DecisionId
+                            where head.SourceKind == CandidateSourceKind.Report && head.SourceId == report &&
+                                link.SourceKind == CandidateSourceKind.Report && link.SourceId == report && link.EndedAt == null
+                            select link.DefectId).Distinct().ToArrayAsync(ct);
         return legacy.Order().ToArray();
     }
 

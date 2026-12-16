@@ -324,7 +324,7 @@ public sealed class Anh02ReportingHttpTests : IAsyncLifetime
         var found = await Body(await client.GetAsync(surveyList + $"&search={lastTask}"));
         found.GetProperty("items")[0].GetProperty("id").GetGuid().Should().Be(lastTask);
         (await client.GetAsync(surveyList + $"&search={lastTask}&cursor=" + next)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await client.GetAsync(surveyList + "&search=" + new string('x',256))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetAsync(surveyList + "&search=" + new string('x', 256))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var surface = metrics.Single(m => m.GetProperty("code").GetString() == "baselineCoverageByBand" && m.GetProperty("dimensions").GetProperty("band").GetString() == "SURFACE");
         surface.GetProperty("numerator").GetInt64().Should().Be(1); surface.GetProperty("denominator").GetInt64().Should().Be(2);
         metrics.Single(m => m.GetProperty("code").GetString() == "verifiedSourceBytes").GetProperty("value").GetInt64().Should().Be(100 + 4L * 1024 * 1024 * 1024);

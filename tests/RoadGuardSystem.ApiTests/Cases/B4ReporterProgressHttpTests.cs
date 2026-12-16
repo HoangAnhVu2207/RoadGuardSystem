@@ -51,8 +51,10 @@ public sealed class B4ReporterProgressHttpTests(AuthenticationSqlServerFixture s
             {
                 Content = JsonContent.Create(new
                 {
-                    reportIds = new[] { report.Id }, defectIds = new[] { source.Defect },
-                    evidenceIds = Array.Empty<Guid>(), summary = "Published W23 Fast Track acceptance",
+                    reportIds = new[] { report.Id },
+                    defectIds = new[] { source.Defect },
+                    evidenceIds = Array.Empty<Guid>(),
+                    summary = "Published W23 Fast Track acceptance",
                     repairProgressStatus = "ACCEPTED"
                 })
             };
@@ -77,7 +79,9 @@ public sealed class B4ReporterProgressHttpTests(AuthenticationSqlServerFixture s
         var packages = $"/api/v1/projects/{source.Project}/repair-packages";
         using var batch = await Post(pm, packages + "/submissions", new
         {
-            routeId = source.Road, items = Array.Empty<object>(), fastTrackResultIds = new[] { result }
+            routeId = source.Road,
+            items = Array.Empty<object>(),
+            fastTrackResultIds = new[] { result }
         });
         Assert.True(batch.StatusCode == HttpStatusCode.Created, await batch.Content.ReadAsStringAsync());
         var submitted = await batch.Content.ReadFromJsonAsync<JsonElement>();
@@ -202,8 +206,14 @@ public sealed class B4ReporterProgressHttpTests(AuthenticationSqlServerFixture s
             {
                 using var command = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/cases/{incident.Id}/publications")
                 {
-                    Content = JsonContent.Create(new { reportIds = new[] { report }, defectIds = defects,
-                        evidenceIds = Array.Empty<Guid>(), summary = "Published repair progress", repairProgressStatus = status })
+                    Content = JsonContent.Create(new
+                    {
+                        reportIds = new[] { report },
+                        defectIds = defects,
+                        evidenceIds = Array.Empty<Guid>(),
+                        summary = "Published repair progress",
+                        repairProgressStatus = status
+                    })
                 };
                 command.Headers.Add("Idempotency-Key", key);
                 command.Headers.TryAddWithoutValidation("If-Match", version);
@@ -302,10 +312,20 @@ public sealed class B4ReporterProgressHttpTests(AuthenticationSqlServerFixture s
         if (fastTrackPm is not null) await ReviewFastTrackAsync(db, source, field, files, fastTrackPm);
         db.Add(new PointDefectLink
         {
-            Id = Guid.NewGuid(), PointId = point, ResultId = field.ResultId!.Value, ProjectId = source.Project,
-            RouteId = source.Road, ReportId = report, CaseId = caseId, ActorId = source.Pm, DefectId = defect,
-            SourceVersion = Convert.ToBase64String(field.RowVersion), Action = "LINK", Reason = "Confirmed field source",
-            EvidenceFileIdsJson = JsonSerializer.Serialize(files), CreatedAt = DateTimeOffset.UtcNow
+            Id = Guid.NewGuid(),
+            PointId = point,
+            ResultId = field.ResultId!.Value,
+            ProjectId = source.Project,
+            RouteId = source.Road,
+            ReportId = report,
+            CaseId = caseId,
+            ActorId = source.Pm,
+            DefectId = defect,
+            SourceVersion = Convert.ToBase64String(field.RowVersion),
+            Action = "LINK",
+            Reason = "Confirmed field source",
+            EvidenceFileIdsJson = JsonSerializer.Serialize(files),
+            CreatedAt = DateTimeOffset.UtcNow
         });
         await db.SaveChangesAsync();
     }
@@ -327,7 +347,8 @@ public sealed class B4ReporterProgressHttpTests(AuthenticationSqlServerFixture s
         await CrewTaskRouteTestData.SeedRoute(db, source.Project, source.Road, "w23-fast-track", [(source.Road, source.Route)]);
         var payload = JsonSerializer.Serialize(new
         {
-            code = "POTHOLE", before = files.Take(3).Select(fileId => new { fileId }),
+            code = "POTHOLE",
+            before = files.Take(3).Select(fileId => new { fileId }),
             after = files.Skip(3).Select(fileId => new { fileId }),
             evidenceRefs = files.Select(fileId => new { fileId, sourceId = Guid.NewGuid() })
         });

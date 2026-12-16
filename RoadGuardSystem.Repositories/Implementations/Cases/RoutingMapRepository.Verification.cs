@@ -29,7 +29,8 @@ public sealed partial class RoutingMapRepository
                               where link.EndedAt == null && c.ProjectId == projectId && p.ProjectId == projectId &&
                                   (c.Status == IncidentCaseStatus.Open || c.Status == IncidentCaseStatus.AwaitingEvidence) &&
                                   (after == null || p.Id.CompareTo(after.Value) > 0)
-                              orderby p.Id select new { p, Version = EF.Property<byte[]>(c, "RowVersion") })
+                              orderby p.Id
+                              select new { p, Version = EF.Property<byte[]>(c, "RowVersion") })
                 .Take(limit + 1).ToArrayAsync(token);
             var page = rows.Take(limit).ToArray();
             if (page.Length == 0) return new([], null);
@@ -104,7 +105,9 @@ internal sealed record B4Verification(CaseVerification Decision, ReporterVerific
             }).ToArray())).ToArray();
         var outcome = decision.SuggestedOutcome switch
         {
-            CaseConclusionOutcome.Confirmed => "CONFIRMED", CaseConclusionOutcome.NoDefect => "NO_DEFECT", _ => "NEEDS_EVIDENCE"
+            CaseConclusionOutcome.Confirmed => "CONFIRMED",
+            CaseConclusionOutcome.NoDefect => "NO_DEFECT",
+            _ => "NEEDS_EVIDENCE"
         };
         return new(decision, new(incident.Id, project, route, decision.Version, decision.Ready, decision.ReadyPoints,
             decision.TotalPoints, outcome, decision.DefectIds, decision.EvidenceIds, groups), sources.Values);

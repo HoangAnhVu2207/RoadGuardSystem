@@ -312,8 +312,14 @@ public sealed partial class ProjectRouteSetupRepository(RoadGuardDbContext db, I
         layout.Vertices,
         Sections = layout.Sections.Select(section => new
         {
-            section.Source.RoadSectionId, section.Source.RoadSectionVersionId, section.Source.SegmentSetId,
-            section.Source.WarrantyEndsAt, section.ReverseSection, section.FromM, section.ToM, section.Widths
+            section.Source.RoadSectionId,
+            section.Source.RoadSectionVersionId,
+            section.Source.SegmentSetId,
+            section.Source.WarrantyEndsAt,
+            section.ReverseSection,
+            section.FromM,
+            section.ToM,
+            section.Widths
         })
     });
 

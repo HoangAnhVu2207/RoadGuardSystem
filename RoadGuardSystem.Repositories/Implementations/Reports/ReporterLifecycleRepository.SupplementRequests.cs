@@ -44,8 +44,13 @@ public sealed partial class ReporterLifecycleRepository
         var requestId = Guid.NewGuid();
         db.Add(new ReporterSupplementRequest
         {
-            Id = requestId, CaseId = caseId, ReportId = reportId, ActorId = actorId,
-            ReasonCode = reasonCode, Message = message, RequestedAt = now
+            Id = requestId,
+            CaseId = caseId,
+            ReportId = reportId,
+            ActorId = actorId,
+            ReasonCode = reasonCode,
+            Message = message,
+            RequestedAt = now
         });
         // The Reporter reads the public message through M13. Only the owner receives a notice.
         db.Notifications.Add(Notification.Create(requestId, report.ReporterUserId, nameof(ReporterSupplementRequest),
@@ -82,9 +87,9 @@ public sealed partial class ReporterLifecycleRepository
     {
         var progress = await ReporterRepairProgress.PublishedAsync(db, reportId, ct);
         var route = await (from link in db.Set<HuyCaseReportLink>()
-                          join incident in db.IncidentCases on link.CaseId equals incident.Id
-                          where link.ReportId == reportId && link.EndedAt == null
-                          select new { link.CaseId, incident.ProjectId }).SingleAsync(ct);
+                           join incident in db.IncidentCases on link.CaseId equals incident.Id
+                           where link.ReportId == reportId && link.EndedAt == null
+                           select new { link.CaseId, incident.ProjectId }).SingleAsync(ct);
         var status = await ResolvePublicStatusAsync(route.CaseId, route.ProjectId, progress?.Status == "ACCEPTED", ct);
         if (progress is null) return new(reportId, request, 0, 0, [], false, status, []);
         var items = progress.ItemStatuses.Select((state, i) =>

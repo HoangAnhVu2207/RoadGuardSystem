@@ -38,8 +38,12 @@ public sealed partial class FieldInspectionWorkflowRepository
                 var normalRound = await ReadCrewNormalRoundAsync(task, task.Round, ct);
                 var normalTargets = normalRound is null ? [] : CrewNormalTargets(scope, normalRound);
                 var normalEvidence = normalTargets.Length == 0 ? [] : await ReadCrewNormalSourceEvidenceAsync(task, ct);
-                var windows = route.Sections.Select(s => new { s.SectionId, StartBefore =
-                    new[] { task.EndsAt, s.WarrantyEndsAt, policy.ValidUntil ?? DateTimeOffset.MaxValue }.Min() }).ToArray();
+                var windows = route.Sections.Select(s => new
+                {
+                    s.SectionId,
+                    StartBefore =
+                    new[] { task.EndsAt, s.WarrantyEndsAt, policy.ValidUntil ?? DateTimeOffset.MaxValue }.Min()
+                }).ToArray();
                 var preparation = preparing ? await BuildPreparationAsync(task, device.DeviceId, device.Id, task.Tag,
                     scope, normalRound, normalEvidence, ct) : null;
                 return new(200, Value: new
@@ -47,23 +51,44 @@ public sealed partial class FieldInspectionWorkflowRepository
                     Task = CrewTaskView(task, command.Role),
                     Route = new
                     {
-                        route.RouteId, route.GeometryVersion, route.Centerline, route.WarrantyEndsAt,
+                        route.RouteId,
+                        route.GeometryVersion,
+                        route.Centerline,
+                        route.WarrantyEndsAt,
                         Sections = route.DisplaySections().Select(s => new { s.SectionId, s.FromM, s.ToM, s.WidthM, s.WarrantyEndsAt })
                     },
-                    Policy = policy, scope.Defects,
+                    Policy = policy,
+                    scope.Defects,
                     VerificationTargets = normalRound is null
                         ? scope.Targets.Select(t => (object)new { t.PointId, t.SourceResultId, t.Point }).ToArray()
                         : normalTargets,
                     ApprovedItems = normalRound?.Items.Where(item => item.Kind == "NORMAL").Select(item =>
                         new CrewNormalApprovedItem(item.DefectId, item.Method!, true, Decode<string[]>(item.CheckIds!), item.Kind, item.Reason))
                         .ToArray() ?? [],
-                    ValidUntil = task.EndsAt, DeviceId = deviceId, task.SnapshotId, task.TimeAnchorId, ServerTime = task.AcceptedAt,
+                    ValidUntil = task.EndsAt,
+                    DeviceId = deviceId,
+                    task.SnapshotId,
+                    task.TimeAnchorId,
+                    ServerTime = task.AcceptedAt,
                     EvidenceRefs = scope.Evidence.Concat(normalEvidence).Distinct().ToArray(),
                     scope.MeasurementRules,
-                    PhotoRules = new { ObservationMin = 3, MeasurementMin = 3, RepairBeforeMin = 3, RepairAfterMin = 3,
-                        ObservationMax = 5, MeasurementMax = 5, RepairBeforeMax = 5, RepairAfterMax = 5,
-                        SameVisitBeforeReuse = true, AllowPostSealAdditions = false },
-                    RoundDueAt = task.EndsAt, NormalContinuation = task.Kind == "NORMAL", FastTrackWindows = windows, task.Round
+                    PhotoRules = new
+                    {
+                        ObservationMin = 3,
+                        MeasurementMin = 3,
+                        RepairBeforeMin = 3,
+                        RepairAfterMin = 3,
+                        ObservationMax = 5,
+                        MeasurementMax = 5,
+                        RepairBeforeMax = 5,
+                        RepairAfterMax = 5,
+                        SameVisitBeforeReuse = true,
+                        AllowPostSealAdditions = false
+                    },
+                    RoundDueAt = task.EndsAt,
+                    NormalContinuation = task.Kind == "NORMAL",
+                    FastTrackWindows = windows,
+                    task.Round
                 }, Version: task.Tag, Preparation: preparation);
 
             case CrewTaskAction.Evidence:
@@ -263,8 +288,15 @@ public sealed partial class FieldInspectionWorkflowRepository
             task.Status is CrewTaskState.Offered or CrewTaskState.AwaitingReplacement or CrewTaskState.Accepted;
         view["routeReleased"] = task.Status == CrewTaskState.Completed && holder != task.Id;
         view["timing"] = task.Timing is null
-            ? new { DueAt = task.EndsAt, FinishedAt = (DateTimeOffset?)null, ReceivedAt = (DateTimeOffset?)null,
-                WorkLate = (bool?)null, SyncLate = (bool?)null, LateReason = (string?)null }
+            ? new
+            {
+                DueAt = task.EndsAt,
+                FinishedAt = (DateTimeOffset?)null,
+                ReceivedAt = (DateTimeOffset?)null,
+                WorkLate = (bool?)null,
+                SyncLate = (bool?)null,
+                LateReason = (string?)null
+            }
             : Decode<JsonElement>(task.Timing);
     }
 

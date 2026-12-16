@@ -147,11 +147,22 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
                 var snapshot = ReadSnapshot(row);
                 return new
                 {
-                    missionId = row.Id, row.ProjectId, row.RouteId, row.State, row.OperatorId, row.DeclineReason,
-                    row.DroneId, droneName = names.GetValueOrDefault(row.DroneId.GetValueOrDefault()),
-                    row.AssignedAt, row.DueAt, row.AcceptedAt, row.FirstSubmittedAt,
+                    missionId = row.Id,
+                    row.ProjectId,
+                    row.RouteId,
+                    row.State,
+                    row.OperatorId,
+                    row.DeclineReason,
+                    row.DroneId,
+                    droneName = names.GetValueOrDefault(row.DroneId.GetValueOrDefault()),
+                    row.AssignedAt,
+                    row.DueAt,
+                    row.AcceptedAt,
+                    row.FirstSubmittedAt,
                     isLate = Late(row.State, row.DueAt, row.FirstSubmittedAt, now),
-                    legs = snapshot.Legs, snapshot.PlanMode, version = Version(row)
+                    legs = snapshot.Legs,
+                    snapshot.PlanMode,
+                    version = Version(row)
                 };
             });
         }, ct);

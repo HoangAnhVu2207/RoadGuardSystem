@@ -85,8 +85,10 @@ public sealed partial class CandidateDecisionService
         var input = request.Classification;
         var severity = input?.Severity switch
         {
-            "LOW" => DefectSeverity.Low, "MEDIUM" => DefectSeverity.Medium,
-            "HIGH" => DefectSeverity.High, "CRITICAL" => DefectSeverity.Critical,
+            "LOW" => DefectSeverity.Low,
+            "MEDIUM" => DefectSeverity.Medium,
+            "HIGH" => DefectSeverity.High,
+            "CRITICAL" => DefectSeverity.Critical,
             _ => DefectSeverity.Unknown
         };
         var decision = request.Decision switch

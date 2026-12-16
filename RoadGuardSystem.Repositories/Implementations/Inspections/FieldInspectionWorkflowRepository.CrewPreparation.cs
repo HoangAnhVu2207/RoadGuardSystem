@@ -33,8 +33,12 @@ public sealed partial class FieldInspectionWorkflowRepository
             s.SupersededByUploadId == null)
         select new CrewEvidenceFile
         {
-            FileId = f.Id, StorageUri = f.StorageUri, Checksum = f.Checksum, MediaType = f.MimeType,
-            SizeBytes = f.SizeBytes, IsFrame = frame
+            FileId = f.Id,
+            StorageUri = f.StorageUri,
+            Checksum = f.Checksum,
+            MediaType = f.MimeType,
+            SizeBytes = f.SizeBytes,
+            IsFrame = frame
         };
 
     private async Task<CrewPreparation> BuildPreparationAsync(CrewTaskRow task, Guid device, Guid registration,
@@ -47,8 +51,16 @@ public sealed partial class FieldInspectionWorkflowRepository
         if (files.Length != ids.Length) Deny(409, "preparation_incomplete");
         var manifest = Hash(new
         {
-            task.Id, task.ProjectId, task.CrewId, task.RevisionId, task.EndsAt, task.RouteSnapshot, task.WorkScope,
-            task.PackageId, normalRound, files
+            task.Id,
+            task.ProjectId,
+            task.CrewId,
+            task.RevisionId,
+            task.EndsAt,
+            task.RouteSnapshot,
+            task.WorkScope,
+            task.PackageId,
+            normalRound,
+            files
         });
         return new(task.AssignmentId!.Value, device, registration, version, task.Round, manifest);
     }

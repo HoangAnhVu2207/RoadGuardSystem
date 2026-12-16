@@ -42,8 +42,14 @@ public sealed partial class DroneMissionRepository
         public object[] OperatorClips() => Clips.Select(clip =>
         {
             var status = Status(clip);
-            return (object)new { status.LegId, status.ClipId, status.State, status.Reason,
-                videoFileId = clip.IsCurrent ? clip.VideoFileId : (Guid?)null };
+            return (object)new
+            {
+                status.LegId,
+                status.ClipId,
+                status.State,
+                status.Reason,
+                videoFileId = clip.IsCurrent ? clip.VideoFileId : (Guid?)null
+            };
         }).ToArray();
 
         private ClipStatus Status(Clip clip)
@@ -66,35 +72,76 @@ public sealed partial class DroneMissionRepository
             if (actor.Role == UserRoleCode.DroneOperator)
                 return new(200, new
                 {
-                    missionId = row.Id, row.RouteId, row.State, version, row.DeclineReason,
-                    row.DroneId, droneName, row.AssignedAt, row.DueAt, row.AcceptedAt, row.FirstSubmittedAt, isLate,
-                    legs = data.Snapshot.Legs, data.Snapshot.PlanMode, route = OperatorRoute(data.Snapshot.Route), missingLegIds,
-                    clips = data.OperatorClips(), uploadTargetId = row.Id, supplements = data.Requests.Select(request => new
+                    missionId = row.Id,
+                    row.RouteId,
+                    row.State,
+                    version,
+                    row.DeclineReason,
+                    row.DroneId,
+                    droneName,
+                    row.AssignedAt,
+                    row.DueAt,
+                    row.AcceptedAt,
+                    row.FirstSubmittedAt,
+                    isLate,
+                    legs = data.Snapshot.Legs,
+                    data.Snapshot.PlanMode,
+                    route = OperatorRoute(data.Snapshot.Route),
+                    missingLegIds,
+                    clips = data.OperatorClips(),
+                    uploadTargetId = row.Id,
+                    supplements = data.Requests.Select(request => new
                     {
-                        request.LegId, request.Action, request.Reason, replacesClipId = request.PreviousClipId
+                        request.LegId,
+                        request.Action,
+                        request.Reason,
+                        replacesClipId = request.PreviousClipId
                     }).ToArray()
                 }, version);
 
             var coverage = data.Coverage.Cells.GroupBy(cell => (cell.Cell.SectionId, cell.Cell.StripId))
                 .Select(group => new
                 {
-                    group.Key.SectionId, group.Key.StripId,
+                    group.Key.SectionId,
+                    group.Key.StripId,
                     coveredM = group.Sum(cell => cell.CoveredM),
                     requiredM = group.Sum(cell => cell.Cell.Range.LengthM)
                 }).ToArray();
             return new(200, new
             {
-                missionId = row.Id, row.RouteId, row.State, version, row.DeclineReason, row.OperatorId,
-                row.DroneId, droneName, row.AssignedAt, row.DueAt, row.AcceptedAt, row.FirstSubmittedAt, isLate,
-                legs = data.Snapshot.Legs, data.Snapshot.PlanMode, missingLegIds, coverage,
+                missionId = row.Id,
+                row.RouteId,
+                row.State,
+                version,
+                row.DeclineReason,
+                row.OperatorId,
+                row.DroneId,
+                droneName,
+                row.AssignedAt,
+                row.DueAt,
+                row.AcceptedAt,
+                row.FirstSubmittedAt,
+                isLate,
+                legs = data.Snapshot.Legs,
+                data.Snapshot.PlanMode,
+                missingLegIds,
+                coverage,
                 clips = data.Clips.Where(clip => clip.IsCurrent).Select(clip => new
                 {
-                    clipId = clip.Id, clip.LegId, clip.VideoFileId, clip.State, clip.Reason,
-                    gpsState = GpsState(clip), qualityState = QualityState(clip)
+                    clipId = clip.Id,
+                    clip.LegId,
+                    clip.VideoFileId,
+                    clip.State,
+                    clip.Reason,
+                    gpsState = GpsState(clip),
+                    qualityState = QualityState(clip)
                 }).ToArray(),
-                missingIntervals = data.Missing(), aiState = "NOT_CONNECTED",
-                data.Coverage.RoadCoveredM, data.Coverage.RoadWidthCoveredM,
-                pendingStripReviews = data.Reviews(), data.Complete
+                missingIntervals = data.Missing(),
+                aiState = "NOT_CONNECTED",
+                data.Coverage.RoadCoveredM,
+                data.Coverage.RoadWidthCoveredM,
+                pendingStripReviews = data.Reviews(),
+                data.Complete
             }, version);
         }, ct);
 
@@ -105,7 +152,11 @@ public sealed partial class DroneMissionRepository
         route.Centerline,
         sections = route.DisplaySections().Select(section => new
         {
-            section.SectionId, section.RoadSectionVersionId, section.FromM, section.ToM, section.WidthM,
+            section.SectionId,
+            section.RoadSectionVersionId,
+            section.FromM,
+            section.ToM,
+            section.WidthM,
             section.WarrantyEndsAt
         }).ToArray(),
         route.WarrantyEndsAt

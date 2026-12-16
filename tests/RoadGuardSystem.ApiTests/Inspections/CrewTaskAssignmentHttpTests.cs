@@ -115,8 +115,14 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
 
         using var create = await client.PostAsJsonAsync($"/api/v1/projects/{Guid.NewGuid()}/crew-tasks",
-            new { kind = "SURVEY", routeId = Guid.NewGuid(), defectIds = Array.Empty<Guid>(),
-                verificationTargets = Array.Empty<object>(), endsAt = DateTimeOffset.UtcNow.AddDays(1) });
+            new
+            {
+                kind = "SURVEY",
+                routeId = Guid.NewGuid(),
+                defectIds = Array.Empty<Guid>(),
+                verificationTargets = Array.Empty<object>(),
+                endsAt = DateTimeOffset.UtcNow.AddDays(1)
+            });
         Assert.Equal(HttpStatusCode.Unauthorized, create.StatusCode);
     }
 
@@ -376,10 +382,17 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         var section = await db.RoadSectionVersions.SingleAsync(s => s.RoadSectionId == seeded.SectionIds[0]);
         var point = new ReporterVerificationPoint
         {
-            Id = Guid.NewGuid(), CaseId = incident.Id, ReportId = report.Id, ProjectId = seeded.ProjectId,
-            RoadSectionVersionId = section.Id, EvidenceId = refs[0].EvidenceId, CreatedAt = now,
+            Id = Guid.NewGuid(),
+            CaseId = incident.Id,
+            ReportId = report.Id,
+            ProjectId = seeded.ProjectId,
+            RoadSectionVersionId = section.Id,
+            EvidenceId = refs[0].EvidenceId,
+            CreatedAt = now,
             ReportVersion = Convert.ToBase64String(db.Entry(report).Property<byte[]>("RowVersion").CurrentValue!),
-            Latitude = 10.77m, Longitude = 106.701m, AccuracyMeters = 6
+            Latitude = 10.77m,
+            Longitude = 106.701m,
+            AccuracyMeters = 6
         };
         db.Add(point);
         await db.SaveChangesAsync();
@@ -418,7 +431,7 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         using var otherAccount = await prepared.ReadFirstAgain(previous);
         await AssertProblem(otherAccount, HttpStatusCode.Conflict, "preparation_invalid");
         using var duplicate = await Post(crew, task + "/accept", prepared.Request with
-            { PreparedFiles = [prepared.Files[0], prepared.Files[0]] }, Tag(transfer));
+        { PreparedFiles = [prepared.Files[0], prepared.Files[0]] }, Tag(transfer));
         await AssertProblem(duplicate, HttpStatusCode.Conflict, "preparation_incomplete");
         using var incomplete = await Post(crew, task + "/accept", prepared.Request with { PreparedFiles = prepared.Files[..1] }, Tag(transfer));
         await AssertProblem(incomplete, HttpStatusCode.Conflict, "preparation_incomplete");
@@ -446,11 +459,18 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         for (var i = 0; i < 3; i++)
             before.Add(await CrewCaptureAdmissionHttpTests.SeedUploadProofAsync(db, seed, capture with
             {
-                OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(), ChecksumSha256 = new string((char)('a' + i), 64)
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
+                ChecksumSha256 = new string((char)('a' + i), 64)
             }, UploadSessionStatus.Verified));
         var batch = new
         {
-            capture.AssignmentId, capture.DeviceId, capture.SnapshotId, capture.RevisionId, capture.TimeAnchorId, batchId = Guid.NewGuid(),
+            capture.AssignmentId,
+            capture.DeviceId,
+            capture.SnapshotId,
+            capture.RevisionId,
+            capture.TimeAnchorId,
+            batchId = Guid.NewGuid(),
             entries = new[] { new { capture.ClientResultId, kind = "VERIFICATION", verificationTargetId = point.Id,
                 before, outcome = "NO_DEFECT", note = "Surface intact" } }
         };
@@ -473,7 +493,10 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         Assert.Equal(report.Id, view.GetProperty("reports")[0].GetProperty("reportId").GetGuid());
         using var final = await Post(pm, $"/api/v1/cases/{incident.Id}/conclusions", new
         {
-            outcome = "NO_DEFECT", defectIds = Array.Empty<Guid>(), evidenceIds = view.GetProperty("evidenceIds"), reason = "Checked"
+            outcome = "NO_DEFECT",
+            defectIds = Array.Empty<Guid>(),
+            evidenceIds = view.GetProperty("evidenceIds"),
+            reason = "Checked"
         }, "\"" + view.GetProperty("version").GetString() + "\"");
         await Body(final, HttpStatusCode.OK);
         var history = await db.Set<ReporterFieldSource>().OrderBy(r => r.Revision).ToArrayAsync();
@@ -552,8 +575,12 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
 
     private static ProjectMember Membership(Guid project, ApplicationUser user) => new()
     {
-        Id = Guid.NewGuid(), ProjectId = project, UserId = user.Id, RoleCode = user.RoleCode,
-        Status = ProjectMemberStatus.Active, ValidFrom = Since
+        Id = Guid.NewGuid(),
+        ProjectId = project,
+        UserId = user.Id,
+        RoleCode = user.RoleCode,
+        Status = ProjectMemberStatus.Active,
+        ValidFrom = Since
     };
 
     private static async Task<HttpClient> AndroidLogin(AuthenticationWebApplicationFactory factory, ApplicationUser crew)

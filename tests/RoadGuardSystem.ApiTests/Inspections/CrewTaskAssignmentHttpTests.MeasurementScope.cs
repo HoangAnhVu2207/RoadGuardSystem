@@ -174,7 +174,7 @@ public sealed partial class CrewTaskAssignmentHttpTests
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO dbo.CrewTaskResults
                 (Id,ProjectId,TaskId,AssignmentId,Round,ClientResultId,PayloadHash,DefectId,Kind,ResultJson,State,ReceivedAt)
-            VALUES ({result},{scenario.ProjectId},{prior.Id},{assignment},1,{Guid.NewGuid()},{new string('a',64)},
+            VALUES ({result},{scenario.ProjectId},{prior.Id},{assignment},1,{Guid.NewGuid()},{new string('a', 64)},
                 {defect.Id},'OBSERVATION',{resultJson},'PENDING_PM',{now})
             """);
 

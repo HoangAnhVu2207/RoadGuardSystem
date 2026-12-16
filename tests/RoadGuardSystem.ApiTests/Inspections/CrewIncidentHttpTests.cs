@@ -46,24 +46,51 @@ public sealed class CrewIncidentHttpTests(AuthenticationSqlServerFixture fixture
         var repairId = Guid.NewGuid();
         var before = new CrewResultPhotoInput[3];
         for (var i = 0; i < before.Length; i++)
-            before[i] = await SeedUploadProofAsync(db, seed, c with {
-                ClientResultId = measurementId, OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(),
+            before[i] = await SeedUploadProofAsync(db, seed, c with
+            {
+                ClientResultId = measurementId,
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
                 ChecksumSha256 = new string((char)('1' + i), 64)
             }, UploadSessionStatus.Verified);
         var measurements = new { lengthMm = 300, widthMm = 200, depthMm = 30 };
-        var measured = await Batch(Guid.NewGuid(), new { clientResultId = measurementId, kind = "OBSERVATION",
-            defectId, code = "POTHOLE", measurements, before });
+        var measured = await Batch(Guid.NewGuid(), new
+        {
+            clientResultId = measurementId,
+            kind = "OBSERVATION",
+            defectId,
+            code = "POTHOLE",
+            measurements,
+            before
+        });
         var resultId = measured.GetProperty("receipts")[0].GetProperty("resultId").GetGuid();
 
         var batchId = Guid.NewGuid();
         var after = Enumerable.Range(0, 3).Select(_ => new { fileId = Guid.NewGuid(), captureOriginId = Guid.NewGuid() }).ToArray();
-        var report = new { c.AssignmentId, c.DeviceId, round = 1, batchId, clientResultId = repairId,
-            reason = "BEFORE_FILE_CORRUPTED", beforeCaptureOriginIds = before.Select(p => p.CaptureOriginId).ToArray() };
+        var report = new
+        {
+            c.AssignmentId,
+            c.DeviceId,
+            round = 1,
+            batchId,
+            clientResultId = repairId,
+            reason = "BEFORE_FILE_CORRUPTED",
+            beforeCaptureOriginIds = before.Select(p => p.CaptureOriginId).ToArray()
+        };
         var mismatchedBatch = Guid.NewGuid();
         var mismatchedBefore = before.Select(photo => photo with { FileId = Guid.NewGuid() }).ToArray();
-        var mismatched = await Batch(mismatchedBatch, new { clientResultId = repairId, kind = "FAST_TRACK",
-            defectId, code = "POTHOLE", measurements, before = mismatchedBefore, after, performedAt = c.CapturedAt,
-            finishedAt = c.CapturedAt.AddMinutes(1) });
+        var mismatched = await Batch(mismatchedBatch, new
+        {
+            clientResultId = repairId,
+            kind = "FAST_TRACK",
+            defectId,
+            code = "POTHOLE",
+            measurements,
+            before = mismatchedBefore,
+            after,
+            performedAt = c.CapturedAt,
+            finishedAt = c.CapturedAt.AddMinutes(1)
+        });
         Assert.Equal("CHECK_BEFORE_SOURCE", mismatched.GetProperty("receipts")[0].GetProperty("recoveryAction").GetString());
         var currentProgress = await crew.GetFromJsonAsync<JsonElement>(task + "/progress");
         using var recoverable = await PostAsync(crew, root, report with { batchId = mismatchedBatch }, Guid.NewGuid(), Tag(currentProgress));
@@ -72,9 +99,18 @@ public sealed class CrewIncidentHttpTests(AuthenticationSqlServerFixture fixture
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE dbo.UploadSessions SET [Status]={(int)UploadSessionStatus.Failed} WHERE FileId={before[0].FileId}
             """);
-        var rejected = await Batch(batchId, new { clientResultId = repairId, kind = "FAST_TRACK",
-            defectId, code = "POTHOLE", measurements, before, after, performedAt = c.CapturedAt,
-            finishedAt = c.CapturedAt.AddMinutes(1) });
+        var rejected = await Batch(batchId, new
+        {
+            clientResultId = repairId,
+            kind = "FAST_TRACK",
+            defectId,
+            code = "POTHOLE",
+            measurements,
+            before,
+            after,
+            performedAt = c.CapturedAt,
+            finishedAt = c.CapturedAt.AddMinutes(1)
+        });
         Assert.Equal("REJECTED", rejected.GetProperty("receipts")[0].GetProperty("status").GetString());
 
         var progress = await crew.GetFromJsonAsync<JsonElement>(task + "/progress");
@@ -99,16 +135,29 @@ public sealed class CrewIncidentHttpTests(AuthenticationSqlServerFixture fixture
         var attempt = request.GetProperty("verificationAttemptId").GetGuid();
         using var stale = await PostAsync(pm, url + "/request-verification", new { reason = "Mốc cũ" }, Guid.NewGuid(), Tag(opened));
         await AssertProblemAsync(stale, HttpStatusCode.PreconditionFailed, "concurrency_conflict");
-        var mutated = await Batch(Guid.NewGuid(), new { clientResultId = repairId, kind = "FAST_TRACK",
-            localDefectId = Guid.NewGuid(), code = "POTHOLE", measurements, before, after,
-            performedAt = c.CapturedAt, finishedAt = c.CapturedAt.AddMinutes(1) });
+        var mutated = await Batch(Guid.NewGuid(), new
+        {
+            clientResultId = repairId,
+            kind = "FAST_TRACK",
+            localDefectId = Guid.NewGuid(),
+            code = "POTHOLE",
+            measurements,
+            before,
+            after,
+            performedAt = c.CapturedAt,
+            finishedAt = c.CapturedAt.AddMinutes(1)
+        });
         Assert.Equal("photo_set_locked", mutated.GetProperty("receipts")[0].GetProperty("code").GetString());
 
         var photos = new CrewResultPhotoInput[3];
         for (var i = 0; i < photos.Length; i++)
-            photos[i] = await SeedUploadProofAsync(db, seed, c with {
-                ClientResultId = attempt, OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(),
-                Purpose = "CURRENT_CONDITION", CapturedAt = DateTimeOffset.UtcNow,
+            photos[i] = await SeedUploadProofAsync(db, seed, c with
+            {
+                ClientResultId = attempt,
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
+                Purpose = "CURRENT_CONDITION",
+                CapturedAt = DateTimeOffset.UtcNow,
                 ChecksumSha256 = new string((char)('4' + i), 64)
             }, UploadSessionStatus.Verified);
         var submit = new { c.AssignmentId, c.DeviceId, verificationAttemptId = attempt, photos };
@@ -140,8 +189,15 @@ public sealed class CrewIncidentHttpTests(AuthenticationSqlServerFixture fixture
 
         async Task<JsonElement> Batch(Guid id, object entry)
         {
-            using var response = await PostAsync(crew, task + "/result-batches", new {
-                c.AssignmentId, c.DeviceId, c.SnapshotId, c.RevisionId, c.TimeAnchorId, batchId = id, entries = new[] { entry }
+            using var response = await PostAsync(crew, task + "/result-batches", new
+            {
+                c.AssignmentId,
+                c.DeviceId,
+                c.SnapshotId,
+                c.RevisionId,
+                c.TimeAnchorId,
+                batchId = id,
+                entries = new[] { entry }
             }, Guid.NewGuid());
             return await Body(response, HttpStatusCode.OK);
         }
@@ -161,8 +217,12 @@ public sealed class CrewIncidentHttpTests(AuthenticationSqlServerFixture fixture
         var task = project + $"/crew-tasks/{seed.Task}";
         var c = seed.Capture;
         var localDefectId = Guid.NewGuid();
-        var originals = Enumerable.Range(0, 3).Select(i => c with { OriginId = Guid.NewGuid(),
-            CaptureOriginId = Guid.NewGuid(), ChecksumSha256 = new string((char)('1' + i), 64) }).ToArray();
+        var originals = Enumerable.Range(0, 3).Select(i => c with
+        {
+            OriginId = Guid.NewGuid(),
+            CaptureOriginId = Guid.NewGuid(),
+            ChecksumSha256 = new string((char)('1' + i), 64)
+        }).ToArray();
         var operations = originals.Select(input =>
         {
             var declaration = new CrewTaskCaptureDeclaration(c.RevisionId, c.TimeAnchorId, 1, c.ClientResultId,
@@ -184,9 +244,21 @@ public sealed class CrewIncidentHttpTests(AuthenticationSqlServerFixture fixture
         {
             using var admitted = await PostAsync(crew, task + "/capture-admissions", input, Guid.NewGuid());
             var admissionId = (await Body(admitted, HttpStatusCode.Created)).GetProperty("admissionId").GetGuid();
-            using var reserved = await PostAsync(crew, "/api/v1/offline/uploads", new { admissionId, input.CaptureOriginId,
-                upload = new { purpose = "BEFORE", projectId = seed.Project, targetId = seed.Task,
-                    fileName = "before.jpg", mediaType = "image/jpeg", sizeBytes = 1024, input.ChecksumSha256 } }, Guid.NewGuid());
+            using var reserved = await PostAsync(crew, "/api/v1/offline/uploads", new
+            {
+                admissionId,
+                input.CaptureOriginId,
+                upload = new
+                {
+                    purpose = "BEFORE",
+                    projectId = seed.Project,
+                    targetId = seed.Task,
+                    fileName = "before.jpg",
+                    mediaType = "image/jpeg",
+                    sizeBytes = 1024,
+                    input.ChecksumSha256
+                }
+            }, Guid.NewGuid());
             var upload = await Body(reserved, HttpStatusCode.Created);
             before.Add(new(upload.GetProperty("fileId").GetGuid(), input.CaptureOriginId, null, null));
             using var cancelled = await crew.PostAsync($"/api/v1/uploads/{upload.GetProperty("id").GetGuid()}/cancel", null);
@@ -194,12 +266,25 @@ public sealed class CrewIncidentHttpTests(AuthenticationSqlServerFixture fixture
         }
         var after = new List<CrewResultPhotoInput>();
         for (var i = 0; i < 3; i++)
-            after.Add(await SeedUploadProofAsync(db, seed, c with { Purpose = "AFTER", CapturedAt = c.CapturedAt.AddMinutes(1),
-                OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(), ChecksumSha256 = new string((char)('7' + i), 64) },
+            after.Add(await SeedUploadProofAsync(db, seed, c with
+            {
+                Purpose = "AFTER",
+                CapturedAt = c.CapturedAt.AddMinutes(1),
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
+                ChecksumSha256 = new string((char)('7' + i), 64)
+            },
                 UploadSessionStatus.Verified, hasGps: false));
         var batchId = Guid.NewGuid();
-        using var rejected = await PostAsync(crew, task + "/result-batches", new {
-            c.AssignmentId, c.DeviceId, c.SnapshotId, c.RevisionId, c.TimeAnchorId, batchId, entries = new[] { new {
+        using var rejected = await PostAsync(crew, task + "/result-batches", new
+        {
+            c.AssignmentId,
+            c.DeviceId,
+            c.SnapshotId,
+            c.RevisionId,
+            c.TimeAnchorId,
+            batchId,
+            entries = new[] { new {
                 c.ClientResultId, kind = "FAST_TRACK", localDefectId, code = "POTHOLE",
                 measurements = new { lengthMm = 300, widthMm = 200, depthMm = 30 }, before, after,
                 performedAt = c.CapturedAt, finishedAt = c.CapturedAt.AddMinutes(1) } }

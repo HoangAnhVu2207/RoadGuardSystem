@@ -25,9 +25,17 @@ internal static class B4VerificationSchema
         {
             point = new ReporterVerificationPoint
             {
-                Id = Guid.NewGuid(), CaseId = caseId, ProjectId = projectId, ReportId = reportId, EvidenceId = evidenceId,
-                RoadSectionVersionId = sectionVersionId, Latitude = latitude, Longitude = longitude, AccuracyMeters = 10,
-                ReportVersion = Convert.ToBase64String(version), CreatedAt = DateTimeOffset.UtcNow
+                Id = Guid.NewGuid(),
+                CaseId = caseId,
+                ProjectId = projectId,
+                ReportId = reportId,
+                EvidenceId = evidenceId,
+                RoadSectionVersionId = sectionVersionId,
+                Latitude = latitude,
+                Longitude = longitude,
+                AccuracyMeters = 10,
+                ReportVersion = Convert.ToBase64String(version),
+                CreatedAt = DateTimeOffset.UtcNow
             };
             db.Add(point);
         }
@@ -37,8 +45,15 @@ internal static class B4VerificationSchema
             .ToArrayAsync();
         db.Add(new ReporterFieldSource
         {
-            Id = Guid.NewGuid(), PointId = point.Id, TaskId = task!.Value, RouteId = routeId, AssignmentId = Guid.NewGuid(),
-            Round = 1, ResultId = Guid.NewGuid(), Outcome = "CONFIRMED", State = "ACCEPTED",
+            Id = Guid.NewGuid(),
+            PointId = point.Id,
+            TaskId = task!.Value,
+            RouteId = routeId,
+            AssignmentId = Guid.NewGuid(),
+            Round = 1,
+            ResultId = Guid.NewGuid(),
+            Outcome = "CONFIRMED",
+            State = "ACCEPTED",
             EvidenceJson = System.Text.Json.JsonSerializer.Serialize(uploads.Select(u =>
                 new RoadGuardSystem.Repositories.Implementations.Cases.FieldEvidencePin(Guid.NewGuid(), u.FileId,
                     Convert.ToBase64String(u.RowVersion))))

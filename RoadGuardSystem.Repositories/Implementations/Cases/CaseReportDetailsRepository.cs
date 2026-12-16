@@ -59,7 +59,8 @@ public sealed class CaseReportDetailsRepository(RoadGuardDbContext db, ICaseWork
                                     && incident.Status == IncidentCaseStatus.Unassigned && incident.ProjectId == null
                                 select new
                                 {
-                                    link.Id, report.ReporterUserId,
+                                    link.Id,
+                                    report.ReporterUserId,
                                     CaseVersion = EF.Property<byte[]>(incident, "RowVersion"),
                                     ReportVersion = EF.Property<byte[]>(report, "RowVersion")
                                 }).SingleOrDefaultAsync(token);

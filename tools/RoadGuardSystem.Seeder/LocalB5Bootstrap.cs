@@ -20,8 +20,11 @@ internal static class LocalB5Bootstrap
             var accounts = JsonSerializer.Deserialize<Dictionary<string, string[]>>(env("RG_B5_LOCAL_ROSTER") ?? "")!;
             var target = new SqlConnectionStringBuilder
             {
-                DataSource = $"127.0.0.1,{port}", InitialCatalog = LocalAccountRoster.DatabaseName,
-                UserID = "sa", Password = env("RG_B5_LOCAL_SQL_PASSWORD"), TrustServerCertificate = true
+                DataSource = $"127.0.0.1,{port}",
+                InitialCatalog = LocalAccountRoster.DatabaseName,
+                UserID = "sa",
+                Password = env("RG_B5_LOCAL_SQL_PASSWORD"),
+                TrustServerCertificate = true
             };
             var options = new DbContextOptionsBuilder<RoadGuardDbContext>()
                 .UseSqlServer(target.ConnectionString, sql => sql.UseNetTopologySuite()).Options;

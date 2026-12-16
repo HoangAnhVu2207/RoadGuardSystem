@@ -189,7 +189,9 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         Assert.Equal(eligible, candidate.GetProperty("eligible").GetBoolean());
         var body = new
         {
-            reportId = source.ReportId, projectId = route.ProjectId, routeId = route.RouteId,
+            reportId = source.ReportId,
+            projectId = route.ProjectId,
+            routeId = route.RouteId,
             evaluationVersion = assessment.GetProperty("evaluationVersion").GetString()
         };
         var version = assessment.GetProperty("version").GetString()!;
@@ -237,8 +239,13 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         using var pm = await Bearer(factory, manager.Email!);
         var assessed = await Get(sup, $"/api/v1/cases/{one.CaseId}/routing?reportId={one.ReportId}");
         using var routed = await Write(sup, one.CaseId, "route", assessed.GetProperty("version").GetString()!,
-            Guid.NewGuid().ToString(), new { one.ReportId, route.ProjectId, route.RouteId,
-                EvaluationVersion = assessed.GetProperty("evaluationVersion").GetString() });
+            Guid.NewGuid().ToString(), new
+            {
+                one.ReportId,
+                route.ProjectId,
+                route.RouteId,
+                EvaluationVersion = assessed.GetProperty("evaluationVersion").GetString()
+            });
         Assert.Equal(HttpStatusCode.OK, routed.StatusCode);
         var path = $"/api/v1/projects/{route.ProjectId}/verification-inbox";
         var page = await Get(pm, path + "?limit=1");
@@ -306,8 +313,13 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         using var pm = await WebCookieTestClient.Login(factory, manager.Email!);
         var assessed = await Get(sup, $"/api/v1/cases/{report.CaseId}/routing?reportId={report.ReportId}");
         using var routed = await Write(sup, report.CaseId, "route", assessed.GetProperty("version").GetString()!,
-            Guid.NewGuid().ToString(), new { report.ReportId, route.ProjectId, route.RouteId,
-                EvaluationVersion = assessed.GetProperty("evaluationVersion").GetString() });
+            Guid.NewGuid().ToString(), new
+            {
+                report.ReportId,
+                route.ProjectId,
+                route.RouteId,
+                EvaluationVersion = assessed.GetProperty("evaluationVersion").GetString()
+            });
         Assert.Equal(HttpStatusCode.OK, routed.StatusCode);
         var url = $"/api/v1/cases/{report.CaseId}/verification";
         var initial = await Get(pm, url);
@@ -364,8 +376,13 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         Assert.Empty(await db.Set<CasePublication>().Where(p => EF.Property<Guid>(p, "CaseId") == report.CaseId).ToArrayAsync());
         // FIELD evidence belongs to the internal conclusion. Reporter updates do not grant access to Crew files.
         var caseVersion = (await Get(pm, $"/api/v1/cases/{report.CaseId}")).GetProperty("version").GetString()!;
-        var publication = new { reportIds = new[] { report.ReportId }, defectIds = Array.Empty<Guid>(),
-            evidenceIds = Array.Empty<Guid>(), summary = "No road defect was found at the reported point." };
+        var publication = new
+        {
+            reportIds = new[] { report.ReportId },
+            defectIds = Array.Empty<Guid>(),
+            evidenceIds = Array.Empty<Guid>(),
+            summary = "No road defect was found at the reported point."
+        };
         using var hidden = await Write(pm, report.CaseId, "publications", caseVersion, Guid.NewGuid().ToString(),
             publication with { evidenceIds = evidenceIds });
         Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
@@ -394,8 +411,13 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         var assessed = await Get(sup, $"/api/v1/cases/{source.CaseId}/routing?reportId={source.ReportId}");
         Assert.DoesNotContain(assessed.GetProperty("candidates").EnumerateArray(), c => c.GetProperty("eligible").GetBoolean());
         using var response = await Write(sup, source.CaseId, "route", assessed.GetProperty("version").GetString()!,
-            Guid.NewGuid().ToString(), new { source.ReportId, route.ProjectId, route.RouteId,
-                evaluationVersion = assessed.GetProperty("evaluationVersion").GetString() });
+            Guid.NewGuid().ToString(), new
+            {
+                source.ReportId,
+                route.ProjectId,
+                route.RouteId,
+                evaluationVersion = assessed.GetProperty("evaluationVersion").GetString()
+            });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("gps_invalid", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
@@ -416,8 +438,13 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         {
             var assessed = await Get(sup, $"/api/v1/cases/{report.CaseId}/routing?reportId={report.ReportId}");
             using var assigned = await Write(sup, report.CaseId, "route", assessed.GetProperty("version").GetString()!,
-                Guid.NewGuid().ToString(), new { report.ReportId, route.ProjectId, route.RouteId,
-                    evaluationVersion = assessed.GetProperty("evaluationVersion").GetString() });
+                Guid.NewGuid().ToString(), new
+                {
+                    report.ReportId,
+                    route.ProjectId,
+                    route.RouteId,
+                    evaluationVersion = assessed.GetProperty("evaluationVersion").GetString()
+                });
             Assert.Equal(HttpStatusCode.OK, assigned.StatusCode);
             return (await Get(pm, $"/api/v1/cases/{report.CaseId}")).GetProperty("version").GetString()!;
         }
@@ -476,8 +503,13 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         var assessment = await Get(client, $"/api/v1/cases/{source.CaseId}/routing?reportId={source.ReportId}");
         var version = assessment.GetProperty("version").GetString()!;
         using var response = await Write(client, source.CaseId, "route", version, Guid.NewGuid().ToString(),
-            new { reportId = source.ReportId, projectId = route.ProjectId, routeId = route.RouteId,
-                evaluationVersion = assessment.GetProperty("evaluationVersion").GetString() });
+            new
+            {
+                reportId = source.ReportId,
+                projectId = route.ProjectId,
+                routeId = route.RouteId,
+                evaluationVersion = assessment.GetProperty("evaluationVersion").GetString()
+            });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("gps_invalid", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
         await using var db = sql.CreateDbContext();
@@ -500,7 +532,9 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         var version = assessment.GetProperty("version").GetString()!;
         var body = new
         {
-            reportId = source.ReportId, projectId = target.ProjectId, routeId = target.RouteId,
+            reportId = source.ReportId,
+            projectId = target.ProjectId,
+            routeId = target.RouteId,
             evaluationVersion = assessment.GetProperty("evaluationVersion").GetString()
         };
 
@@ -563,7 +597,9 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         using var assigned = await Write(client, eligible.CaseId, "route", assessment.GetProperty("version").GetString()!,
             Guid.NewGuid().ToString(), new
             {
-                reportId = eligible.ReportId, projectId = route.ProjectId, routeId = route.RouteId,
+                reportId = eligible.ReportId,
+                projectId = route.ProjectId,
+                routeId = route.RouteId,
                 evaluationVersion = assessment.GetProperty("evaluationVersion").GetString()
             });
         Assert.Equal(HttpStatusCode.OK, assigned.StatusCode);
@@ -810,8 +846,13 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
             })).StatusCode);
         var assessment = await Get(client, $"/api/v1/cases/{source.CaseId}/routing?reportId={source.ReportId}");
         var assigned = await Write(client, source.CaseId, "route", version, Guid.NewGuid().ToString(),
-            new { projectId = route.ProjectId, reportId = source.ReportId, routeId = route.RouteId,
-                evaluationVersion = assessment.GetProperty("evaluationVersion").GetString() });
+            new
+            {
+                projectId = route.ProjectId,
+                reportId = source.ReportId,
+                routeId = route.RouteId,
+                evaluationVersion = assessment.GetProperty("evaluationVersion").GetString()
+            });
         Assert.True(assigned.StatusCode == HttpStatusCode.OK, await assigned.Content.ReadAsStringAsync());
         using var manager = await WebCookieTestClient.Login(factory, pm.Email!);
         var updated = (await assigned.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetString()!;

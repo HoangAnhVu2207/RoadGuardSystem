@@ -70,8 +70,11 @@ public sealed partial class DefectWorkflowService
         var type = request.Classification?.DefectTypeCode;
         var severity = request.Classification?.Severity switch
         {
-            "LOW" => DefectSeverity.Low, "MEDIUM" => DefectSeverity.Medium,
-            "HIGH" => DefectSeverity.High, "CRITICAL" => DefectSeverity.Critical, _ => DefectSeverity.Unknown
+            "LOW" => DefectSeverity.Low,
+            "MEDIUM" => DefectSeverity.Medium,
+            "HIGH" => DefectSeverity.High,
+            "CRITICAL" => DefectSeverity.Critical,
+            _ => DefectSeverity.Unknown
         };
         if (project == Guid.Empty || route == Guid.Empty || !ValidReason(request.Reason) ||
             request.SourceIds is not { Length: > 0 } || !ValidEvidence(request.SourceIds) ||

@@ -69,16 +69,23 @@ public sealed class CrewMeasurementResultHttpTests(AuthenticationSqlServerFixtur
             SELECT JSON_VALUE(ResultJson, '$.measurements.volumeM3') AS [Value] FROM dbo.CrewTaskResults WHERE Id={resultId}
             """).SingleAsync();
         Assert.Equal("0.007500000", stored);
-        var wrongCode = await Batch(crew, seed, Guid.NewGuid(), new { clientResultId = ids[2], kind = "OBSERVATION",
-            defectId = defects[2], code = "LONGITUDINAL_CRACK", before = evidence[2],
-            measurements = new { lengthM = "1", maxOpeningMm = "2" } });
+        var wrongCode = await Batch(crew, seed, Guid.NewGuid(), new
+        {
+            clientResultId = ids[2],
+            kind = "OBSERVATION",
+            defectId = defects[2],
+            code = "LONGITUDINAL_CRACK",
+            before = evidence[2],
+            measurements = new { lengthM = "1", maxOpeningMm = "2" }
+        });
         var codeIssue = Assert.Single(wrongCode.GetProperty("receipts")[0].GetProperty("issues").EnumerateArray());
         Assert.Equal("type_mismatch", codeIssue.GetProperty("reason").GetString());
         var repaired = await Batch(crew, seed, Guid.NewGuid(), Observation(ids[2], evidence[2], defects[2], complete));
         Assert.Equal("ACCEPTED", repaired.GetProperty("receipts")[0].GetProperty("status").GetString());
         var updatedProgress = await crew.GetFromJsonAsync<JsonElement>(path + "/progress");
         Assert.Empty(updatedProgress.GetProperty("pendingDefectIds").EnumerateArray());
-        var finish = completion with {
+        var finish = completion with
+        {
             FinishedAt = DateTimeOffset.UtcNow,
             ResultIds = updatedProgress.GetProperty("receivedIds").EnumerateArray().Select(row => row.GetGuid()).ToArray()
         };
@@ -134,8 +141,15 @@ public sealed class CrewMeasurementResultHttpTests(AuthenticationSqlServerFixtur
         foreach (var (code, measurements, _, _) in cases)
         {
             var id = Guid.NewGuid();
-            entries.Add(new { clientResultId = id, kind = "OBSERVATION", code, localDefectId = Guid.NewGuid(),
-                before = await Photos(db, seed, id), measurements });
+            entries.Add(new
+            {
+                clientResultId = id,
+                kind = "OBSERVATION",
+                code,
+                localDefectId = Guid.NewGuid(),
+                before = await Photos(db, seed, id),
+                measurements
+            });
         }
         var batch = await Batch(crew, seed, Guid.NewGuid(), entries.ToArray());
         var receipts = batch.GetProperty("receipts");
@@ -164,17 +178,30 @@ public sealed class CrewMeasurementResultHttpTests(AuthenticationSqlServerFixtur
         new { code = "REPAIR_PATCH", requiredFields = Array.Empty<string>(), units = new { }, ruleVersion = 1 }
     ];
     private static object Observation(Guid id, CrewResultPhotoInput[] before, Guid? defectId = null, object? measurements = null) =>
-        new { clientResultId = id, kind = "OBSERVATION", defectId, localDefectId = defectId is null ? Guid.NewGuid() : (Guid?)null,
-            code = "POTHOLE", before, measurements };
+        new
+        {
+            clientResultId = id,
+            kind = "OBSERVATION",
+            defectId,
+            localDefectId = defectId is null ? Guid.NewGuid() : (Guid?)null,
+            code = "POTHOLE",
+            before,
+            measurements
+        };
 
     private static async Task<CrewResultPhotoInput[]> Photos(RoadGuardDbContext db, Seed seed, Guid id)
     {
         var photos = new CrewResultPhotoInput[3];
         for (var i = 0; i < photos.Length; ++i)
         {
-            photos[i] = await SeedUploadProofAsync(db, seed, seed.Capture with { ClientResultId = id,
-                OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(), Purpose = "BEFORE",
-                ChecksumSha256 = new string((char)('1' + i), 64) }, UploadSessionStatus.Verified);
+            photos[i] = await SeedUploadProofAsync(db, seed, seed.Capture with
+            {
+                ClientResultId = id,
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
+                Purpose = "BEFORE",
+                ChecksumSha256 = new string((char)('1' + i), 64)
+            }, UploadSessionStatus.Verified);
         }
 
         return photos;
@@ -185,8 +212,16 @@ public sealed class CrewMeasurementResultHttpTests(AuthenticationSqlServerFixtur
     private static Task<JsonElement> Batch(HttpClient crew, Seed seed, Guid batchId, params object[] entries)
     {
         var capture = seed.Capture;
-        return Post(crew, Path(seed) + "/result-batches", new { capture.AssignmentId, capture.DeviceId, capture.SnapshotId,
-            capture.RevisionId, capture.TimeAnchorId, batchId, entries }, HttpStatusCode.OK);
+        return Post(crew, Path(seed) + "/result-batches", new
+        {
+            capture.AssignmentId,
+            capture.DeviceId,
+            capture.SnapshotId,
+            capture.RevisionId,
+            capture.TimeAnchorId,
+            batchId,
+            entries
+        }, HttpStatusCode.OK);
     }
 
     private static async Task<JsonElement> Post(HttpClient crew, string path, object input, HttpStatusCode expected, string? tag = null)

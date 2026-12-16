@@ -52,9 +52,17 @@ public sealed partial class FieldInspectionWorkflowRepository
 
         var task = new CrewTaskRow
         {
-            Id = Guid.NewGuid(), ProjectId = project, RouteId = input.RouteId, Kind = input.Kind, State = "DRAFT",
-            EndsAt = input.EndsAt, CreatedAt = now, CreatedBy = command.ActorId, Version = 1,
-            RouteSnapshot = JsonSerializer.Serialize(route, Json), WorkScope = JsonSerializer.Serialize(scope, Json)
+            Id = Guid.NewGuid(),
+            ProjectId = project,
+            RouteId = input.RouteId,
+            Kind = input.Kind,
+            State = "DRAFT",
+            EndsAt = input.EndsAt,
+            CreatedAt = now,
+            CreatedBy = command.ActorId,
+            Version = 1,
+            RouteSnapshot = JsonSerializer.Serialize(route, Json),
+            WorkScope = JsonSerializer.Serialize(scope, Json)
         };
 
         await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -138,8 +146,16 @@ public sealed partial class FieldInspectionWorkflowRepository
                         """, ct) != 1)
                     Deny(409, "round_deadline_conflict");
                 detail = JsonSerializer.Serialize(new { previousEndsAt, task.EndsAt, reason }, Json);
-                output = new { TaskId = task.Id, task.EndsAt, PreviousEndsAt = previousEndsAt, task.TransferCount,
-                    task.RevisionId, RouteReleased = false, Version = task.Tag };
+                output = new
+                {
+                    TaskId = task.Id,
+                    task.EndsAt,
+                    PreviousEndsAt = previousEndsAt,
+                    task.TransferCount,
+                    task.RevisionId,
+                    RouteReleased = false,
+                    Version = task.Tag
+                };
                 break;
 
             default: Deny(422, "validation_error"); break;

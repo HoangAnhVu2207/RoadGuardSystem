@@ -34,16 +34,16 @@ public sealed class LocalAccountRosterTests(AuthenticationSqlServerFixture sql) 
         Assert.False(await db.Defects.AnyAsync());
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
         foreach (var (role, emails) in roster)
-        foreach (var email in emails)
-        {
-            var expected = UserRoleCodeExtensions.FromDbCode(role);
-            Assert.Equal(expected, (await db.Users.AsNoTracking().SingleAsync(x => x.Email == email)).RoleCode);
-            using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
-            var web = expected is UserRoleCode.Supervisor or UserRoleCode.ProjectManager;
-            if (web) await WebCookieTestClient.RefreshCsrf(client);
-            using var response = await client.PostAsJsonAsync(web ? "/api/v1/auth/web/login" : "/api/v1/auth/login",
-                new { email, password });
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        }
+            foreach (var email in emails)
+            {
+                var expected = UserRoleCodeExtensions.FromDbCode(role);
+                Assert.Equal(expected, (await db.Users.AsNoTracking().SingleAsync(x => x.Email == email)).RoleCode);
+                using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+                var web = expected is UserRoleCode.Supervisor or UserRoleCode.ProjectManager;
+                if (web) await WebCookieTestClient.RefreshCsrf(client);
+                using var response = await client.PostAsJsonAsync(web ? "/api/v1/auth/web/login" : "/api/v1/auth/login",
+                    new { email, password });
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            }
     }
 }

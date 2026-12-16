@@ -53,8 +53,13 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
         await AssertProblemAsync(unauthorized, HttpStatusCode.BadRequest, "offline_signature_invalid");
         var wrongOrigin = Guid.NewGuid();
         var wrongDeclaration = declaration with { CaptureOriginId = Guid.NewGuid(), Round = 2 };
-        var wrongRound = operation with { OriginId = wrongOrigin, EffectId = wrongOrigin, CrewCapture = wrongDeclaration,
-            CorePayloadHash = OfflineWorkflowEngine.CrewCaptureCoreHash(wrongDeclaration) };
+        var wrongRound = operation with
+        {
+            OriginId = wrongOrigin,
+            EffectId = wrongOrigin,
+            CrewCapture = wrongDeclaration,
+            CorePayloadHash = OfflineWorkflowEngine.CrewCaptureCoreHash(wrongDeclaration)
+        };
         using var partial = await PostAsync(client, sync, Signed(Guid.NewGuid(), operation, wrongRound), Guid.NewGuid());
         await AssertProblemAsync(partial, HttpStatusCode.UnprocessableEntity, "invalid_origin");
         Assert.Equal(0, await CountSourcesAsync(db, seed.Project));
@@ -76,8 +81,11 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
         Assert.Equal(1, await CountSourcesAsync(db, seed.Project));
 
         var changed = declaration with { ChecksumSha256 = new string('b', 64) };
-        var conflicting = Signed(Guid.NewGuid(), operation with { CrewCapture = changed,
-            CorePayloadHash = OfflineWorkflowEngine.CrewCaptureCoreHash(changed) });
+        var conflicting = Signed(Guid.NewGuid(), operation with
+        {
+            CrewCapture = changed,
+            CorePayloadHash = OfflineWorkflowEngine.CrewCaptureCoreHash(changed)
+        });
         using var conflict = await PostAsync(client, sync, conflicting, Guid.NewGuid());
         await AssertProblemAsync(conflict, HttpStatusCode.Conflict, "origin_content_conflict");
 
@@ -119,8 +127,14 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
         var admissionPath = root + $"/crew-tasks/{seed.Task}/capture-admissions";
 
         CrewTaskCaptureAdmissionInput Input(Guid id, DateTimeOffset at) =>
-            seed.Capture with { ClientResultId = id, OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(),
-                Purpose = "CURRENT_CONDITION", CapturedAt = at };
+            seed.Capture with
+            {
+                ClientResultId = id,
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
+                Purpose = "CURRENT_CONDITION",
+                CapturedAt = at
+            };
 
         Task<HttpResponseMessage> SubmitSourceAsync(CrewTaskCaptureAdmissionInput input)
         {
@@ -149,8 +163,16 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
         using var admitted = await PostAsync(crew, admissionPath, current, admissionKey);
         var receipt = await ReadBodyAsync(admitted, HttpStatusCode.Created);
 
-        var upload = new { purpose = "CURRENT_CONDITION", projectId = seed.Project, targetId = seed.Task,
-            fileName = "current.png", mediaType = "image/png", sizeBytes = 1024, checksumSha256 = current.ChecksumSha256 };
+        var upload = new
+        {
+            purpose = "CURRENT_CONDITION",
+            projectId = seed.Project,
+            targetId = seed.Task,
+            fileName = "current.png",
+            mediaType = "image/png",
+            sizeBytes = 1024,
+            checksumSha256 = current.ChecksumSha256
+        };
         var offlineUpload = new { admissionId = receipt.GetProperty("admissionId").GetGuid(), current.CaptureOriginId, upload };
         using var direct = await PostAsync(crew, "/api/v1/uploads", upload, Guid.NewGuid());
         await AssertProblemAsync(direct, HttpStatusCode.Forbidden, "access_forbidden");
@@ -254,8 +276,16 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
             await ReadBodyAsync(sync, HttpStatusCode.OK);
             using var admitted = await PostAsync(crew, task + "/capture-admissions", capture, Guid.NewGuid());
             var receipt = await ReadBodyAsync(admitted, HttpStatusCode.Created);
-            var upload = new { purpose = "BEFORE", projectId = seed.Project, targetId = seed.Task, fileName = "site.png",
-                mediaType = "image/png", sizeBytes = bytes.Length, checksumSha256 = hash };
+            var upload = new
+            {
+                purpose = "BEFORE",
+                projectId = seed.Project,
+                targetId = seed.Task,
+                fileName = "site.png",
+                mediaType = "image/png",
+                sizeBytes = bytes.Length,
+                checksumSha256 = hash
+            };
             var uploadRequest = new { admissionId = receipt.GetProperty("admissionId").GetGuid(), capture.CaptureOriginId, upload };
             const string create = "/api/v1/offline/uploads";
             using var badUpload = await PostAsync(crew, create,
@@ -296,8 +326,11 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
             var metadata = await crew.GetFromJsonAsync<JsonElement>(uploadPath);
             using var complete = new HttpRequestMessage(HttpMethod.Post, uploadPath + "/complete")
             {
-                Content = JsonContent.Create(new { parts = new[] { new { partNumber = 1, eTag = put.Headers.ETag!.Tag } },
-                    checksumSha256 = hash })
+                Content = JsonContent.Create(new
+                {
+                    parts = new[] { new { partNumber = 1, eTag = put.Headers.ETag!.Tag } },
+                    checksumSha256 = hash
+                })
             };
             complete.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
             complete.Headers.TryAddWithoutValidation("If-Match", metadata.GetProperty("version").GetString());
@@ -316,7 +349,12 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
         var c = captured;
         var report = new
         {
-            c.AssignmentId, c.DeviceId, c.SnapshotId, c.RevisionId, c.TimeAnchorId, batchId = Guid.NewGuid(),
+            c.AssignmentId,
+            c.DeviceId,
+            c.SnapshotId,
+            c.RevisionId,
+            c.TimeAnchorId,
+            batchId = Guid.NewGuid(),
             entries = new[] { new { c.ClientResultId, kind = "OBSERVATION", localDefectId = Guid.NewGuid(), code = "POTHOLE",
                 point = new { position.latitude, position.longitude, position.accuracyMeters, c.CapturedAt },
                 before = photos, outcome = "OBSERVED" } }
@@ -452,18 +490,26 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
         {
             before[index] = await SeedUploadProofAsync(db, seed, capture with
             {
-                OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(), ChecksumSha256 = new string((char)('1' + index), 64)
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
+                ChecksumSha256 = new string((char)('1' + index), 64)
             }, UploadSessionStatus.Verified);
             pendingBefore[index] = await SeedUploadProofAsync(db, seed, capture with
             {
-                OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(), ClientResultId = pendingId,
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
+                ClientResultId = pendingId,
                 ChecksumSha256 = new string((char)('a' + index), 64)
             }, UploadSessionStatus.Verifying);
         }
 
         var batch = new
         {
-            capture.AssignmentId, capture.DeviceId, capture.SnapshotId, capture.RevisionId, capture.TimeAnchorId,
+            capture.AssignmentId,
+            capture.DeviceId,
+            capture.SnapshotId,
+            capture.RevisionId,
+            capture.TimeAnchorId,
             batchId = Guid.NewGuid(),
             entries = new[]
             {
@@ -555,13 +601,18 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
         {
             before[index] = await SeedUploadProofAsync(db, seed, capture with
             {
-                OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(), CapturedAt = start.AddSeconds(-index),
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
+                CapturedAt = start.AddSeconds(-index),
                 ChecksumSha256 = new string((char)('1' + index), 64)
             }, UploadSessionStatus.Verified);
             after[index] = await SeedUploadProofAsync(db, seed, capture with
             {
-                OriginId = Guid.NewGuid(), CaptureOriginId = Guid.NewGuid(), CapturedAt = finish.AddSeconds(-index),
-                ChecksumSha256 = new string((char)('4' + index), 64), Purpose = "AFTER"
+                OriginId = Guid.NewGuid(),
+                CaptureOriginId = Guid.NewGuid(),
+                CapturedAt = finish.AddSeconds(-index),
+                ChecksumSha256 = new string((char)('4' + index), 64),
+                Purpose = "AFTER"
             }, UploadSessionStatus.Verified, hasGps: false);
         }
 
@@ -572,7 +623,11 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
         var task = root + $"/crew-tasks/{seed.Task}";
         var batch = new
         {
-            capture.AssignmentId, capture.DeviceId, capture.SnapshotId, capture.RevisionId, capture.TimeAnchorId,
+            capture.AssignmentId,
+            capture.DeviceId,
+            capture.SnapshotId,
+            capture.RevisionId,
+            capture.TimeAnchorId,
             batchId = Guid.NewGuid(),
             entries = new[]
             {
@@ -645,8 +700,12 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
         db.AddRange(project, ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), project.Id, manager.Id, new DateOnly(2000, 1, 1)),
             new ProjectMember
             {
-                Id = Guid.NewGuid(), ProjectId = project.Id, UserId = crew.Id, RoleCode = UserRoleCode.RepairCrew,
-                Status = ProjectMemberStatus.Active, ValidFrom = new(2000, 1, 1)
+                Id = Guid.NewGuid(),
+                ProjectId = project.Id,
+                UserId = crew.Id,
+                RoleCode = UserRoleCode.RepairCrew,
+                Status = ProjectMemberStatus.Active,
+                ValidFrom = new(2000, 1, 1)
             }, registration);
         await db.SaveChangesAsync();
 
@@ -660,12 +719,17 @@ public sealed class CrewCaptureAdmissionHttpTests(AuthenticationSqlServerFixture
         var methods = "[]";
         var routeJson = JsonSerializer.Serialize(new
         {
-            routeId = route, geometryVersion = "m31", centerline = new[] { new[] { 106.7, 10.77 }, new[] { 106.702, 10.77 } },
-            sections = Array.Empty<object>(), warrantyEndsAt = now.AddDays(5)
+            routeId = route,
+            geometryVersion = "m31",
+            centerline = new[] { new[] { 106.7, 10.77 }, new[] { 106.702, 10.77 } },
+            sections = Array.Empty<object>(),
+            warrantyEndsAt = now.AddDays(5)
         });
         var scopeJson = JsonSerializer.Serialize(new
         {
-            defects = Array.Empty<object>(), targets = Array.Empty<object>(), evidence = Array.Empty<object>()
+            defects = Array.Empty<object>(),
+            targets = Array.Empty<object>(),
+            evidence = Array.Empty<object>()
         });
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO dbo.CrewTaskRoutes (ProjectId, Id, GeometryVersion, Centerline, WarrantyEndsAt)

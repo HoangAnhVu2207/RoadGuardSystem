@@ -30,7 +30,10 @@ public sealed class DroneClipGpsCoordinator
         probe = new(options.FfprobePath, restrictToMp4: true);
         extractor = new(new AiWorkerRuntimeOptions
         {
-            TempRoot = spool, FfprobePath = options.FfprobePath, FfmpegPath = options.FfmpegPath, OperationTimeout = WorkLimit
+            TempRoot = spool,
+            FfprobePath = options.FfprobePath,
+            FfmpegPath = options.FfmpegPath,
+            OperationTimeout = WorkLimit
         });
     }
 

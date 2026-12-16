@@ -354,10 +354,13 @@ public sealed class CrewTaskRouteHttpTests(AuthenticationSqlServerFixture sql)
         Assert.Equal(await created.Content.ReadAsStringAsync(), await replay.Content.ReadAsStringAsync());
         Assert.Equal(etag, replay.Headers.ETag?.Tag);
         Assert.Equal(HttpStatusCode.Conflict, (await Write(pm, HttpMethod.Post, path, changed, key)).StatusCode);
-        var reverse = new { sections = new[] {
+        var reverse = new
+        {
+            sections = new[] {
             new { right.roadSectionId, right.roadSectionVersionId, right.segmentSetId, reverseSection = true },
             new { left.roadSectionId, left.roadSectionVersionId, left.segmentSetId, reverseSection = true }
-        } };
+        }
+        };
         Assert.Equal(HttpStatusCode.Conflict, (await Write(pm, HttpMethod.Post, path, reverse, Guid.NewGuid().ToString())).StatusCode);
         var routePath = RouteUrl(project, id);
         Assert.Equal(HttpStatusCode.PreconditionFailed,
@@ -435,8 +438,13 @@ public sealed class CrewTaskRouteHttpTests(AuthenticationSqlServerFixture sql)
 
     private static ProjectMember Membership(Guid project, ApplicationUser user, DateOnly? through = null) => new()
     {
-        Id = Guid.NewGuid(), ProjectId = project, UserId = user.Id, RoleCode = user.RoleCode,
-        Status = ProjectMemberStatus.Active, ValidFrom = Since, ValidTo = through
+        Id = Guid.NewGuid(),
+        ProjectId = project,
+        UserId = user.Id,
+        RoleCode = user.RoleCode,
+        Status = ProjectMemberStatus.Active,
+        ValidFrom = Since,
+        ValidTo = through
     };
 
     private static string RouteUrl(Guid project, Guid route) => $"/api/v1/projects/{project}/routes/{route}";

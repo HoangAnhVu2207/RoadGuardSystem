@@ -115,13 +115,22 @@ public sealed class H6NotificationOperationsHttpTests(AuthenticationSqlServerFix
         var secret = Project.Create(Guid.NewGuid(), "INBOX-" + Guid.NewGuid().ToString("N"), "Đường Đặng ngoài quyền", null, null, null, null, now);
         var membership = new ProjectMember
         {
-            Id = Guid.NewGuid(), ProjectId = project.Id, UserId = owner.Id, RoleCode = UserRoleCode.ProjectManager,
-            Status = ProjectMemberStatus.Active, ValidFrom = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-1), IsPrimary = true
+            Id = Guid.NewGuid(),
+            ProjectId = project.Id,
+            UserId = owner.Id,
+            RoleCode = UserRoleCode.ProjectManager,
+            Status = ProjectMemberStatus.Active,
+            ValidFrom = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-1),
+            IsPrimary = true
         };
         var teammate = new ProjectMember
         {
-            Id = Guid.NewGuid(), ProjectId = project.Id, UserId = other.Id, RoleCode = UserRoleCode.ProjectManager,
-            Status = ProjectMemberStatus.Active, ValidFrom = membership.ValidFrom
+            Id = Guid.NewGuid(),
+            ProjectId = project.Id,
+            UserId = other.Id,
+            RoleCode = UserRoleCode.ProjectManager,
+            Status = ProjectMemberStatus.Active,
+            ValidFrom = membership.ValidFrom
         };
         Notification Notice(Guid recipient, Guid source, string message, int hours) =>
             Notification.Create(Guid.NewGuid(), recipient, "Project", source, "SEARCH_" + Guid.NewGuid().ToString("N"),

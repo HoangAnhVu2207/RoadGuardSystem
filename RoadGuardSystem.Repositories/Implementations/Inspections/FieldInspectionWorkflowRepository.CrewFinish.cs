@@ -30,7 +30,8 @@ public sealed partial class FieldInspectionWorkflowRepository
         var nextRound = normalRound is not null && round < task.Round ? round + 1 : (int?)null;
         return new(200, Value: new
         {
-            TaskId = task.Id, ReceivedIds = rows.Select(row => row.Id).Concat(concluded.Select(row => row.Id)).ToArray(),
+            TaskId = task.Id,
+            ReceivedIds = rows.Select(row => row.Id).Concat(concluded.Select(row => row.Id)).ToArray(),
             PendingDefectIds = pending is null ? MissingCrewDefects(scope, rows, concluded) :
                 pending.Where(item => item.Kind == "NORMAL").Select(item => item.DefectId).ToArray(),
             PendingVerificationTargetIds = task.Kind == "FIELD" ? MissingCrewTargets(scope, rows, concluded) :
@@ -40,15 +41,20 @@ public sealed partial class FieldInspectionWorkflowRepository
                 .Select(item => item.DefectId).ToArray() ?? [],
             Submitted = normalRound is null ? task.Status is CrewTaskState.Completed or CrewTaskState.Submitted :
                 normalRound.Row.SubmittedAt.HasValue,
-            Version = task.Tag, NextRound = nextRound, NextEndsAt = nextRound.HasValue ? normalRound!.Row.NextDueAt : null,
+            Version = task.Tag,
+            NextRound = nextRound,
+            NextEndsAt = nextRound.HasValue ? normalRound!.Row.NextDueAt : null,
             RouteReleased = task.Status == CrewTaskState.Completed,
             RoundDueAt = normalRound?.Row.DueAt ?? task.EndsAt,
             Timing = normalRound?.Row.Timing is { } timing ? Decode<CrewResultTiming>(timing) : null,
             History = rows.Select(row => new { ResultId = row.Id, Timing = ExistingCrewReceipt(row).Timing }),
             Incidents = incidents.Select(row => CrewIncidentView(row, command.Role, task.Status == CrewTaskState.Accepted && round == task.Round)),
-            task.AssignmentId, Round = round, Batches = batchRows.Select(b => new
+            task.AssignmentId,
+            Round = round,
+            Batches = batchRows.Select(b => new
             {
-                b.BatchId, Decode<CrewBatchView>(b.Outcome).Receipts
+                b.BatchId,
+                Decode<CrewBatchView>(b.Outcome).Receipts
             })
         }, Version: task.Tag);
     }

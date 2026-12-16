@@ -28,8 +28,12 @@ public sealed class CrewResultReviewHttpTests(AuthenticationSqlServerFixture sql
         var secondManager = await sql.CreateUserAsync($"result-pm-{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
         db.Add(new ProjectMember
         {
-            Id = Guid.NewGuid(), ProjectId = source.Project, UserId = secondManager.Id,
-            RoleCode = UserRoleCode.ProjectManager, Status = ProjectMemberStatus.Active, ValidFrom = new(2000, 1, 1)
+            Id = Guid.NewGuid(),
+            ProjectId = source.Project,
+            UserId = secondManager.Id,
+            RoleCode = UserRoleCode.ProjectManager,
+            Status = ProjectMemberStatus.Active,
+            ValidFrom = new(2000, 1, 1)
         });
         await db.SaveChangesAsync();
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
@@ -242,7 +246,7 @@ public sealed class CrewResultReviewHttpTests(AuthenticationSqlServerFixture sql
             db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT dbo.CrewTaskResults (Id, ProjectId, TaskId, AssignmentId, Round, ClientResultId, PayloadHash, DefectId,
                     LocalDefectId, PointId, Kind, ResultJson, State, Severity, ReceivedAt)
-                    VALUES ({id},{source.Project},{task},{assignment},1,{Guid.NewGuid()},{new string('a',64)},{defectId},
+                    VALUES ({id},{source.Project},{task},{assignment},1,{Guid.NewGuid()},{new string('a', 64)},{defectId},
                         {localDefectId},{pointId},{kind},{payload},{state},{severity},{now});
                 """);
     }
@@ -261,7 +265,9 @@ public sealed class CrewResultReviewHttpTests(AuthenticationSqlServerFixture sql
     {
         var input = new
         {
-            kind = "FIELD", routeId = route, defectIds = Array.Empty<Guid>(),
+            kind = "FIELD",
+            routeId = route,
+            defectIds = Array.Empty<Guid>(),
             verificationTargets = new[] { new { pointId = point, sourceResultId = result } },
             endsAt = DateTimeOffset.UtcNow.AddDays(1)
         };

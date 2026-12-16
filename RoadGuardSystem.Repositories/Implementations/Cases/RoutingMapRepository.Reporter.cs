@@ -32,7 +32,8 @@ public sealed partial class RoutingMapRepository
                 query = (from row in query
                          where !db.Set<ReporterSupplementRequest>().Any(request =>
                              request.ReportId == row.ReportId && request.FulfilledAt == null)
-                         orderby row.Id select row);
+                         orderby row.Id
+                         select row);
             var rows = await query.Take(limit + 1).ToArrayAsync(token);
             var page = rows.Take(limit).ToArray();
             var reportIds = page.Select(row => row.ReportId).ToArray();
@@ -126,10 +127,17 @@ public sealed partial class RoutingMapRepository
         foreach (var current in pins)
             db.Add(new ReporterVerificationPoint
             {
-                Id = Guid.NewGuid(), CaseId = caseId, ReportId = current.ReportId, ProjectId = input.ProjectId,
-                RoadSectionVersionId = route.Id, ReportVersion = current.ReportVersion, EvidenceId = current.EvidenceId!.Value,
-                Latitude = current.Latitude!.Value, Longitude = current.Longitude!.Value,
-                AccuracyMeters = current.AccuracyMeters!.Value, CreatedAt = now
+                Id = Guid.NewGuid(),
+                CaseId = caseId,
+                ReportId = current.ReportId,
+                ProjectId = input.ProjectId,
+                RoadSectionVersionId = route.Id,
+                ReportVersion = current.ReportVersion,
+                EvidenceId = current.EvidenceId!.Value,
+                Latitude = current.Latitude!.Value,
+                Longitude = current.Longitude!.Value,
+                AccuracyMeters = current.AccuracyMeters!.Value,
+                CreatedAt = now
             });
         const string reason = "Supervisor selected the route after location validation.";
         incident.AssignProject(input.ProjectId, reason, now);

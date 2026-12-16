@@ -76,8 +76,12 @@ public sealed partial class FieldInspectionWorkflowRepository
                 anchor.Evidence.Any(photo => !scope.Evidence.Contains(photo)))) Deny(409, "source_changed");
             db.Add(new ReporterFieldSource
             {
-                Id = Guid.NewGuid(), PointId = target.PointId, RouteId = task.RouteId, TaskId = task.Id,
-                AssignmentId = task.AssignmentId!.Value, Round = task.Round
+                Id = Guid.NewGuid(),
+                PointId = target.PointId,
+                RouteId = task.RouteId,
+                TaskId = task.Id,
+                AssignmentId = task.AssignmentId!.Value,
+                Round = task.Round
             });
         }
         await db.SaveChangesAsync(ct);

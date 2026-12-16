@@ -211,8 +211,15 @@ public sealed class B6DroneWorkerTests(AuthenticationSqlServerFixture sql) : ICl
         var file = Guid.NewGuid();
         var objectKey = $"uploads/{file:N}";
         db.AddRange(project, device, StoredFile.Create(file, objectKey, "b6.mp4", "video/mp4", bytes, hash, user.Id, Now, null));
-        db.Add(new ProjectMember { Id = Guid.NewGuid(), ProjectId = project.Id, UserId = user.Id,
-            RoleCode = user.RoleCode, Status = ProjectMemberStatus.Active, ValidFrom = new(2020, 1, 1) });
+        db.Add(new ProjectMember
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = project.Id,
+            UserId = user.Id,
+            RoleCode = user.RoleCode,
+            Status = ProjectMemberStatus.Active,
+            ValidFrom = new(2020, 1, 1)
+        });
         await db.SaveChangesAsync(Ct);
         var upload = UploadSession.Create(Guid.NewGuid(), file, user.Id, objectKey, "SURVEY_VIDEO", "video/mp4", bytes, hash, 8 * 1024 * 1024, Now.AddDays(1));
         upload.StartUploading("b6-worker-upload", Now);

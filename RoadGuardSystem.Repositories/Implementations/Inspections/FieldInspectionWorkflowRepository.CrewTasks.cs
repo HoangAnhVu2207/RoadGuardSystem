@@ -45,9 +45,12 @@ public sealed partial class FieldInspectionWorkflowRepository
         public string Tag => CrewVersionTag(Version);
         public CrewTaskState Status => State switch
         {
-            "DRAFT" => CrewTaskState.Draft, "OFFERED" => CrewTaskState.Offered,
-            "AWAITING_REPLACEMENT" => CrewTaskState.AwaitingReplacement, "ACCEPTED" => CrewTaskState.Accepted,
-            "COMPLETED" => CrewTaskState.Completed, "SUBMITTED" => CrewTaskState.Submitted,
+            "DRAFT" => CrewTaskState.Draft,
+            "OFFERED" => CrewTaskState.Offered,
+            "AWAITING_REPLACEMENT" => CrewTaskState.AwaitingReplacement,
+            "ACCEPTED" => CrewTaskState.Accepted,
+            "COMPLETED" => CrewTaskState.Completed,
+            "SUBMITTED" => CrewTaskState.Submitted,
             _ => throw new InvalidOperationException("Unknown Crew task state.")
         };
     }
@@ -309,9 +312,19 @@ public sealed partial class FieldInspectionWorkflowRepository
 
     private static Dictionary<string, object?> CrewTaskView(CrewTaskRow task, UserRoleCode role) => new()
     {
-        ["taskId"] = task.Id, ["projectId"] = task.ProjectId, ["routeId"] = task.RouteId, ["kind"] = task.Kind,
-        ["state"] = task.State, ["assignmentId"] = task.AssignmentId, ["crewId"] = task.CrewId,
-        ["revisionId"] = task.RevisionId, ["assignedAt"] = task.AssignedAt, ["endsAt"] = task.EndsAt,
-        ["transferCount"] = task.TransferCount, ["version"] = task.Tag, ["actions"] = CrewActions(task, role), ["packageId"] = task.PackageId
+        ["taskId"] = task.Id,
+        ["projectId"] = task.ProjectId,
+        ["routeId"] = task.RouteId,
+        ["kind"] = task.Kind,
+        ["state"] = task.State,
+        ["assignmentId"] = task.AssignmentId,
+        ["crewId"] = task.CrewId,
+        ["revisionId"] = task.RevisionId,
+        ["assignedAt"] = task.AssignedAt,
+        ["endsAt"] = task.EndsAt,
+        ["transferCount"] = task.TransferCount,
+        ["version"] = task.Tag,
+        ["actions"] = CrewActions(task, role),
+        ["packageId"] = task.PackageId
     };
 }

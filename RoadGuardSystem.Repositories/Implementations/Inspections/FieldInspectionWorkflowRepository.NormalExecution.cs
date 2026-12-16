@@ -57,8 +57,12 @@ public sealed partial class FieldInspectionWorkflowRepository
         var rows = latest.Select(View).ToArray();
         return new(200, Value: new
         {
-            PackageId = package.Id, TaskId = task.Id, PlanRevisionId = package.CurrentRevisionId,
-            package.State, task.Round, Version = package.Tag,
+            PackageId = package.Id,
+            TaskId = task.Id,
+            PlanRevisionId = package.CurrentRevisionId,
+            package.State,
+            task.Round,
+            Version = package.Tag,
             SubmittedCount = latest.Count(item => item.ResultJson is not null),
             AcceptedCount = latest.Count(NormalLineAccepted),
             Total = latest.Length,
@@ -68,14 +72,22 @@ public sealed partial class FieldInspectionWorkflowRepository
             CanConfirm = supervisor && package.State == "DISPATCHED" && ready && latest.All(NormalLineAccepted),
             Rows = rows,
             History = history.Select(View).ToArray(),
-            Rounds = rounds.Select(value => new { value.Round, value.DueAt, value.NextDueAt, value.SubmittedAt,
-                Timing = value.Timing is null ? null : Decode<CrewResultTiming>(value.Timing) }).ToArray(),
+            Rounds = rounds.Select(value => new
+            {
+                value.Round,
+                value.DueAt,
+                value.NextDueAt,
+                value.SubmittedAt,
+                Timing = value.Timing is null ? null : Decode<CrewResultTiming>(value.Timing)
+            }).ToArray(),
             EvidenceRefs = rows.SelectMany(row => row.EvidenceRefs).Distinct().ToArray(),
             NextEndsAt = round.NextDueAt ?? (task.Round > 1 && round.SubmittedAt is null ? round.DueAt : null),
             RouteReleased = package.State == "CLOSED",
-            round.SubmittedAt, round.DueAt,
+            round.SubmittedAt,
+            round.DueAt,
             Timing = round.Timing is null ? null : Decode<CrewResultTiming>(round.Timing),
-            package.ClosedAt, package.ClosedBy
+            package.ClosedAt,
+            package.ClosedBy
         }, Version: package.Tag);
 
         NormalExecutionView View(NormalExecutionItem item)
@@ -180,9 +192,19 @@ public sealed partial class FieldInspectionWorkflowRepository
             await OpenNextNormalRoundAsync(command, task, active.Where(NeedsAnotherRound).ToArray(), deadline.DueAt!.Value, now, ct);
 
         await IncrementNormalExecutionVersionAsync(package, ct);
-        var facts = JsonSerializer.Serialize(new { packageId = package.Id, taskId = task.Id, round = item.Round,
-            attemptId = item.AttemptId, resultId = item.ResultId, defectId = item.DefectId, input.Decision,
-            previousEndsAt = round.NextDueAt, nextEndsAt = deadline.DueAt, roundOpened = opensRound }, Json);
+        var facts = JsonSerializer.Serialize(new
+        {
+            packageId = package.Id,
+            taskId = task.Id,
+            round = item.Round,
+            attemptId = item.AttemptId,
+            resultId = item.ResultId,
+            defectId = item.DefectId,
+            input.Decision,
+            previousEndsAt = round.NextDueAt,
+            nextEndsAt = deadline.DueAt,
+            roundOpened = opensRound
+        }, Json);
         db.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), command.ActorId, now, "normal_attempt_reviewed", "NormalRepairAttempt",
             item.AttemptId, null, facts, reason, "rc4.normal-execution", null,
             ["packageId", "taskId", "round", "attemptId", "resultId", "defectId", "decision", "previousEndsAt", "nextEndsAt", "roundOpened"]));
@@ -191,8 +213,13 @@ public sealed partial class FieldInspectionWorkflowRepository
         var tag = CrewVersionTag(version);
         return new(200, Value: new
         {
-            item.AttemptId, State = input.Decision == "ACCEPT" ? "ACCEPTED" : input.Decision, item.Round, Version = tag,
-            PackageVersion = package.Tag, NextEndsAt = deadline.DueAt, NextRound = opensRound ? task.Round : (int?)null,
+            item.AttemptId,
+            State = input.Decision == "ACCEPT" ? "ACCEPTED" : input.Decision,
+            item.Round,
+            Version = tag,
+            PackageVersion = package.Tag,
+            NextEndsAt = deadline.DueAt,
+            NextRound = opensRound ? task.Round : (int?)null,
             RouteReleased = false,
             SourceResultId = input.Decision == "VERIFY_AGAIN" ? (Guid?)proofResult : null,
             PointId = input.Decision == "VERIFY_AGAIN" ? (Guid?)proofPoint : null

@@ -33,6 +33,84 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     [Fact]
+    public async Task SupervisorConfirmsFastTrackOnlyWithoutAssigningCrewOrReleasingTheRoute()
+    {
+        await using var db = sql.CreateDbContext();
+        var seed = await SeedAsync(db);
+        var schema = await File.ReadAllTextAsync(CrewTaskRouteTestData.SchemaPath("RC4-WEB-PM-06.schema.sql"));
+        await db.Database.ExecuteSqlRawAsync(schema);
+        await db.Database.ExecuteSqlRawAsync(schema);
+        var result = Guid.NewGuid();
+        var secondResult = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var resultJson = JsonSerializer.Serialize(new { }, Json);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DELETE dbo.CrewTaskRouteHolds WHERE TaskId={seed.Fields.Task};
+            UPDATE dbo.CrewTasks SET RouteId={seed.Route} WHERE Id={seed.Fields.Task};
+            INSERT dbo.CrewTaskRouteHolds (ProjectId,RouteId,TaskId) VALUES ({seed.Project},{seed.Route},{seed.Fields.Task});
+            INSERT dbo.CrewTaskResults (Id,ProjectId,TaskId,AssignmentId,Round,ClientResultId,PayloadHash,
+                DefectId,PointId,Kind,ResultJson,State,ReceivedAt)
+            VALUES ({result},{seed.Project},{seed.Fields.Task},{seed.Fields.Capture.AssignmentId},1,{Guid.NewGuid()},
+                {new string('a', 64)},{seed.Defects[0]},{Guid.NewGuid()},'FAST_TRACK',{resultJson},'ACCEPTED',{now}),
+                ({secondResult},{seed.Project},{seed.Fields.Task},{seed.Fields.Capture.AssignmentId},1,{Guid.NewGuid()},
+                {new string('b', 64)},{seed.Defects[0]},{Guid.NewGuid()},'FAST_TRACK',{resultJson},'ACCEPTED',{now});
+            """);
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
+        using var pm = await WebCookieTestClient.Login(factory, seed.PmEmail);
+        using var supervisor = await WebCookieTestClient.Login(factory, seed.SupervisorEmail);
+        var payload = new { routeId = seed.Route, items = Array.Empty<object>(), fastTrackResultIds = new[] { result } };
+        using var draft = await PostAsync(pm, seed.Path + "/submissions", payload);
+        var draftData = await ReadAsync(draft, HttpStatusCode.Created);
+        using var withdrawal = await PostAsync(pm, seed.Path + $"/{draftData.GetProperty("packageId").GetGuid()}/withdraw",
+            new { planRevisionId = draftData.GetProperty("planRevisionId").GetGuid(), reason = "Prepare an updated submission" }, Tag(draft));
+        Assert.Equal("WITHDRAWN", (await ReadAsync(withdrawal, HttpStatusCode.OK)).GetProperty("state").GetString());
+        var competingSubmissions = await Task.WhenAll(
+            PostAsync(pm, seed.Path + "/submissions", payload),
+            PostAsync(pm, seed.Path + "/submissions", payload));
+        using var submission = Assert.Single(competingSubmissions, response => response.StatusCode == HttpStatusCode.Created);
+        using var duplicate = Assert.Single(competingSubmissions, response => response != submission);
+        await AssertProblemAsync(duplicate, HttpStatusCode.Conflict, "result_not_ready");
+        var plan = await ReadAsync(submission, HttpStatusCode.Created);
+        var packageId = plan.GetProperty("packageId").GetGuid();
+        var planRevisionId = plan.GetProperty("planRevisionId").GetGuid();
+        var path = seed.Path + $"/{packageId}";
+        using var secondForSameDefect = await PostAsync(pm, seed.Path + "/submissions", payload with
+        {
+            fastTrackResultIds = new[] { secondResult }
+        });
+        await AssertProblemAsync(secondForSameDefect, HttpStatusCode.Conflict, "result_not_ready");
+        using var overlappingNormal = await PostAsync(pm, seed.Path + "/submissions", Draft(seed, defects: [seed.Defects[0]]));
+        await AssertProblemAsync(overlappingNormal, HttpStatusCode.Conflict, "result_not_ready");
+        using var detail = await supervisor.GetAsync(path);
+        var review = await ReadAsync(detail, HttpStatusCode.OK);
+        Assert.Equal("FAST_TRACK_ONLY", review.GetProperty("kind").GetString());
+        Assert.True(review.GetProperty("canConfirm").GetBoolean());
+        using var planDecision = await PostAsync(supervisor, path + "/decision",
+            new { planRevisionId, items = Array.Empty<object>() }, Tag(detail));
+        await AssertProblemAsync(planDecision, HttpStatusCode.Conflict, "plan_revision_conflict");
+        using var unauthorized = await PostAsync(pm, path + "/final-confirmation", new { planRevisionId }, Tag(detail));
+        Assert.Equal(HttpStatusCode.Forbidden, unauthorized.StatusCode);
+        using var unexpectedRound = await PostAsync(supervisor, path + "/final-confirmation", new { planRevisionId, round = 1 }, Tag(detail));
+        await AssertProblemAsync(unexpectedRound, HttpStatusCode.UnprocessableEntity, "plan_invalid");
+        var key = Guid.NewGuid();
+        using var confirmation = await PostAsync(supervisor, path + "/final-confirmation", new { planRevisionId }, Tag(detail), key);
+        var closed = await ReadAsync(confirmation, HttpStatusCode.OK);
+        Assert.Equal("CLOSED", closed.GetProperty("state").GetString());
+        Assert.False(closed.GetProperty("routeReleased").GetBoolean());
+        using var retry = await PostAsync(supervisor, path + "/final-confirmation", new { planRevisionId }, Tag(detail), key);
+        Assert.Equal(closed.GetRawText(), (await ReadAsync(retry, HttpStatusCode.OK)).GetRawText());
+        using var afterClose = await PostAsync(pm, seed.Path + "/submissions", payload);
+        await AssertProblemAsync(afterClose, HttpStatusCode.Conflict, "result_not_ready");
+        Assert.False(await db.Database.SqlQuery<Guid>($"""
+            SELECT TaskId AS [Value] FROM dbo.NormalRepairPackages WHERE Id={packageId} AND TaskId IS NOT NULL
+            """).AnyAsync());
+        Assert.True(await db.Database.SqlQuery<Guid>($"""
+            SELECT TaskId AS [Value] FROM dbo.CrewTaskRouteHolds
+            WHERE ProjectId={seed.Project} AND RouteId={seed.Route} AND TaskId={seed.Fields.Task}
+            """).AnyAsync());
+    }
+
+    [Fact]
     public async Task SupervisorReturnsTheWholePlanAndOnlyOneFullSuccessorCanBeSubmitted()
     {
         await using var db = sql.CreateDbContext();
@@ -433,8 +511,25 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         Assert.Equal("photo_set_locked", locked.GetProperty("code").GetString());
     }
 
+    private static byte[] TestAfterJpeg(Guid origin)
+    {
+        var jpeg = Convert.FromBase64String(
+            "/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYzLjI0LjEwMAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYHBwcICAgJCQgICAkJCQoKCgwMCwsODg4RERT/xABMAAEBAAAAAAAAAAAAAAAAAAAABwEBAQAAAAAAAAAAAAAAAAAABQcQAQAAAAAAAAAAAAAAAAAAAAARAQAAAAAAAAAAAAAAAAAAAAD/wAARCAAQABADASIAAhEAAxEA/9oADAMBAAIRAxEAPwCOAL+Kf//Z");
+        // Use a legal JPEG comment segment to fill the seeded 1024-byte upload.
+        var result = new byte[1024];
+        var segmentLength = result.Length - jpeg.Length - 2;
+        jpeg.AsSpan(0, 2).CopyTo(result);
+        result[2] = 255;
+        result[3] = 254;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(result.AsSpan(4), (ushort)segmentLength);
+        System.Text.Encoding.ASCII.GetBytes("private test metadata").CopyTo(result, 6);
+        origin.TryWriteBytes(result.AsSpan(40, 16));
+        jpeg.AsSpan(2).CopyTo(result.AsSpan(4 + segmentLength));
+        return result;
+    }
+
     [Fact]
-    public async Task DispatchesTwoDefectsThroughOneCrewSubmissionAndPublishesOnlyAfterPackageClosure()
+    public async Task MixedPackagePublishesOnlyAfterClosureAndOnlyToTheRelatedReports()
     {
         await using var db = sql.CreateDbContext();
         var seed = await SeedAsync(db);
@@ -442,6 +537,8 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         var firstDefect = seed.Defects[0];
         var now = DateTimeOffset.UtcNow;
         var reporterAccount = await sql.CreateUserAsync($"b5-reporter-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Reporter);
+        var otherAccount = await sql.CreateUserAsync($"b5-other-{Guid.NewGuid():N}", "Current1!", UserRoleCode.Reporter);
+        var testPhotos = new Dictionary<Guid, byte[]>();
         var photoId = Guid.NewGuid();
         var reportFile = StoredFile.Create(photoId, $"uploads/{photoId:N}", "report.jpg",
             "image/jpeg", 16, CrewPreparationTestClient.Hash(photoId.ToByteArray()), reporterAccount.Id, now, null);
@@ -467,12 +564,48 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         await new CandidateDecisionRepository(db).SaveAcceptedAsync(pmId, source, CandidateDecisionKind.LinkExisting,
             null, firstDefect, Convert.ToBase64String(defectVersion), null, "Reporter source for the defect", null, default);
 
-        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString, configureTestServices: CrewPreparationTestClient.UseStorage);
+        var fastTrackDefect = Defect.Create(Guid.NewGuid(), seed.Project, seed.Sections[0].VersionId, null, "POTHOLE",
+            null, DefectSeverity.Low, DefectStatus.Verified, seed.Rows[0].Geometry!.Copy(), now);
+        db.Defects.Add(fastTrackDefect);
+        await db.SaveChangesAsync();
+        var r17 = await ReportFastTrackAsync(reporterAccount.Id, "Fast Track report by the first Reporter");
+        var r18 = await ReportFastTrackAsync(otherAccount.Id, "Fast Track report by the second Reporter");
+        var fastTrackResult = Guid.NewGuid();
+        var fastTrackEntries = new List<CrewResultPhotoInput>();
+        var clientId = Guid.NewGuid();
+        for (var index = 0; index < 3; index++)
+        {
+            var captured = Guid.NewGuid();
+            var jpeg = TestAfterJpeg(captured);
+            var captureInput = seed.Fields.Capture with
+            {
+                OriginId = captured, CaptureOriginId = Guid.NewGuid(), ClientResultId = clientId,
+                Purpose = "AFTER", CapturedAt = now, ChecksumSha256 = CrewPreparationTestClient.Hash(jpeg)
+            };
+            var entry = await CrewCaptureAdmissionHttpTests.SeedUploadProofAsync(db, seed.Fields, captureInput,
+                UploadSessionStatus.Verified, hasGps: false);
+            fastTrackEntries.Add(entry);
+            testPhotos.Add(entry.FileId, jpeg);
+        }
+        var resultJson = JsonSerializer.Serialize(new { after = fastTrackEntries }, Json);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DELETE dbo.CrewTaskRouteHolds WHERE TaskId={seed.Fields.Task};
+            UPDATE dbo.CrewTasks SET RouteId={seed.Route},State='COMPLETED' WHERE Id={seed.Fields.Task};
+            INSERT dbo.CrewTaskResults (Id,ProjectId,TaskId,AssignmentId,Round,ClientResultId,PayloadHash,
+                DefectId,PointId,Kind,ResultJson,State,ReceivedAt,[Version])
+            VALUES ({fastTrackResult},{seed.Project},{seed.Fields.Task},{seed.Fields.Capture.AssignmentId},1,{clientId},
+                {new string('a',64)},{fastTrackDefect.Id},{Guid.NewGuid()},'FAST_TRACK',{resultJson},'ACCEPTED',{now},2);
+            INSERT dbo.CrewTaskResultReviews (ResultId,[Version],ActorId,Decision,ReviewedAt)
+            VALUES ({fastTrackResult},2,{pmId},'ACCEPT',{now});
+            """);
+
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString,
+            configureTestServices: services => CrewPreparationTestClient.UseStorage(services, testPhotos));
         using var pm = await WebCookieTestClient.Login(factory, seed.PmEmail);
         using var supervisor = await WebCookieTestClient.Login(factory, seed.SupervisorEmail);
         using var crew = await CrewCaptureAdmissionHttpTests.LoginAsync(factory, seed.Fields.CrewEmail);
 
-        using var submission = await PostAsync(pm, seed.Path + "/submissions", Draft(seed));
+        using var submission = await PostAsync(pm, seed.Path + "/submissions", Draft(seed, fastTrackResults: [fastTrackResult]));
         var plan = await ReadAsync(submission, HttpStatusCode.Created);
         var packageId = plan.GetProperty("packageId").GetGuid();
         var planRevisionId = plan.GetProperty("planRevisionId").GetGuid();
@@ -562,6 +695,13 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         }
 
         await PublishAsync(HttpStatusCode.Conflict);
+        using var reporter = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        await H5OfflinePositiveHttpTests.LoginAsync(reporter, reporterAccount.UserName!);
+        using var other = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        await H5OfflinePositiveHttpTests.LoginAsync(other, otherAccount.UserName!);
+        Assert.Empty(await CheckReporterAsync(reporter, r17, "ACCEPTED"));
+        Assert.Empty(await CheckReporterAsync(other, r18, "ACCEPTED"));
+        Assert.Empty(await CheckReporterAsync(reporter, report.Id, "ACCEPTED"));
         using var ready = await supervisor.GetAsync(package + "/execution");
         Assert.True((await ReadAsync(ready, HttpStatusCode.OK)).GetProperty("canConfirm").GetBoolean());
         using var close = await PostAsync(supervisor, package + "/final-confirmation", new { planRevisionId, round }, Tag(ready));
@@ -572,13 +712,35 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
             SELECT TaskId AS [Value] FROM dbo.CrewTaskRouteHolds WHERE ProjectId={seed.Project} AND RouteId={seed.Route}
             """).AnyAsync());
 
-        await PublishAsync(HttpStatusCode.Created);
-        using var reporter = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
-        await H5OfflinePositiveHttpTests.LoginAsync(reporter, reporterAccount.UserName!);
-        using var reporterProgress = await reporter.GetAsync($"/api/v1/me/reports/{report.Id}/progress");
-        Assert.True((await ReadAsync(reporterProgress, HttpStatusCode.OK)).GetProperty("complete").GetBoolean());
+        var repairedNormal = await CheckReporterAsync(reporter, report.Id, "REPAIRED");
+        var repairedFirst = await CheckReporterAsync(reporter, r17, "REPAIRED");
+        var repairedOther = await CheckReporterAsync(other, r18, "REPAIRED");
+        Assert.All(new[] { repairedNormal, repairedFirst, repairedOther }, photos => Assert.Equal(3, photos.Length));
+        Assert.Empty(repairedFirst.Intersect(repairedOther));
+        var publicPhotoId = repairedNormal[0];
+        var evidencePath = $"/api/v1/reports/{report.Id}/evidence";
+        var photoPath = evidencePath + $"/{publicPhotoId}/download";
+        using var downloadPhoto = await reporter.GetAsync(photoPath);
+        Assert.True(downloadPhoto.IsSuccessStatusCode, await downloadPhoto.Content.ReadAsStringAsync());
+        Assert.Equal("image/jpeg", downloadPhoto.Content.Headers.ContentType?.MediaType);
+        Assert.True(downloadPhoto.Headers.CacheControl is { Private: true, NoStore: true });
+        var publicJpeg = await downloadPhoto.Content.ReadAsByteArrayAsync();
+        Assert.True(publicJpeg.Length > 4 && publicJpeg.AsSpan(0, 2).SequenceEqual(new byte[] { 255, 216 }));
+        Assert.DoesNotContain("private test metadata", System.Text.Encoding.ASCII.GetString(publicJpeg));
+        using var wrongOwner = await other.GetAsync(photoPath);
+        Assert.Equal(HttpStatusCode.NotFound, wrongOwner.StatusCode);
+        using var wrongReport = await reporter.GetAsync(evidencePath + $"/{repairedFirst[0]}/download");
+        Assert.Equal(HttpStatusCode.NotFound, wrongReport.StatusCode);
+        using var fastTrackImage = await other.GetAsync($"/api/v1/reports/{r18}/evidence/{repairedOther[0]}/download");
+        Assert.Equal(HttpStatusCode.OK, fastTrackImage.StatusCode);
+        using var rawPhoto = await reporter.GetAsync(evidencePath + $"/{testPhotos.Keys.First()}/download");
+        Assert.Equal(HttpStatusCode.NotFound, rawPhoto.StatusCode);
+        await PublishAsync(HttpStatusCode.Conflict);
         var notice = Assert.Single(await db.Notifications.Where(item => item.SourceEntityId == report.Id).ToArrayAsync());
         Assert.Equal(reporterAccount.Id, notice.RecipientUserId);
+        var notices = await db.Notifications.Where(item => item.SourceEntityId == r17 || item.SourceEntityId == r18).ToArrayAsync();
+        Assert.Equal(reporterAccount.Id, Assert.Single(notices, item => item.SourceEntityId == r17).RecipientUserId);
+        Assert.Equal(otherAccount.Id, Assert.Single(notices, item => item.SourceEntityId == r18).RecipientUserId);
 
         var recurrence = Defect.Create(Guid.NewGuid(), seed.Project, seed.Sections[0].VersionId, null, "POTHOLE",
             null, DefectSeverity.Low, DefectStatus.Verified, seed.Rows[0].Geometry!.Copy(), DateTimeOffset.UtcNow);
@@ -591,17 +753,56 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
         Assert.Equal(rows.Single(row => row.GetProperty("defectId").GetGuid() == firstDefect).GetProperty("attemptId").GetGuid(),
             linked.GetProperty("priorAttemptId").GetGuid());
 
+        async Task<Guid> ReportFastTrackAsync(Guid owner, string title)
+        {
+            var id = Guid.NewGuid();
+            var file = StoredFile.Create(Guid.NewGuid(), $"uploads/{id:N}", "report.jpg", "image/jpeg", 16,
+                CrewPreparationTestClient.Hash(id.ToByteArray()), owner, now, null);
+            var input = Report.Create(id, owner, title, now,
+                [VerifiedEvidenceReference.Create(Guid.NewGuid(), file.Id, "fixture-version", owner)]);
+            var newCase = IncidentCase.CreateUnassigned(Guid.NewGuid(), id, now);
+            newCase.Triage(seed.Project, CaseVerificationMethod.ExistingEvidence, "Test Fast Track routing", now);
+            db.AddRange(file, input, newCase, new HuyCaseReportLink
+            {
+                Id = Guid.NewGuid(), CaseId = newCase.Id, ReportId = id, StartedAt = now
+            });
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE dbo.IncidentCases SET ActiveReportIdsJson={JsonSerializer.Serialize(new[] { id })}, Revision=Revision+1
+                WHERE Id={newCase.Id}
+                """);
+            var version = await db.Defects.Where(row => row.Id == fastTrackDefect.Id)
+                .Select(row => EF.Property<byte[]>(row, "RowVersion")).SingleAsync();
+            var facts = CandidateSourceFacts.Create(CandidateSourceIdentity.Create(CandidateSourceKind.Report, id,
+                "fixture-fast-track"), seed.Project, "fixture-geometry");
+            await new CandidateDecisionRepository(db).SaveAcceptedAsync(pmId, facts, CandidateDecisionKind.LinkExisting,
+                null, fastTrackDefect.Id, Convert.ToBase64String(version), null, title, null, default);
+            return id;
+        }
+
+        static async Task<Guid[]> CheckReporterAsync(HttpClient client, Guid id, string expectedStatus)
+        {
+            using var response = await client.GetAsync($"/api/v1/me/reports/{id}/progress");
+            var progress = await ReadAsync(response, HttpStatusCode.OK);
+            Assert.Equal(expectedStatus, progress.GetProperty("publicStatus").GetString());
+            Assert.Equal(expectedStatus == "REPAIRED", progress.GetProperty("complete").GetBoolean());
+            return progress.GetProperty("afterPhotoIds").EnumerateArray().Select(photo => photo.GetGuid()).ToArray();
+        }
+
         async Task<CrewResultPhotoInput[]> PhotosAsync(Guid clientResultId, string purpose, DateTimeOffset capturedAt)
         {
             var photos = new CrewResultPhotoInput[3];
             for (var index = 0; index < photos.Length; index++)
             {
                 var origin = Guid.NewGuid();
+                var afterJpeg = TestAfterJpeg(origin);
                 photos[index] = await CrewCaptureAdmissionHttpTests.SeedUploadProofAsync(db, fields, capture with
                 {
                     OriginId = origin, CaptureOriginId = Guid.NewGuid(), ClientResultId = clientResultId,
-                    Purpose = purpose, CapturedAt = capturedAt, ChecksumSha256 = origin.ToString("N") + origin.ToString("N")
+                    Purpose = purpose, CapturedAt = capturedAt, ChecksumSha256 = purpose == "AFTER"
+                        ? CrewPreparationTestClient.Hash(afterJpeg) : origin.ToString("N") + origin.ToString("N")
                 }, UploadSessionStatus.Verified, round: round);
+                if (purpose == "AFTER") testPhotos.Add(photos[index].FileId, afterJpeg);
             }
             return photos;
         }
@@ -670,9 +871,9 @@ public sealed class B5NormalPlanDispatchHttpTests(AuthenticationSqlServerFixture
             fixture.Capture.RevisionId, fixture);
     }
 
-    private static object Draft(PlanSeed seed, Guid? previousRevisionId = null, Guid[]? defects = null) => new
+    private static object Draft(PlanSeed seed, Guid? previousRevisionId = null, Guid[]? defects = null, Guid[]? fastTrackResults = null) => new
     {
-        routeId = seed.Route, previousRevisionId, fastTrackResultIds = Array.Empty<Guid>(),
+        routeId = seed.Route, previousRevisionId, fastTrackResultIds = fastTrackResults ?? [],
         items = (defects ?? seed.Defects).Select(defectId => new { defectId, method = "Repair with compatible mix", feasible = true, checkIds = new[] { "surface-clean" } })
     };
 

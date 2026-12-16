@@ -3,17 +3,16 @@ using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.BusinessObjects.Surveys;
-using RoadGuardSystem.DTOs.Surveys;
 using RoadGuardSystem.Repositories.Surveys;
 
 namespace RoadGuardSystem.Repositories.Implementations.Surveys;
 
 public sealed partial class DroneMissionRepository
 {
-    private sealed record ClipSubmission(Guid LegId, DroneClipInput Input);
+    private sealed record ClipSubmission(Guid LegId, AttachDroneClip Input);
 
     public Task<DroneMissionResult> AttachClipAsync(DroneMissionActor actor, Guid project, Guid mission, Guid leg,
-        DroneClipInput input, DroneMissionCommand command, CancellationToken ct)
+        AttachDroneClip input, DroneMissionCommand command, CancellationToken ct)
         => Write(actor, project, mission, "M18", new ClipSubmission(leg, input), command, async (locked, token) =>
         {
             var row = locked!;
@@ -84,7 +83,7 @@ public sealed partial class DroneMissionRepository
     }
 
     public Task<DroneMissionResult> SupplementAsync(DroneMissionActor actor, Guid project, Guid mission,
-        DroneSupplementInput input, DroneMissionCommand command, CancellationToken ct)
+        RequestDroneSupplement input, DroneMissionCommand command, CancellationToken ct)
         => Write(actor, project, mission, "W34", input, command, async (locked, token) =>
         {
             var row = locked!;

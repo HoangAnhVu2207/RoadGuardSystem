@@ -30,6 +30,83 @@ public sealed class CrewTaskAssignmentHttpTests(AuthenticationSqlServerFixture f
     private static readonly DateOnly Since = new(2000, 1, 1);
 
     [Fact]
+    public async Task W17FiltersByMemberUserBeforePagingAndRechecksProjectAccess()
+    {
+        await using var db = fixture.CreateDbContext();
+        var seed = await Seed(db);
+        await using var factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString);
+        using var pm = await WebCookieTestClient.Login(factory, seed.Manager.Email!);
+        var revision = await PublishPolicy(pm, seed.ProjectId);
+        var roster = await pm.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{seed.ProjectId}/members?role=CREW");
+        var member = Assert.Single(roster.GetProperty("items").EnumerateArray(), m => m.GetProperty("userId").GetGuid() == seed.CrewA.Id);
+        var crewId = member.GetProperty("userId").GetGuid();
+        var other = seed.CrewB.Id;
+        var route = seed.RouteId;
+        // In SQL Server's uniqueidentifier order, B precedes A and the other route splits A's two tasks.
+        var holder = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var first = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        var last = Guid.Parse("00000000-0000-0000-0000-000000000004");
+        foreach (var (id, userId, routeId) in new[]
+        {
+            (holder, other, route),
+            (first, crewId, route),
+            (Guid.Parse("00000000-0000-0000-0000-000000000003"), crewId, seed.OtherRouteId),
+            (last, crewId, route)
+        })
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO dbo.CrewTasks(Id,ProjectId,RouteId,Kind,State,EndsAt,CreatedAt,CreatedBy,RouteSnapshot,WorkScope,
+                    AssignmentId,CrewId,RevisionId,AssignedAt)
+                VALUES({id},{seed.ProjectId},{routeId},'SURVEY','OFFERED',DATEADD(day,1,SYSDATETIMEOFFSET()),SYSDATETIMEOFFSET(),
+                    {seed.Manager.Id},'[]','[]',NEWID(),{userId},{revision},SYSDATETIMEOFFSET())
+                """);
+        }
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO dbo.CrewTaskRouteHolds(ProjectId,RouteId,TaskId) VALUES({seed.ProjectId},{route},{holder})
+            """);
+        var all = $"{seed.Tasks}?routeId={route}&limit=1";
+        var filtered = $"{all}&crewId={crewId}";
+        var page = await pm.GetFromJsonAsync<JsonElement>(filtered);
+        var row = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.Equal(first, row.GetProperty("taskId").GetGuid());
+        Assert.Equal(crewId, row.GetProperty("crewId").GetGuid());
+        Assert.Equal(holder, page.GetProperty("heldByTaskId").GetGuid());
+        var cursor = Uri.EscapeDataString(page.GetProperty("nextCursor").GetString()!);
+        var next = await pm.GetFromJsonAsync<JsonElement>($"{filtered}&cursor={cursor}");
+        Assert.Equal(last, Assert.Single(next.GetProperty("items").EnumerateArray()).GetProperty("taskId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, next.GetProperty("nextCursor").ValueKind);
+        foreach (var wrongId in new[] { member.GetProperty("membershipId").GetGuid(), row.GetProperty("assignmentId").GetGuid() })
+            Assert.Empty((await pm.GetFromJsonAsync<JsonElement>($"{all}&crewId={wrongId}")).GetProperty("items").EnumerateArray());
+
+        var legacy = await pm.GetFromJsonAsync<JsonElement>(all);
+        Assert.Equal(other, legacy.GetProperty("items")[0].GetProperty("crewId").GetGuid());
+        var legacyCursor = legacy.GetProperty("nextCursor").GetGuid();
+        var second = await pm.GetFromJsonAsync<JsonElement>($"{all}&cursor={legacyCursor}");
+        Assert.Equal(first, second.GetProperty("items")[0].GetProperty("taskId").GetGuid());
+        foreach (var invalid in new[]
+        {
+            $"{all}&crewId={other}&cursor={cursor}", $"{all}&cursor={cursor}", $"{filtered}&cursor={legacyCursor}",
+            $"{seed.Tasks}?routeId={seed.OtherRouteId}&limit=1&crewId={crewId}&cursor={cursor}",
+            $"{seed.Tasks}?routeId={route}&limit=2&crewId={crewId}&cursor={cursor}",
+            $"{all}&crewId={Guid.Empty}", $"{filtered}&cursor=invalid", $"{all}&crewId=", $"{filtered}&crewId={other}"
+        })
+            await AssertProblem(await pm.GetAsync(invalid), HttpStatusCode.BadRequest, "validation_error");
+
+        var manager = await User(UserRoleCode.ProjectManager);
+        using var otherPm = await WebCookieTestClient.Login(factory, manager.Email!);
+        await AssertProblem(await otherPm.GetAsync(filtered), HttpStatusCode.Forbidden, "access_forbidden");
+        db.Add(Membership(seed.ProjectId, manager));
+        await db.SaveChangesAsync();
+        await AssertProblem(await otherPm.GetAsync($"{filtered}&cursor={cursor}"), HttpStatusCode.BadRequest, "validation_error");
+        var ownPage = await otherPm.GetFromJsonAsync<JsonElement>(filtered);
+        var ownCursor = Uri.EscapeDataString(ownPage.GetProperty("nextCursor").GetString()!);
+        await db.ProjectMembers.Where(m => m.ProjectId == seed.ProjectId && m.UserId == manager.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, ProjectMemberStatus.Ended));
+        await AssertProblem(await otherPm.GetAsync($"{filtered}&cursor={ownCursor}"), HttpStatusCode.Forbidden, "access_forbidden");
+    }
+
+    [Fact]
     public async Task CrewTaskEntryPointsRequireAuthentication()
     {
         await using var factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString);

@@ -190,7 +190,6 @@ internal static class ReporterRepairProgress
             }
         }
 
-        // W23 is sufficient for an independent Fast Track repair. It cannot discharge a formal obligation.
         var fastTrack = await ReadFastTrackAsync(db, project, defects.Where(id => !required.Contains(id)).ToArray(), ct);
         var completed = fastTrack.Select(proof => proof.DefectId).ToHashSet();
         completed.UnionWith(normal.Where(proof => !required.Contains(proof.DefectId)).Select(proof => proof.DefectId));
@@ -214,29 +213,48 @@ internal static class ReporterRepairProgress
         };
         var usesLegacyRepairItemsOnly = normal.Length == 0 && fastTrack.Length == 0 &&
             obligations.Length == 1 && obligations[0].CurrentRepairItemId.HasValue;
-        return new(status, fingerprint, statuses, usesLegacyRepairItemsOnly);
+        var publicRepairIds = normal.Select(row => row.RepairResultId).Concat(fastTrack.Select(row => row.ResultId))
+            .Distinct().Order().ToArray();
+        return new(status, fingerprint, statuses, usesLegacyRepairItemsOnly, publicRepairIds);
     }
 
     private static string ProgressFingerprint(string[] statuses, Guid[] decisions)
         => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { statuses, decisions })));
 
     private sealed record FastTrackReview(Guid DefectId, Guid PointId, Guid SourceId, Guid ResultId,
-        long Version, Guid ActorId, DateTimeOffset ReviewedAt, string SourceVersion, byte[] EvidenceHash);
+        long Version, Guid ActorId, DateTimeOffset ReviewedAt, string SourceVersion, byte[] EvidenceHash, Guid PackageId);
 
     private static async Task<FastTrackReview[]> ReadFastTrackAsync(RoadGuardDbContext db, Guid project,
         Guid[] defects, CancellationToken ct)
     {
-        if (defects.Length == 0 || !await ReporterVerificationPoint.IsAvailableAsync(db, ct) ||
+        if (defects.Length == 0 ||
             !await db.Database.SqlQueryRaw<bool>("""
-                SELECT CAST(CASE WHEN OBJECT_ID(N'dbo.CrewTasks', N'U') IS NOT NULL
+                SELECT CAST(CASE WHEN OBJECT_ID(N'dbo.NormalRepairPackages', N'U') IS NOT NULL
+                    AND OBJECT_ID(N'dbo.CrewTasks', N'U') IS NOT NULL
                     AND OBJECT_ID(N'dbo.CrewTaskResults', N'U') IS NOT NULL
                     AND OBJECT_ID(N'dbo.CrewTaskResultReviews', N'U') IS NOT NULL
                     AND OBJECT_ID(N'dbo.CrewTaskLocalDefects', N'U') IS NOT NULL THEN 1 ELSE 0 END AS bit) AS [Value]
                 """).SingleAsync(ct)) return [];
 
+        var independent = await db.Database.SqlQuery<FastTrackReview>($"""
+            SELECT r.DefectId, r.PointId, r.Id AS SourceId, r.Id AS ResultId, r.[Version], v.ActorId, v.ReviewedAt,
+                CAST('' AS nvarchar(1)) AS SourceVersion, HASHBYTES('SHA2_256',r.ResultJson) AS EvidenceHash, p.Id AS PackageId
+            FROM dbo.CrewTaskResults r
+            JOIN dbo.CrewTasks t ON t.ProjectId=r.ProjectId AND t.Id=r.TaskId
+                AND t.AssignmentId=r.AssignmentId AND t.Round=r.Round AND t.State IN ('ACCEPTED','COMPLETED')
+            JOIN dbo.CrewTaskResultReviews v ON v.ResultId=r.Id AND v.[Version]=r.[Version] AND v.Decision='ACCEPT'
+            JOIN dbo.NormalRepairPackages p ON p.ProjectId=r.ProjectId AND p.RouteId=t.RouteId AND p.State='CLOSED'
+                AND p.ClosedAt>=v.ReviewedAt
+            JOIN dbo.NormalRepairPlanRevisions pr ON pr.Id=p.CurrentRevisionId AND pr.PackageId=p.Id AND pr.State='APPROVED'
+            WHERE r.ProjectId={project} AND r.Kind='FAST_TRACK' AND r.State='ACCEPTED'
+                AND r.DefectId IS NOT NULL AND r.PointId IS NOT NULL AND r.VerificationTargetId IS NULL
+                AND EXISTS (SELECT 1 FROM OPENJSON(pr.FastTrackResultIds) j WHERE TRY_CONVERT(uniqueidentifier,j.[value])=r.Id)
+            """).Where(r => defects.Contains(r.DefectId)).ToArrayAsync(ct);
+        if (!await ReporterVerificationPoint.IsAvailableAsync(db, ct)) return independent;
+
         var reviews = await db.Database.SqlQuery<FastTrackReview>($"""
             SELECT l.DefectId, l.PointId, s.Id AS SourceId, r.Id AS ResultId, r.[Version], v.ActorId, v.ReviewedAt,
-                l.SourceVersion, HASHBYTES('SHA2_256',r.ResultJson) AS EvidenceHash
+                l.SourceVersion, HASHBYTES('SHA2_256',r.ResultJson) AS EvidenceHash, p.Id AS PackageId
             FROM dbo.PointDefectLinks l
             JOIN dbo.ReporterFieldSources s ON s.PointId=l.PointId AND s.ResultId=l.ResultId AND s.RouteId=l.RouteId
             JOIN dbo.CrewTaskResults r ON r.Id=s.ResultId AND r.ProjectId=l.ProjectId AND r.TaskId=s.TaskId
@@ -244,8 +262,12 @@ internal static class ReporterRepairProgress
             JOIN dbo.CrewTasks t ON t.ProjectId=r.ProjectId AND t.Id=r.TaskId AND t.RouteId=s.RouteId
                 AND t.AssignmentId=r.AssignmentId AND t.Round=r.Round AND t.Kind='FIELD' AND t.State IN ('ACCEPTED','COMPLETED')
             JOIN dbo.CrewTaskResultReviews v ON v.ResultId=r.Id AND v.[Version]=r.[Version]
+            JOIN dbo.NormalRepairPackages p ON p.ProjectId=r.ProjectId AND p.RouteId=t.RouteId AND p.State='CLOSED'
+                AND p.ClosedAt>=v.ReviewedAt
+            JOIN dbo.NormalRepairPlanRevisions pr ON pr.Id=p.CurrentRevisionId AND pr.PackageId=p.Id AND pr.State='APPROVED'
             WHERE l.ProjectId={project} AND l.EndedAt IS NULL AND s.Kind='FAST_TRACK' AND s.State='ACCEPTED'
                 AND r.Kind='FAST_TRACK' AND r.State='ACCEPTED' AND v.Decision='ACCEPT'
+                AND EXISTS (SELECT 1 FROM OPENJSON(pr.FastTrackResultIds) j WHERE TRY_CONVERT(uniqueidentifier,j.[value])=r.Id)
                 AND NOT EXISTS (SELECT 1 FROM dbo.CrewTaskResultReviews newer
                     WHERE newer.ResultId=r.Id AND newer.[Version]>v.[Version])
                 AND (SELECT COUNT(*) FROM OPENJSON(r.ResultJson,'$.evidenceRefs')) = (SELECT COUNT(*) FROM OPENJSON(s.EvidenceJson))
@@ -259,7 +281,7 @@ internal static class ReporterRepairProgress
                             AND reserved.AssignmentId=r.AssignmentId AND reserved.LocalDefectId=r.LocalDefectId
                             AND reserved.DefectId=r.DefectId)))
             """).Where(r => defects.Contains(r.DefectId)).ToArrayAsync(ct);
-        if (reviews.Length == 0) return [];
+        if (reviews.Length == 0) return independent;
 
         // Reuse W10's live report, assignment head, link and verified upload checks, including shared defects.
         var sources = await B4FieldSources.ReadAsync(db, project, reviews.Select(r => r.PointId).ToArray(), ct);
@@ -267,10 +289,11 @@ internal static class ReporterRepairProgress
         return reviews.Where(r => current.TryGetValue(r.SourceId, out var s) && s.DefectId == r.DefectId &&
                 s.ResultId == r.ResultId && s.Version.Split('.')[0] == r.SourceVersion.Split('.')[0])
             .Select(r => r with { SourceVersion = current[r.SourceId].Version })
+            .Concat(independent)
             .OrderBy(r => r.DefectId).ThenBy(r => r.ResultId).ToArray();
     }
 
 
     internal sealed record Progress(string Status, string? AcceptanceFingerprint, string[] ItemStatuses,
-        bool UsesLegacyRepairItemsOnly = false);
+        bool UsesLegacyRepairItemsOnly = false, Guid[]? PublicRepairResultIds = null);
 }

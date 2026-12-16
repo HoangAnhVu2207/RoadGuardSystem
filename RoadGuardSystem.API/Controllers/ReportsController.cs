@@ -103,6 +103,7 @@ public sealed class ReportsController : ControllerBase
         var result = await lifecycle.DownloadAsync(actor, role, reportId, evidenceId, cancellationToken);
         if (result.Status == UploadServiceStatus.Success && result.Content is not null)
         {
+            Response.Headers.CacheControl = "private, no-store";
             Response.Headers.ETag = $"\"{result.File!.Version}\"";
             return File(result.Content, result.File!.MediaType);
         }

@@ -25,8 +25,12 @@ public sealed partial class CrewTasksController(IFieldInspectionWorkflowService 
 
     [HttpGet]
     public Task<IActionResult> List(Guid projectId, [FromQuery] Guid routeId, CancellationToken token,
-        [FromQuery] string? cursor = null, [FromQuery] int limit = 50) =>
-        Run(CrewTaskAction.List, projectId, null, new CrewTaskListQuery(routeId, cursor, limit), token);
+        [FromQuery] string? cursor = null, [FromQuery] int limit = 50, [FromQuery] Guid? crewId = null)
+    {
+        if (Request.Query.TryGetValue("crewId", out var values) && (values.Count != 1 || crewId is null))
+            return Task.FromResult<IActionResult>(Error(400, "validation_error"));
+        return Run(CrewTaskAction.List, projectId, null, new CrewTaskListQuery(routeId, cursor, limit, crewId), token);
+    }
 
     [HttpGet("{taskId:guid}")]
     public Task<IActionResult> Get(Guid projectId, Guid taskId, CancellationToken token) =>

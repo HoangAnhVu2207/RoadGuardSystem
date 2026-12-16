@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Surveys;
-using RoadGuardSystem.DTOs.Surveys;
 using RoadGuardSystem.Repositories.Surveys;
 
 namespace RoadGuardSystem.Repositories.Implementations.Surveys;
@@ -93,7 +92,7 @@ public sealed partial class DroneMissionRepository
         }, ct);
 
     public Task<DroneMissionResult> ConfirmStripsAsync(DroneMissionActor actor, Guid project, Guid mission,
-        DroneStripConfirmationInput input, DroneMissionCommand command, CancellationToken ct)
+        ConfirmDroneStrips input, DroneMissionCommand command, CancellationToken ct)
         => Write(actor, project, mission, "STRIP_CONFIRMATIONS", input, command, async (locked, token) =>
         {
             var row = locked!;

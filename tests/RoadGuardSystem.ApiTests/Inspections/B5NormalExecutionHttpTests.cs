@@ -212,6 +212,9 @@ public sealed class B5NormalExecutionHttpTests(AuthenticationSqlServerFixture fi
             """).SingleAsync());
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.ProjectFastTrackPolicyPins SET ReleasedAt=NULL WHERE TaskId={seed.Task}");
 
+        Assert.False(await db.Notifications.AnyAsync(notice => notice.SourceEntityId == r17.Report.Id ||
+            notice.SourceEntityId == r18.Report.Id || notice.SourceEntityId == r19.Report.Id));
+
         var closeRace = await Task.WhenAll(
             PostAsync(supervisor, path + "/final-confirmation", confirmation, finalTag, closeKey),
             PostAsync(supervisor, path + "/final-confirmation", confirmation, finalTag, closeKey));
@@ -270,13 +273,11 @@ public sealed class B5NormalExecutionHttpTests(AuthenticationSqlServerFixture fi
         Assert.DoesNotContain(linked, outstanding);
         Assert.Contains(unrelated, outstanding);
 
-        Assert.False(await db.Notifications.AnyAsync(notice => notice.SourceEntityId == r17.Report.Id ||
-            notice.SourceEntityId == r18.Report.Id || notice.SourceEntityId == r19.Report.Id));
         await PublishAsync(r17.Report.Id, defectIds[1], HttpStatusCode.Conflict);
-        await PublishAsync(r17.Report.Id, defectIds[0], HttpStatusCode.Created);
-        await PublishAsync(r19.Report.Id, defectIds[0], HttpStatusCode.Created);
-        await PublishAsync(r18.Report.Id, defectIds[1], HttpStatusCode.Created);
-        await PublishAsync(r19.Report.Id, defectIds[0], HttpStatusCode.Created);
+        await PublishAsync(r17.Report.Id, defectIds[0], HttpStatusCode.Conflict);
+        await PublishAsync(r19.Report.Id, defectIds[0], HttpStatusCode.Conflict);
+        await PublishAsync(r18.Report.Id, defectIds[1], HttpStatusCode.Conflict);
+        await PublishAsync(r19.Report.Id, defectIds[0], HttpStatusCode.Conflict);
         foreach (var recipient in new[] { r17, r18, r19 })
         {
             var notice = Assert.Single(await db.Notifications.Where(n => n.SourceEntityId == recipient.Report.Id).ToArrayAsync());
@@ -286,6 +287,7 @@ public sealed class B5NormalExecutionHttpTests(AuthenticationSqlServerFixture fi
             await H5OfflinePositiveHttpTests.LoginAsync(reporter, recipient.Username);
             using var ownProgress = await reporter.GetAsync($"/api/v1/me/reports/{recipient.Report.Id}/progress");
             var progress = await ReadAsync(ownProgress);
+            Assert.Equal("REPAIRED", progress.GetProperty("publicStatus").GetString());
             Assert.True(progress.GetProperty("complete").GetBoolean());
             Assert.Equal(1, progress.GetProperty("completed").GetInt32());
             foreach (var defect in defectIds)

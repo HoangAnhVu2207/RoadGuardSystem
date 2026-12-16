@@ -18,6 +18,9 @@ internal sealed class CrewPreparationTestClient
     internal static string Hash(byte[] value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
     internal static void UseStorage(IServiceCollection services) => services.AddSingleton<IUploadObjectStorage>(new TestImages());
 
+    internal static void UseStorage(IServiceCollection services, IReadOnlyDictionary<Guid, byte[]> files) =>
+        services.AddSingleton<IUploadObjectStorage>(new TestImages(files));
+
     internal static async Task<CrewPreparationTestClient> Download(HttpClient crew, string task, Guid assignment, Guid device)
     {
         var client = new CrewPreparationTestClient();
@@ -67,10 +70,13 @@ internal sealed class CrewPreparationTestClient
         }
     }
 
-    private sealed class TestImages : IUploadObjectStorage
+    private sealed class TestImages(IReadOnlyDictionary<Guid, byte[]>? files = null) : IUploadObjectStorage
     {
-        public Task<Stream> OpenReadAsync(string key, CancellationToken ct) =>
-            Task.FromResult<Stream>(new MemoryStream(Guid.ParseExact(key.Split('/').Last(), "N").ToByteArray()));
+        public Task<Stream> OpenReadAsync(string key, CancellationToken ct)
+        {
+            var id = Guid.ParseExact(key.Split('/').Last(), "N");
+            return Task.FromResult<Stream>(new MemoryStream(files?.GetValueOrDefault(id) ?? id.ToByteArray()));
+        }
         public Task<string> InitiateAsync(string key, string type, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<PresignedUploadPart>> PresignPartsAsync(string key, string upload,
             IReadOnlyList<int> parts, DateTimeOffset until, CancellationToken ct) => throw new NotSupportedException();

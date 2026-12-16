@@ -137,13 +137,14 @@ public static class HandoffBootstrap
         var db = scope.ServiceProvider.GetRequiredService<RoadGuardDbContext>();
         var target = new SandboxSeedTarget("Session", database, server, Guid.ParseExact(owner, "N"), identity.Groups[1].Value);
         await SandboxSeedGuard.ValidateTargetAsync(db, target);
-        await db.Database.MigrateAsync();
+        // Only provision a freshly created database. Validate an existing installation before any writes.
+        if (!exists) await db.Database.MigrateAsync();
         var realHandoff = config["Handoff:AccountCatalog"] == "real-accounts.json";
         var catalog = SandboxSeedCatalog.Load("/catalog", realHandoff);
         using var credentials = JsonDocument.Parse(await File.ReadAllTextAsync("/handoff/seed-credentials.json"));
         var passwords = credentials.RootElement.GetProperty("Passwords").EnumerateArray()
             .ToDictionary(x => x.GetProperty("ActorId").GetGuid(), x => x.GetProperty("Password").GetString()!);
-        await SandboxSyntheticSeeder.InitializeAsync(db, target, catalog,
+        await SandboxSyntheticSeeder.InitializeHandoffAsync(db, target, catalog,
             new SandboxCredentialInput(credentials.RootElement.GetProperty("BundleId").GetGuid(), catalog.Version, passwords));
         var mockEnabled = config.GetValue("Anh02:MockEnabled", false);
         var realEnabled = config.GetValue("AiRealWorker:Enabled", false);

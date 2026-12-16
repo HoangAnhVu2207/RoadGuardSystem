@@ -208,6 +208,8 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
                             var current = await ReporterRepairProgress.ResolveAsync(db, project, related, ct);
                             if (current is null) throw new CaseWorkflowException(409, "repair_progress_scope_unverified");
                             if (current.Status != requestedStatus) throw new CaseWorkflowException(409, "repair_progress_not_ready");
+                            if (requestedStatus == "ACCEPTED" && current.PublicRepairResultIds is { Length: > 0 })
+                                throw new CaseWorkflowException(409, "repair_progress_not_ready");
                             progress.Add(recipient, current);
                         }
                         recipientFacts.Add(CasePublicationRecipientFacts.Create(recipient, defects.Where(related.Contains).ToArray(), selected.Where(e => e.ReportId == recipient).Select(e => e.Id).ToArray()));

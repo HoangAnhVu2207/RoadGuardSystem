@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
@@ -149,11 +150,29 @@ public sealed partial class FieldInspectionWorkflowRepository
     private async Task<CrewTaskResponse> ListCrewTasksAsync(CrewTaskCommand command, CrewTaskListQuery input,
         DateTimeOffset now, CancellationToken ct)
     {
-        Guid after = default;
-        if (input is { Limit: < 1 or > 100 } || input.Cursor is not null && !Guid.TryParseExact(input.Cursor, "D", out after))
+        var inbox = command.Action == CrewTaskAction.Inbox;
+        if (input.Limit is < 1 or > 100 || input.CrewId == Guid.Empty || inbox && input.CrewId.HasValue)
             Deny(400, "validation_error");
 
-        var inbox = command.Action == CrewTaskAction.Inbox;
+        // Preserve the raw task-ID cursor for existing unfiltered readers and the mobile inbox.
+        string? scope = null;
+        var position = input.Cursor;
+        if (input.CrewId.HasValue)
+        {
+            if (crewCursors is null) Deny(503, "service_unavailable");
+            scope = $"W17:v1:{command.ActorId:D}:{command.Role}:{command.ProjectId:D}:{input.RouteId:D}:{input.CrewId:D}:{input.Limit}:";
+            if (position is not null)
+            {
+                try { position = crewCursors.Unprotect(position); }
+                catch (Exception e) when (e is CryptographicException or FormatException or ArgumentException)
+                { Deny(400, "validation_error"); }
+                if (!position.StartsWith(scope, StringComparison.Ordinal)) Deny(400, "validation_error");
+                position = position[scope.Length..];
+            }
+        }
+        Guid after = default;
+        if (position is not null && !Guid.TryParseExact(position, "D", out after)) Deny(400, "validation_error");
+
         Guid? holder = null;
         IQueryable<CrewTaskRow> query;
         if (inbox)
@@ -176,6 +195,7 @@ public sealed partial class FieldInspectionWorkflowRepository
             query = db.Database.SqlQuery<CrewTaskRow>($"""
                 SELECT * FROM dbo.CrewTasks WHERE ProjectId={project} AND RouteId={input.RouteId}
                 """);
+            if (input.CrewId is Guid crewId) query = query.Where(task => task.CrewId == crewId);
         }
         if (input.Cursor is not null) query = query.Where(task => task.Id.CompareTo(after) > 0);
         var rows = await query.OrderBy(task => task.Id).Take(input.Limit + 1).ToArrayAsync(ct);
@@ -187,6 +207,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         }).ToArray();
         if (inbox) await AddCrewCardCountsAsync(rows[..items.Length], items, ct);
         var cursor = rows.Length > input.Limit ? rows[input.Limit - 1].Id.ToString("D") : null;
+        if (cursor is not null && scope is not null) cursor = crewCursors!.Protect(scope + cursor);
         return new(200, Value: inbox ? new { Items = items, NextCursor = cursor } :
             (object)new { Items = items, HeldByTaskId = holder, NextCursor = cursor });
     }

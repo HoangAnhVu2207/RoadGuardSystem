@@ -23,6 +23,23 @@ namespace RoadGuardSystem.API.Controllers;
 [Route("api/v{version:apiVersion}/projects/{projectId}")]
 public sealed class CrewTaskRoutesController(RoadGuardDbContext db, IProjectScopeGuard scope, TimeProvider clock) : ControllerBase
 {
+    [HttpGet("routes", Name = "ListProjectRoutes")]
+    [ProducesResponseType<ProjectRouteListDto>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ListProjectRoutes(string projectId, [FromQuery] string? cursor,
+        [FromQuery] string? limit, CancellationToken token)
+    {
+        if (!TryUuid(projectId, out var project) || !TryPage(cursor, limit, out var after, out var pageSize))
+            return Error(StatusCodes.Status400BadRequest, "bad_request");
+
+        var denied = await AuthorizeProject(project, allowSupervisor: true, token);
+        if (denied is not null)
+            return denied;
+
+        var routes = await CrewTaskRouteResolver.ListAsync(db, project, after, pageSize + 1, token);
+        var items = routes.Take(pageSize).Select(row => new ProjectRouteItemDto(row.RouteId, row.GeometryVersion)).ToArray();
+        return Ok(new ProjectRouteListDto(items, routes.Length > pageSize ? items[^1].RouteId.ToString("D") : null));
+    }
+
     [HttpGet("routes/{routeId}", Name = "W39")]
     [ProducesResponseType<CrewTaskRouteResponseDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ReadRoute(string projectId, string routeId, CancellationToken token)
@@ -39,7 +56,7 @@ public sealed class CrewTaskRoutesController(RoadGuardDbContext db, IProjectScop
             return Error(StatusCodes.Status404NotFound, "not_found");
 
         var sections = snapshot.Sections.Select(section => new CrewTaskRouteSectionDto(section.SectionId,
-            section.FromM, section.ToM, section.WidthM, section.WarrantyEndsAt)).ToArray();
+            section.FromM, section.ToM, section.WidthM, section.WarrantyEndsAt, section.RoadSectionVersionId)).ToArray();
         var strips = await DroneMissionRepository.ReadStripsAsync(db, project, route, snapshot.GeometryVersion, token);
         return Ok(new CrewTaskRouteResponseDto(snapshot.RouteId, snapshot.GeometryVersion, snapshot.Centerline, sections,
             snapshot.WarrantyEndsAt, strips.Length == 0 ? null : strips.Select(strip =>
@@ -57,12 +74,8 @@ public sealed class CrewTaskRoutesController(RoadGuardDbContext db, IProjectScop
             "OPERATOR" => UserRoleCode.DroneOperator,
             _ => UserRoleCode.Unknown
         };
-        var after = Guid.Empty;
-        var pageSize = 50;
         if (!TryUuid(projectId, out var project) || !TryUuid(routeId, out var route) ||
-            assigneeRole == UserRoleCode.Unknown || (cursor is not null && !TryUuid(cursor, out after)) ||
-            (limit is not null && (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out pageSize) ||
-                                   pageSize is < 1 or > 100)))
+            assigneeRole == UserRoleCode.Unknown || !TryPage(cursor, limit, out var after, out var pageSize))
             return Error(StatusCodes.Status400BadRequest, "bad_request");
 
         var denied = await AuthorizeProject(project, allowSupervisor: false, token);
@@ -100,6 +113,15 @@ public sealed class CrewTaskRoutesController(RoadGuardDbContext db, IProjectScop
 
     private static bool TryUuid(string? input, out Guid value) =>
         Guid.TryParseExact(input, "D", out value) && value != Guid.Empty;
+
+    private static bool TryPage(string? cursor, string? limit, out Guid after, out int pageSize)
+    {
+        after = Guid.Empty;
+        pageSize = 50;
+        return (cursor is null || TryUuid(cursor, out after)) &&
+               (limit is null || int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out pageSize) &&
+                   pageSize is >= 1 and <= 100);
+    }
 
     private ObjectResult Error(int status, string code)
     {

@@ -108,18 +108,23 @@ public sealed partial class ReporterLifecycleRepository(RoadGuardDbContext db, I
         return await ProjectAsync(reportId, ct);
     }
 
-    public Task<(Guid FileId, Guid? PublicationId, string? FileVersion)> ResolveDownloadAsync(Guid actorId, Guid reportId, Guid evidenceId, CancellationToken ct)
+    public Task<(Guid FileId, Guid? PublicationId, string? FileVersion, bool IsRepairPhoto)> ResolveDownloadAsync(Guid actorId,
+        Guid reportId, Guid evidenceId, CancellationToken ct)
         => InReadTransactionAsync(async () =>
         {
             await GuardAsync(actorId, reportId, [], ct);
             var report = await db.Reports.AsNoTracking().Include(r => r.Supplements).ThenInclude(s => s.Evidence).SingleAsync(r => r.Id == reportId, ct);
             var own = report.OriginalEvidence.Concat(report.Supplements.SelectMany(s => s.Evidence)).SingleOrDefault(e => e.Id == evidenceId);
-            if (own is not null) return (own.FileId, (Guid?)null, (string?)own.FileVersion);
+            if (own is not null) return (own.FileId, (Guid?)null, (string?)own.FileVersion, false);
             var projection = await db.Set<HuyPublicationEvidence>().AsNoTracking()
                 .Where(e => e.RecipientReportId == reportId && e.EvidenceId == evidenceId)
                 .OrderBy(e => e.PublicationId).FirstOrDefaultAsync(ct);
-            if (projection is null) throw new ReporterLifecycleException(404, "not_found");
-            return (Guid.Empty, (Guid?)projection.PublicationId, (string?)null);
+            if (projection is not null) return (Guid.Empty, (Guid?)projection.PublicationId, (string?)null, false);
+            var progress = await ReporterRepairProgress.PublishedAsync(db, reportId, ct);
+            var photos = await ReporterRepairPublication.ReadPhotosAsync(db, reportId, progress, ct);
+            var photo = photos.SingleOrDefault(row => row.Id == evidenceId);
+            if (photo is null) throw new ReporterLifecycleException(404, "not_found");
+            return (photo.FileId, (Guid?)null, (string?)null, true);
         }, ct);
 
     private async Task<OwnReportFact> ProjectAsync(Guid reportId, CancellationToken ct)
@@ -137,10 +142,16 @@ public sealed partial class ReporterLifecycleRepository(RoadGuardDbContext db, I
                              select new { Publication = p, recipient.RepairProgressStatus, recipient.RepairAcceptanceFingerprint }).AsNoTracking().ToArrayAsync(ct);
         var latest = updates.LastOrDefault(row => row.RepairProgressStatus is not null);
         OwnReportRepairProgressFact? progress = null;
+        Guid[] afterPhotoIds = [];
         if (latest is not null && latest.Publication.CaseId == routing.Id &&
             await ReporterRepairProgress.ValidateAsync(db, reportId, routing.ProjectId, latest.Publication,
                 latest.RepairProgressStatus!, latest.RepairAcceptanceFingerprint, ct) is { } current)
+        {
             progress = new(current.Status, latest.Publication.PublishedAt);
+            afterPhotoIds = (await ReporterRepairPublication.ReadPhotosAsync(db, reportId, current, ct))
+                .Select(row => row.Id).ToArray();
+        }
+        var publicStatus = await ResolvePublicStatusAsync(routing.Id, routing.ProjectId, progress?.Status == "ACCEPTED", ct);
         return new(report.Id, report.Description, report.ReceivedAt, Convert.ToBase64String(version),
             report.OriginalEvidence.OrderByDescending(e => e.CaptureMetadata?.Latitude is not null).ThenBy(e => e.Id)
                 .Concat(report.Supplements.OrderBy(s => s.ReceivedAt).ThenBy(s => s.Id)
@@ -150,7 +161,15 @@ public sealed partial class ReporterLifecycleRepository(RoadGuardDbContext db, I
                         ? new ReportEvidenceLocationFact(lat, e.CaptureMetadata.Longitude, e.CaptureMetadata.AccuracyMeters) : null)).ToArray(),
             routing.ProjectId is null ? "UNASSIGNED" : "ASSIGNED",
             updates.Select(row => new OwnReportUpdateFact(row.Publication.Id, row.Publication.Summary, row.Publication.PublishedAt, row.Publication.EvidenceIds)).ToArray(),
-            report.Supplements.OrderBy(s => s.ReceivedAt).ThenBy(s => s.Id).Select(s => new OwnReportSupplementFact(s.Id, s.Description, s.ReceivedAt)).ToArray(), progress);
+             report.Supplements.OrderBy(s => s.ReceivedAt).ThenBy(s => s.Id).Select(s => new OwnReportSupplementFact(s.Id, s.Description, s.ReceivedAt)).ToArray(),
+             progress, publicStatus, afterPhotoIds);
+    }
+
+    private async Task<string> ResolvePublicStatusAsync(Guid caseId, Guid? project, bool complete, CancellationToken ct)
+    {
+        if (complete) return "REPAIRED";
+        if (await ReporterRepairProgress.HasNoDefectConclusionAsync(db, caseId, ct)) return "REJECTED";
+        return project.HasValue ? "ACCEPTED" : "PROCESSING";
     }
 
     private Task<int> LockAsync(string sql, Guid id, CancellationToken ct) => db.Database.SqlQueryRaw<int>(sql, id).SingleAsync(ct);

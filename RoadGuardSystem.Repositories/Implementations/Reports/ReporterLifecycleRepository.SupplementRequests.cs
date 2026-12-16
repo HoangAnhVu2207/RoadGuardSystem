@@ -81,10 +81,17 @@ public sealed partial class ReporterLifecycleRepository
     private async Task<OwnReportProgressFact> PublishedProgressAsync(Guid reportId, OpenSupplementFact? request, CancellationToken ct)
     {
         var progress = await ReporterRepairProgress.PublishedAsync(db, reportId, ct);
-        if (progress is null) return new(reportId, request, 0, 0, [], false);
-        var items = progress.ItemStatuses.Select((status, i) =>
-            new PublicRepairItemFact((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), status)).ToArray();
+        var route = await (from link in db.Set<HuyCaseReportLink>()
+                          join incident in db.IncidentCases on link.CaseId equals incident.Id
+                          where link.ReportId == reportId && link.EndedAt == null
+                          select new { link.CaseId, incident.ProjectId }).SingleAsync(ct);
+        var status = await ResolvePublicStatusAsync(route.CaseId, route.ProjectId, progress?.Status == "ACCEPTED", ct);
+        if (progress is null) return new(reportId, request, 0, 0, [], false, status, []);
+        var items = progress.ItemStatuses.Select((state, i) =>
+            new PublicRepairItemFact((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), state)).ToArray();
         var completed = items.Count(i => i.Status == "COMPLETED");
-        return new(reportId, request, completed, items.Length, items, completed > 0 && completed == items.Length);
+        var photos = await ReporterRepairPublication.ReadPhotosAsync(db, reportId, progress, ct);
+        return new(reportId, request, completed, items.Length, items, completed > 0 && completed == items.Length,
+            status, photos.Select(row => row.Id).ToArray());
     }
 }

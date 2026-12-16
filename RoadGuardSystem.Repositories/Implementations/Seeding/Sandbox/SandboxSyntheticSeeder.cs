@@ -12,8 +12,16 @@ namespace RoadGuardSystem.Repositories.Seeding.Sandbox;
 
 public sealed class SandboxSyntheticSeeder
 {
-    public static async Task<SandboxSeedOutcome> InitializeAsync(RoadGuardDbContext db, SandboxSeedTarget target,
+    public static Task<SandboxSeedOutcome> InitializeAsync(RoadGuardDbContext db, SandboxSeedTarget target,
         SandboxSeedCatalog catalog, SandboxCredentialInput credentials, CancellationToken ct = default)
+        => InitializeCoreAsync(db, target, catalog, credentials, handoff: false, ct);
+
+    public static Task<SandboxSeedOutcome> InitializeHandoffAsync(RoadGuardDbContext db, SandboxSeedTarget target,
+        SandboxSeedCatalog catalog, SandboxCredentialInput credentials, CancellationToken ct = default)
+        => InitializeCoreAsync(db, target, catalog, credentials, handoff: true, ct);
+
+    private static async Task<SandboxSeedOutcome> InitializeCoreAsync(RoadGuardDbContext db, SandboxSeedTarget target,
+        SandboxSeedCatalog catalog, SandboxCredentialInput credentials, bool handoff, CancellationToken ct)
     {
         catalog.Validate();
         if (credentials.BundleId == Guid.Empty || credentials.SeedVersion != catalog.Version ||
@@ -30,33 +38,41 @@ public sealed class SandboxSyntheticSeeder
             var locked = await SandboxSeedGuard.ScalarAsync(db, "DECLARE @r int; EXEC @r=sys.sp_getapplock @Resource=N'RoadGuardSandboxSeed',@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=30000; SELECT @r;", ct);
             if (!int.TryParse(locked, out var code) || code < 0) throw new InvalidOperationException("LockTimeout");
             await SandboxSeedGuard.ValidateTargetAsync(db, target, ct);
-            var schema = await SandboxSeedGuard.ReadSchemaAsync(db, ct);
-            if (schema.Signature != catalog.Schema.Signature)
-                throw new InvalidOperationException($"SchemaMismatch: structure signature {schema.Signature}");
-            if (!schema.Tables.SequenceEqual(catalog.Schema.Tables))
-                throw new InvalidOperationException("SchemaMismatch: table catalog order or membership");
-            if (!schema.Migrations.SequenceEqual(catalog.Schema.Migrations))
-                throw new InvalidOperationException("SchemaMismatch: migration catalog");
-            var expected = new Marker(catalog.Version, digest, schema.Signature, credentials.BundleId, credentialDigest);
+            if (handoff) await SandboxSeedGuard.ValidateHandoffAccessAsync(db, ct);
             var marker = await SandboxSeedGuard.ScalarAsync(db, "SELECT CONVERT(nvarchar(4000),value) FROM sys.extended_properties WHERE class=0 AND name=N'RoadGuardSandboxSeed';", ct);
+            var expected = new Marker(catalog.Version, digest, catalog.Schema.Signature, credentials.BundleId, credentialDigest);
             if (marker is not null)
             {
                 Marker? existing;
                 try { existing = JsonSerializer.Deserialize<Marker>(marker); } catch (JsonException) { throw new InvalidOperationException("VersionMismatch"); }
                 if (existing is not null && existing.BundleId == expected.BundleId && existing.CredentialDigest != expected.CredentialDigest) throw new InvalidOperationException("CredentialMismatch");
                 if (existing != expected) throw new InvalidOperationException("VersionMismatch");
+                if (!handoff || !await SandboxSeedGuard.ValidateInstalledR4Async(db, catalog.Schema, ct))
+                    await ValidateBaselineAsync(db, catalog.Schema, ct);
                 await tx.CommitAsync(ct);
                 return new SandboxSeedOutcome(false, catalog.Version, credentials.BundleId, catalog.Actors.Length, 2);
             }
-            await LockAndAssertPristineAsync(db, schema, ct);
+            await ValidateBaselineAsync(db, catalog.Schema, ct);
+            await LockAndAssertPristineAsync(db, catalog.Schema, ct);
             await InsertCoreAsync(db, catalog, credentials, ct);
             var value = JsonSerializer.Serialize(expected);
             await db.Database.ExecuteSqlInterpolatedAsync($"EXEC sys.sp_addextendedproperty @name=N'RoadGuardSandboxSeed', @value={value};", ct);
             await SandboxSeedGuard.ValidateTargetAsync(db, target, ct);
-            if ((await SandboxSeedGuard.ReadSchemaAsync(db, ct)).Signature != schema.Signature) throw new InvalidOperationException("SchemaMismatch");
+            if ((await SandboxSeedGuard.ReadSchemaAsync(db, ct)).Signature != catalog.Schema.Signature) throw new InvalidOperationException("SchemaMismatch");
             await tx.CommitAsync(ct);
             return new SandboxSeedOutcome(true, catalog.Version, credentials.BundleId, catalog.Actors.Length, 2);
         });
+    }
+
+    private static async Task ValidateBaselineAsync(RoadGuardDbContext db, SandboxSchemaFacts expected, CancellationToken ct)
+    {
+        var schema = await SandboxSeedGuard.ReadSchemaAsync(db, ct);
+        if (schema.Signature != expected.Signature)
+            throw new InvalidOperationException($"SchemaMismatch: structure signature {schema.Signature}");
+        if (!schema.Tables.SequenceEqual(expected.Tables))
+            throw new InvalidOperationException("SchemaMismatch: table catalog order or membership");
+        if (!schema.Migrations.SequenceEqual(expected.Migrations))
+            throw new InvalidOperationException("SchemaMismatch: migration catalog");
     }
 
     private static async Task LockAndAssertPristineAsync(RoadGuardDbContext db, SandboxSchemaFacts schema, CancellationToken ct)

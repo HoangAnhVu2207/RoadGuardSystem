@@ -11,6 +11,7 @@ using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Messaging;
 using RoadGuardSystem.BusinessObjects.Projects;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections;
+using RoadGuardSystem.Repositories.Cases;
 using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.Repositories.Integration;
@@ -22,7 +23,7 @@ namespace RoadGuardSystem.Repositories.Implementations.Inspections;
 
 public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext db, IdempotencyOperationService receipts,
     TimeProvider clock, IOfflineFieldAdmissionValidator? offlineAdmission = null,
-    IOfflineEvidenceAdmissionValidator? evidenceAdmission = null) : IFieldInspectionWorkflowRepository
+    IOfflineEvidenceAdmissionValidator? evidenceAdmission = null, IRoutingCursorCodec? crewCursors = null) : IFieldInspectionWorkflowRepository
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed class Denied(int status, string code) : Exception { public FieldWorkflowResultFact Result { get; } = new(status, code); }

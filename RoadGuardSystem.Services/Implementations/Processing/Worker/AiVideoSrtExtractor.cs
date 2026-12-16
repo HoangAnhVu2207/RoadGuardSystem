@@ -240,7 +240,7 @@ public sealed class AiVideoSrtExtractor
         }
     }
 
-    private static async Task<byte[]> RunMediaToolAsync(string executable, IReadOnlyList<string> args, int maximumOutputBytes,
+    internal static async Task<byte[]> RunMediaToolAsync(string executable, IReadOnlyList<string> args, int maximumOutputBytes,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

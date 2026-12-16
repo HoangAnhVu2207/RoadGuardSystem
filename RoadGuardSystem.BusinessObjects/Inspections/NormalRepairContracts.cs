@@ -49,4 +49,4 @@ public sealed record NormalAttemptReviewBody([property: JsonRequired] string Dec
 public sealed record NormalAttemptReviewInput(Guid AttemptId, string Decision, string? Reason, DateTimeOffset? NextEndsAt);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record NormalPackageConfirmInput([property: JsonRequired] Guid PlanRevisionId, [property: JsonRequired] int Round);
+public sealed record NormalPackageConfirmInput([property: JsonRequired] Guid PlanRevisionId, int? Round);

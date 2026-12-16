@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Cases;
 using RoadGuardSystem.BusinessObjects.Surveys;
-using RoadGuardSystem.DTOs.Surveys;
 using RoadGuardSystem.Repositories.Implementations.Inspections;
 using RoadGuardSystem.Repositories.Models.Huy01;
 using RoadGuardSystem.Repositories.Surveys;
@@ -32,7 +31,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
     private sealed record Receipt(string RequestHash, string Response, string Version);
     private sealed record DroneItem(Guid DroneId, string DisplayName);
 
-    public Task<DroneMissionResult> OfferAsync(DroneMissionActor actor, Guid project, DroneMissionOffer input,
+    public Task<DroneMissionResult> OfferAsync(DroneMissionActor actor, Guid project, OfferDroneMission input,
         DroneMissionCommand command, CancellationToken ct) => Write(actor, project, Guid.Empty, "W32", input, command,
         async (_, token) =>
         {
@@ -89,7 +88,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
         }, ct);
 
     public Task<DroneMissionResult> RespondAsync(DroneMissionActor actor, Guid project, Guid mission,
-        DroneMissionResponse input, DroneMissionCommand command, CancellationToken ct)
+        RespondToDroneMission input, DroneMissionCommand command, CancellationToken ct)
         => Write(actor, project, mission, "M17", input, command, async (locked, token) =>
         {
             var row = locked!;
@@ -222,7 +221,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
         => await db.Database.SqlQuery<Mission>($"SELECT * FROM dbo.DroneMissions WITH(UPDLOCK,HOLDLOCK) WHERE ProjectId={project} AND Id={mission}")
             .SingleOrDefaultAsync(ct) ?? throw new DroneMissionException(404, "not_found");
 
-    private async Task BindPoint(Guid project, Guid mission, DroneVerificationTarget target, CrewTaskRouteSnapshot route, CancellationToken ct)
+    private async Task BindPoint(Guid project, Guid mission, MissionVerificationTarget target, CrewTaskRouteSnapshot route, CancellationToken ct)
     {
         if (!await ReporterVerificationPoint.IsAvailableAsync(db, ct)) throw new DroneMissionException(503, "service_unavailable");
         var routeSections = route.Sections.Select(s => s.RoadSectionVersionId).ToArray();

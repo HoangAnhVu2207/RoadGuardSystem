@@ -28,7 +28,7 @@ public sealed class DroneMissionsController(RoadGuardDbContext db, TimeProvider 
 
     [HttpPost(Collection, Name = "W32"), WebCookieEligible]
     public Task<IActionResult> Offer(string projectId, DroneMissionOffer input, CancellationToken ct)
-        => Execute(Pm, (repo, actor) => repo.OfferAsync(actor, Id(projectId), input, Command(false), ct));
+        => Execute(Pm, (repo, actor) => repo.OfferAsync(actor, Id(projectId), input.ToCommand(), Command(false), ct));
 
     [HttpGet(Collection, Name = "W38"), WebCookieEligible]
     public Task<IActionResult> List(string projectId, string? cursor, string? limit, CancellationToken ct)
@@ -40,11 +40,11 @@ public sealed class DroneMissionsController(RoadGuardDbContext db, TimeProvider 
 
     [HttpPost(Detail + "/supplements", Name = "W34"), WebCookieEligible]
     public Task<IActionResult> Supplement(string projectId, string missionId, DroneSupplementInput input, CancellationToken ct)
-        => Execute(Pm, (repo, actor) => repo.SupplementAsync(actor, Id(projectId), Id(missionId), input, Command(true), ct));
+        => Execute(Pm, (repo, actor) => repo.SupplementAsync(actor, Id(projectId), Id(missionId), input.ToCommand(), Command(true), ct));
 
     [HttpPost(Detail + "/strip-confirmations", Name = "confirmDroneStrips"), WebCookieEligible]
     public Task<IActionResult> ConfirmStrips(string projectId, string missionId, DroneStripConfirmationInput input, CancellationToken ct)
-        => Execute(Pm, (repo, actor) => repo.ConfirmStripsAsync(actor, Id(projectId), Id(missionId), input, Command(true), ct));
+        => Execute(Pm, (repo, actor) => repo.ConfirmStripsAsync(actor, Id(projectId), Id(missionId), input.ToCommand(), Command(true), ct));
 
     [HttpGet("me/drone-missions", Name = "M15")]
     public Task<IActionResult> OwnMissions(string? cursor, string? limit, CancellationToken ct)
@@ -52,11 +52,11 @@ public sealed class DroneMissionsController(RoadGuardDbContext db, TimeProvider 
 
     [HttpPost(Detail + "/response", Name = "M17")]
     public Task<IActionResult> Respond(string projectId, string missionId, DroneMissionResponse input, CancellationToken ct)
-        => Execute(Operator, (repo, actor) => repo.RespondAsync(actor, Id(projectId), Id(missionId), input, Command(true), ct));
+        => Execute(Operator, (repo, actor) => repo.RespondAsync(actor, Id(projectId), Id(missionId), input.ToCommand(), Command(true), ct));
 
     [HttpPost(Detail + "/legs/{legId}/clips", Name = "M18")]
     public Task<IActionResult> Attach(string projectId, string missionId, string legId, DroneClipInput input, CancellationToken ct)
-        => Execute(Operator, (repo, actor) => repo.AttachClipAsync(actor, Id(projectId), Id(missionId), Id(legId), input, Command(true), ct));
+        => Execute(Operator, (repo, actor) => repo.AttachClipAsync(actor, Id(projectId), Id(missionId), Id(legId), input.ToCommand(), Command(true), ct));
 
     [HttpGet(Detail + "/coverage", Name = "M19")]
     public Task<IActionResult> Coverage(string projectId, string missionId, CancellationToken ct)
@@ -118,4 +118,26 @@ public sealed class DroneMissionsController(RoadGuardDbContext db, TimeProvider 
             ? limit : throw new DroneMissionException(400, "bad_request");
     private static Guid Id(string? text) => Guid.TryParseExact(text, "D", out var id) && id != Guid.Empty
         ? id : throw new DroneMissionException(400, "bad_request");
+}
+
+public static class DroneMissionCommands
+{
+    public static OfferDroneMission ToCommand(this DroneMissionOffer input) =>
+        new(input.RouteId, input.OperatorId, input.GeometryVersion,
+            // Leave null arrays and entries for the existing project-scoped validation.
+            input.Legs?.Select(leg => leg is null ? null! : new MissionLeg(leg.LegId, leg.FromM, leg.ToM, leg.StripId)).ToArray()!,
+            input.VerificationTargets?.Select(target => target is null ? null! :
+                new MissionVerificationTarget(target.CaseId, target.ReportId, target.PointId)).ToArray()!);
+
+    public static RespondToDroneMission ToCommand(this DroneMissionResponse input) =>
+        new(input.Decision, input.DroneId, input.Reason);
+
+    public static AttachDroneClip ToCommand(this DroneClipInput input) =>
+        new(input.VideoFileId, input.GeometryVersion, input.TelemetryFileId, input.ReplacesClipId);
+
+    public static RequestDroneSupplement ToCommand(this DroneSupplementInput input) =>
+        new(input.LegIds, input.Reason);
+
+    public static ConfirmDroneStrips ToCommand(this DroneStripConfirmationInput input) =>
+        new(input.ReviewIds);
 }

@@ -13,6 +13,48 @@ public sealed record CrewTaskRouteSectionSnapshot(Guid SectionId, Guid RoadSecti
 
 public static class CrewTaskRouteResolver
 {
+    public static async Task<(Guid RouteId, string GeometryVersion)[]> ListAsync(
+        RoadGuardDbContext db, Guid projectId, Guid after, int take, CancellationToken ct)
+    {
+        if (!await HasSchemaAsync(db, ct))
+            return [];
+
+        // Page routes before joining their sections. Keep looking past malformed configurations
+        // so every advertised route passes the same mapping checks as the detail endpoint.
+        var items = new List<(Guid, string)>();
+        while (items.Count < take)
+        {
+            var rows = await db.Database.SqlQuery<MappingRow>($"""
+                SELECT r.Id AS RouteId, r.GeometryVersion, r.WarrantyEndsAt AS RouteWarrantyEndsAt,
+                    CASE WHEN s.Ordinal = 0 THEN r.Centerline ELSE N'' END AS Centerline,
+                    s.Ordinal, s.RoadSectionId, s.RoadSectionVersionId, s.FromM, s.ToM, s.WidthM, s.WarrantyEndsAt
+                FROM (
+                    SELECT TOP ({take}) Id, ProjectId, GeometryVersion, WarrantyEndsAt, Centerline
+                    FROM dbo.CrewTaskRoutes AS candidate WITH (HOLDLOCK)
+                    WHERE ProjectId = {projectId} AND Id > {after}
+                      AND EXISTS (SELECT 1 FROM dbo.CrewTaskRouteSections AS firstSection WITH (HOLDLOCK)
+                                  WHERE firstSection.ProjectId = candidate.ProjectId AND firstSection.RouteId = candidate.Id
+                                    AND firstSection.Ordinal = 0)
+                    ORDER BY Id
+                ) AS r
+                JOIN dbo.CrewTaskRouteSections AS s WITH (HOLDLOCK) ON s.ProjectId = r.ProjectId AND s.RouteId = r.Id
+                """).OrderBy(row => row.RouteId).ThenBy(row => row.Ordinal).ToListAsync(ct);
+
+            var groups = rows.GroupBy(row => row.RouteId).ToArray();
+            foreach (var group in groups)
+            {
+                if (Resolve(group.Key, group.ToArray()) is { } route)
+                    items.Add((route.RouteId, route.GeometryVersion));
+                if (items.Count == take)
+                    break;
+            }
+            if (groups.Length < take)
+                break;
+            after = groups[^1].Key;
+        }
+        return items.ToArray();
+    }
+
     public static async Task<CrewTaskRouteSnapshot?> ReadAsync(RoadGuardDbContext db, Guid projectId, Guid routeId,
         CancellationToken ct)
     {
@@ -20,13 +62,18 @@ public static class CrewTaskRouteResolver
             return null;
 
         var rows = await db.Database.SqlQuery<MappingRow>($"""
-            SELECT r.GeometryVersion, r.Centerline, r.WarrantyEndsAt AS RouteWarrantyEndsAt,
+            SELECT r.Id AS RouteId, r.GeometryVersion, r.Centerline, r.WarrantyEndsAt AS RouteWarrantyEndsAt,
                 s.Ordinal, s.RoadSectionId, s.RoadSectionVersionId, s.FromM, s.ToM, s.WidthM, s.WarrantyEndsAt
             FROM dbo.CrewTaskRoutes AS r WITH (HOLDLOCK)
             JOIN dbo.CrewTaskRouteSections AS s WITH (HOLDLOCK) ON s.ProjectId = r.ProjectId AND s.RouteId = r.Id
             WHERE r.ProjectId = {projectId} AND r.Id = {routeId}
             """).OrderBy(row => row.Ordinal).ToListAsync(ct);
 
+        return Resolve(routeId, rows);
+    }
+
+    private static CrewTaskRouteSnapshot? Resolve(Guid routeId, IReadOnlyList<MappingRow> rows)
+    {
         if (rows.Count == 0 || string.IsNullOrWhiteSpace(rows[0].GeometryVersion))
             return null;
 
@@ -92,6 +139,7 @@ public static class CrewTaskRouteResolver
 
     private sealed class MappingRow
     {
+        public Guid RouteId { get; set; }
         public string GeometryVersion { get; set; } = null!;
         public string Centerline { get; set; } = null!;
         public DateTimeOffset RouteWarrantyEndsAt { get; set; }

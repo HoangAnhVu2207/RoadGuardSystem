@@ -23,12 +23,13 @@ namespace RoadGuardSystem.ApiTests.Cases;
 public sealed class B4ReporterProgressHttpTests(AuthenticationSqlServerFixture sql) : IClassFixture<AuthenticationSqlServerFixture>
 {
     [Fact]
-    public async Task AcceptedFastTrackFieldReviewCountsWithoutRepairObligation()
+    public async Task FastTrackFieldReviewRemainsPrivateUntilSupervisorConfirmsTheBatch()
     {
         await B4VerificationSchema.EnsureAsync(sql);
         await using var db = sql.CreateDbContext();
-        foreach (var schema in new[] { "B1.schema", "B2.routes", "B2.schema", "B3.schema" })
+        foreach (var schema in new[] { "B1.schema", "B2.routes", "B2.schema", "B3.schema", "B5.schema" })
             await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(CrewTaskRouteTestData.SchemaPath($"RC4-BE-{schema}.sql")));
+        await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(CrewTaskRouteTestData.SchemaPath("RC4-WEB-PM-06.schema.sql")));
         var source = await GenuineProtectedSource.Seed(db, sql);
         var incident = await db.IncidentCases.SingleAsync(c => c.ProjectId == source.Project);
         var report = await db.Reports.SingleAsync(r => r.Id == incident.ActiveReportIds.Single());
@@ -36,6 +37,7 @@ public sealed class B4ReporterProgressHttpTests(AuthenticationSqlServerFixture s
         Assert.False(await db.RepairObligations.AnyAsync(o => o.DefectId == source.Defect));
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
         using var pm = await WebCookieTestClient.Login(factory, (await db.Users.SingleAsync(u => u.Id == source.Pm)).Email!);
+        using var supervisor = await WebCookieTestClient.Login(factory, (await db.Users.SingleAsync(u => u.Id == source.Supervisor)).Email!);
         using var owner = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
         await H5OfflinePositiveHttpTests.LoginAsync(owner, (await db.Users.SingleAsync(u => u.Id == report.ReporterUserId)).UserName!);
         await AttachPoint(db, source, incident.Id, report.Id, source.Defect, report.OriginalEvidence.Single().Id, pm);
@@ -71,8 +73,22 @@ public sealed class B4ReporterProgressHttpTests(AuthenticationSqlServerFixture s
             else Assert.Equal(JsonValueKind.Null, detail.GetProperty("repairProgress").ValueKind);
         }
         await CheckProgress(false);
-        await Publish(HttpStatusCode.Created);
+        await Publish(HttpStatusCode.Conflict);
+        var packages = $"/api/v1/projects/{source.Project}/repair-packages";
+        using var batch = await Post(pm, packages + "/submissions", new
+        {
+            routeId = source.Road, items = Array.Empty<object>(), fastTrackResultIds = new[] { result }
+        });
+        Assert.True(batch.StatusCode == HttpStatusCode.Created, await batch.Content.ReadAsStringAsync());
+        var submitted = await batch.Content.ReadFromJsonAsync<JsonElement>();
+        var packageId = submitted.GetProperty("packageId").GetGuid();
+        var planRevisionId = submitted.GetProperty("planRevisionId").GetGuid();
+        await CheckProgress(false);
+        using var confirmed = await Post(supervisor, packages + $"/{packageId}/final-confirmation",
+            new { planRevisionId }, batch.Headers.ETag?.Tag);
+        Assert.True(confirmed.StatusCode == HttpStatusCode.OK, await confirmed.Content.ReadAsStringAsync());
         await CheckProgress(true);
+        await Publish(HttpStatusCode.Conflict);
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.CrewTaskResults SET AssignmentId={Guid.NewGuid()} WHERE Id={result}");
         await CheckProgress(false);
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.CrewTaskResults SET AssignmentId={field.AssignmentId},State='TO_NORMAL' WHERE Id={result}");
@@ -93,14 +109,14 @@ public sealed class B4ReporterProgressHttpTests(AuthenticationSqlServerFixture s
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.CrewTaskResults SET Round=1, [Version]=3 WHERE Id={result}");
         await CheckProgress(false);
         await Publish(HttpStatusCode.Conflict);
-        // Another ACCEPT at a new version must be published before it becomes visible.
+        // A changed source version cannot replace the previously confirmed proof through W45.
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT dbo.CrewTaskResultReviews (ResultId,[Version],ActorId,Decision,ReviewedAt)
             VALUES ({result},3,{source.Pm},'ACCEPT',{DateTimeOffset.UtcNow})
             """);
         await CheckProgress(false);
-        await Publish(HttpStatusCode.Created);
-        await CheckProgress(true);
+        await Publish(HttpStatusCode.Conflict);
+        await CheckProgress(false);
         Assert.Single(await db.Notifications.Where(n => n.SourceEntityId == report.Id).ToArrayAsync());
         var obligation = RepairObligation.Create(Guid.NewGuid(), source.Project, source.Defect, RepairObligationKind.FormalRepair,
             true, RepairActualScope.Create(Guid.NewGuid(), source.Road, "fixture", "R", 1, 2, 0, 1));
@@ -108,6 +124,14 @@ public sealed class B4ReporterProgressHttpTests(AuthenticationSqlServerFixture s
         await db.SaveChangesAsync();
         await CheckProgress(false);
         await Publish(HttpStatusCode.Conflict);
+
+        static async Task<HttpResponseMessage> Post(HttpClient client, string path, object body, string? etag = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+            request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
+            if (etag is not null) request.Headers.IfMatch.ParseAdd(etag);
+            return await client.SendAsync(request);
+        }
     }
 
     [Fact]

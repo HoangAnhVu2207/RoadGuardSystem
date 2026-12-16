@@ -30,7 +30,7 @@ public sealed record CrewTaskDeclineInput([property: JsonRequired] Guid Assignme
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CrewTaskDeadlineInput([property: JsonRequired] DateTimeOffset EndsAt, [property: JsonRequired] string Reason);
 
-public sealed record CrewTaskListQuery(Guid? RouteId, string? Cursor, int Limit);
+public sealed record CrewTaskListQuery(Guid? RouteId, string? Cursor, int Limit, Guid? CrewId = null);
 public sealed record CrewTaskPoint(double Latitude, double Longitude, double? AccuracyMeters);
 public sealed record CrewTaskDefect(Guid DefectId, string Code, CrewTaskPoint Point, Guid[] PhotoFileIds, string Severity);
 public sealed record CrewTaskEvidence(Guid FileId, Guid SourceId);

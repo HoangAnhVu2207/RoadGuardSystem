@@ -43,6 +43,7 @@ public sealed partial class FieldInspectionWorkflowRepository
     private async Task<CrewTaskResponse> ReadNormalExecutionAsync(CrewTaskCommand command, CancellationToken ct)
     {
         var package = await LoadNormalPackageAsync(command.ProjectId!.Value, command.TaskId!.Value, ct);
+        if (package.FastTrackOnly) return await ReadNormalPlansAsync(command, ct);
         var task = await LoadNormalExecutionTaskAsync(package, ct);
         var rounds = await ReadNormalExecutionRoundsAsync(task, ct);
         var round = RequireNormalExecutionRound(task, rounds);
@@ -110,6 +111,11 @@ public sealed partial class FieldInspectionWorkflowRepository
         CancellationToken ct)
     {
         var package = await LoadNormalPackageAsync(command.ProjectId!.Value, command.TaskId!.Value, ct);
+        if (package.FastTrackOnly)
+        {
+            if (command.Action != CrewTaskAction.ConfirmNormalPackage) Deny(409, "package_incomplete");
+            return await ConfirmFastTrackOnlyPackageAsync(command, package, now, ct);
+        }
         var task = await LoadNormalExecutionTaskAsync(package, ct);
         var round = RequireNormalExecutionRound(task, await ReadNormalExecutionRoundsAsync(task, ct));
         var history = await ReadNormalExecutionItemsAsync(package, task, ct);

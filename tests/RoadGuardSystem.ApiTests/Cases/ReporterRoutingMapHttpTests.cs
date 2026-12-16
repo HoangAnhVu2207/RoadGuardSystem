@@ -258,6 +258,25 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         Assert.Equal(0, body.GetProperty("readyPoints").GetInt32());
         Assert.False(body.GetProperty("ready").GetBoolean());
         Assert.Equal(HttpStatusCode.Forbidden, (await sup.GetAsync(verification)).StatusCode);
+
+        // The routing decision pins a road section version. Two task routes can share that version.
+        await using var db = sql.CreateDbContext();
+        await CrewTaskRouteTestData.InstallSchema(db);
+        var section = await db.RoadSectionVersions.SingleAsync(row => row.Id == route.RouteId);
+        var candidates = new[] { Guid.NewGuid(), Guid.NewGuid() };
+        foreach (var candidate in candidates)
+            await CrewTaskRouteTestData.SeedRoute(db, route.ProjectId, candidate, "g1", [(section.RoadSectionId, section.Id)]);
+        var pending = (await Get(pm, path)).GetProperty("items")[0];
+        Assert.True(!pending.TryGetProperty("routeId", out var chosen) || chosen.ValueKind == JsonValueKind.Null);
+        Assert.Equal(section.Id, pending.GetProperty("roadSectionVersionId").GetGuid());
+        Assert.Equal(candidates.Order(), pending.GetProperty("candidateRouteIds").EnumerateArray().Select(id => id.GetGuid()).Order());
+        foreach (var candidate in candidates)
+        {
+            var detail = await Get(pm, $"/api/v1/projects/{route.ProjectId}/routes/{candidate}");
+            var mapped = Assert.Single(detail.GetProperty("sections").EnumerateArray());
+            Assert.Equal(section.RoadSectionId, mapped.GetProperty("sectionId").GetGuid());
+            Assert.Equal(section.Id, mapped.GetProperty("roadSectionVersionId").GetGuid());
+        }
     }
 
     [Fact]

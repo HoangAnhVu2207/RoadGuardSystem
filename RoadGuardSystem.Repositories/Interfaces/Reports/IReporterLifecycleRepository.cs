@@ -15,5 +15,6 @@ public interface IReporterLifecycleRepository
     Task GuardAsync(Guid actorId, Guid reportId, IReadOnlyList<VerifiedEvidenceReference> evidence, CancellationToken ct);
     Task<OwnReportFact> SupplementAsync(Guid actorId, Guid reportId, string expectedVersion, string description,
         IReadOnlyList<VerifiedEvidenceReference> evidence, Guid? correlationId, CancellationToken ct);
-    Task<(Guid FileId, Guid? PublicationId, string? FileVersion)> ResolveDownloadAsync(Guid actorId, Guid reportId, Guid evidenceId, CancellationToken ct);
+    Task<(Guid FileId, Guid? PublicationId, string? FileVersion, bool IsRepairPhoto)> ResolveDownloadAsync(Guid actorId,
+        Guid reportId, Guid evidenceId, CancellationToken ct);
 }

@@ -1,5 +1,4 @@
 using RoadGuardSystem.aBusinessObjects.Commons;
-using RoadGuardSystem.DTOs.Surveys;
 
 namespace RoadGuardSystem.Repositories.Surveys;
 
@@ -14,15 +13,25 @@ public sealed record DroneMissionCommand(Guid Key, string? Version);
 public sealed record DroneMissionResult(int Status, object Payload, string? Version = null);
 public sealed record DroneRouteStrip(Guid SectionId, string StripId, decimal FromM, decimal ToM, bool ReverseSection);
 
+// These records form the input to the persisted receipt hash. Preserve member names and order.
+public sealed record OfferDroneMission(Guid RouteId, Guid OperatorId, string GeometryVersion,
+    MissionLeg[] Legs, MissionVerificationTarget[] VerificationTargets);
+public sealed record MissionLeg(Guid LegId, decimal FromM, decimal ToM, string StripId);
+public sealed record MissionVerificationTarget(Guid CaseId, Guid ReportId, Guid PointId);
+public sealed record RespondToDroneMission(string Decision, Guid? DroneId, string? Reason);
+public sealed record AttachDroneClip(Guid VideoFileId, string GeometryVersion, Guid? TelemetryFileId, Guid? ReplacesClipId);
+public sealed record RequestDroneSupplement(Guid[] LegIds, string Reason);
+public sealed record ConfirmDroneStrips(Guid[] ReviewIds);
+
 public interface IDroneMissionRepository
 {
-    Task<DroneMissionResult> OfferAsync(DroneMissionActor actor, Guid project, DroneMissionOffer input, DroneMissionCommand command, CancellationToken ct);
-    Task<DroneMissionResult> RespondAsync(DroneMissionActor actor, Guid project, Guid mission, DroneMissionResponse input, DroneMissionCommand command, CancellationToken ct);
+    Task<DroneMissionResult> OfferAsync(DroneMissionActor actor, Guid project, OfferDroneMission input, DroneMissionCommand command, CancellationToken ct);
+    Task<DroneMissionResult> RespondAsync(DroneMissionActor actor, Guid project, Guid mission, RespondToDroneMission input, DroneMissionCommand command, CancellationToken ct);
     Task<DroneMissionResult> ReadAsync(DroneMissionActor actor, Guid project, Guid mission, CancellationToken ct);
     Task<DroneMissionResult> ListAsync(DroneMissionActor actor, Guid? project, Guid? after, int limit, CancellationToken ct);
     Task<DroneMissionResult> DronesAsync(DroneMissionActor actor, Guid project, Guid mission, Guid? after, int limit, CancellationToken ct);
     Task<DroneMissionResult> CoverageAsync(DroneMissionActor actor, Guid project, Guid mission, CancellationToken ct);
-    Task<DroneMissionResult> AttachClipAsync(DroneMissionActor actor, Guid project, Guid mission, Guid leg, DroneClipInput input, DroneMissionCommand command, CancellationToken ct);
-    Task<DroneMissionResult> SupplementAsync(DroneMissionActor actor, Guid project, Guid mission, DroneSupplementInput input, DroneMissionCommand command, CancellationToken ct);
-    Task<DroneMissionResult> ConfirmStripsAsync(DroneMissionActor actor, Guid project, Guid mission, DroneStripConfirmationInput input, DroneMissionCommand command, CancellationToken ct);
+    Task<DroneMissionResult> AttachClipAsync(DroneMissionActor actor, Guid project, Guid mission, Guid leg, AttachDroneClip input, DroneMissionCommand command, CancellationToken ct);
+    Task<DroneMissionResult> SupplementAsync(DroneMissionActor actor, Guid project, Guid mission, RequestDroneSupplement input, DroneMissionCommand command, CancellationToken ct);
+    Task<DroneMissionResult> ConfirmStripsAsync(DroneMissionActor actor, Guid project, Guid mission, ConfirmDroneStrips input, DroneMissionCommand command, CancellationToken ct);
 }

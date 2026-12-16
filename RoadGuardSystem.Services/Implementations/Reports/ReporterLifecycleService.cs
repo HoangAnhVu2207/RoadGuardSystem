@@ -9,6 +9,7 @@ using RoadGuardSystem.Services.Authorization;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Reports;
 using RoadGuardSystem.Repositories.Implementations.Reports;
 using RoadGuardSystem.Repositories.Reports;
+using RoadGuardSystem.Repositories.Files;
 using RoadGuardSystem.Services.Files;
 using RoadGuardSystem.Services.Integration;
 using RoadGuardSystem.Services.Reports;
@@ -16,7 +17,8 @@ using RoadGuardSystem.Services.Reports;
 namespace RoadGuardSystem.Services.Implementations.Reports;
 
 public sealed class ReporterLifecycleService(IReporterLifecycleRepository repository, IAnhHuyProducerService producer,
-    IReporterEvidenceService files, IdempotencyOperationService idempotency, IProjectScopeGuard? scope = null) : IReporterLifecycleService
+    IReporterEvidenceService files, IdempotencyOperationService idempotency, IProjectScopeGuard? scope = null,
+    IUploadRepository? uploads = null) : IReporterLifecycleService
 {
     public Task<ReporterLifecycleResult> ProgressAsync(Guid actorId, UserRoleCode role, Guid reportId, CancellationToken ct)
         => RunAsync(role, async () => new(200, Progress: await repository.ProgressAsync(actorId, reportId, ct)));
@@ -88,6 +90,9 @@ public sealed class ReporterLifecycleService(IReporterLifecycleRepository reposi
         try
         {
             var reference = await repository.ResolveDownloadAsync(actorId, reportId, evidenceId, ct);
+            if (reference.IsRepairPhoto)
+                return uploads is null ? new(UploadServiceStatus.StorageUnavailable) :
+                    await ReporterRepairImage.ReadAsync(uploads, reference.FileId, evidenceId, ct);
             if (reference.PublicationId is null)
             {
                 var resolved = await producer.ResolvePrivateEvidenceAsync(actorId, role, reference.FileId, evidenceId, reference.FileVersion, ct);

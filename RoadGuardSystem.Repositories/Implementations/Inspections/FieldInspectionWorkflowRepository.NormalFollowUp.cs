@@ -28,7 +28,7 @@ public sealed partial class FieldInspectionWorkflowRepository
             SELECT DefectId AS [Value] FROM dbo.NormalRepairClaims WITH (UPDLOCK,HOLDLOCK)
             WHERE ProjectId={package.ProjectId} AND PackageId={package.Id} AND ReleasedAt IS NULL
             """).ToArrayAsync(ct);
-        if (items.Length == 0 || !claims.ToHashSet().SetEquals(items.Select(item => item.DefectId)))
+        if (items.Length == 0 && !package.FastTrackOnly || !claims.ToHashSet().SetEquals(items.Select(item => item.DefectId)))
             Deny(409, "package_incomplete");
         await UpdateNormalPackageAsync(package, package.CurrentRevisionId, "WITHDRAWN", null, ct);
         if (await db.Database.ExecuteSqlInterpolatedAsync($"""

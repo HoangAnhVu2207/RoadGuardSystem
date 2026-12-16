@@ -5,7 +5,8 @@ namespace RoadGuardSystem.BusinessObjects.PersistenceFacts.Reports;
 public sealed record OwnReportFact(Guid Id, string Description, DateTimeOffset CreatedAt, string Version,
     IReadOnlyList<OwnReportEvidenceFact> Evidence, string RoutingStatus,
     IReadOnlyList<OwnReportUpdateFact> PublicUpdates, IReadOnlyList<OwnReportSupplementFact> Supplements,
-    OwnReportRepairProgressFact? RepairProgress = null);
+    OwnReportRepairProgressFact? RepairProgress = null, string PublicStatus = "PROCESSING",
+    IReadOnlyList<Guid>? AfterPhotoIds = null);
 
 public sealed record OwnReportRepairProgressFact(string Status, DateTimeOffset PublishedAt);
 

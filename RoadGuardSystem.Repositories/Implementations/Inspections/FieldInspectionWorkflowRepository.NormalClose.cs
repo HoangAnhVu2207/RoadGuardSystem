@@ -5,6 +5,7 @@ using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Messaging;
 using RoadGuardSystem.BusinessObjects.Projects;
 using RoadGuardSystem.BusinessObjects.Repairs;
+using RoadGuardSystem.Repositories.Implementations.Cases;
 using RoadGuardSystem.Repositories.Implementations.Repairs;
 using RoadGuardSystem.Repositories.Inspections;
 
@@ -12,6 +13,52 @@ namespace RoadGuardSystem.Repositories.Implementations.Inspections;
 
 public sealed partial class FieldInspectionWorkflowRepository
 {
+    private async Task<CrewTaskResponse> ConfirmFastTrackOnlyPackageAsync(CrewTaskCommand command,
+        NormalPackageRow package, DateTimeOffset now, CancellationToken ct)
+    {
+        RequireCrewVersion(command, package.Tag);
+        var input = (NormalPackageConfirmInput)command.Input!;
+        if (input.Round.HasValue) Deny(422, "plan_invalid");
+        if (input.PlanRevisionId != package.CurrentRevisionId || package.State != "SUBMITTED")
+            Deny(409, "package_incomplete");
+        var revision = await ReadNormalPlanRevisionAsync(package, ct);
+        var ids = Decode<Guid[]>(revision.FastTrackResultIds);
+        if (ids.Length == 0 || revision.State != "SUBMITTED") Deny(409, "package_incomplete");
+        await RequireNormalFastTrackAsync(package.ProjectId, package.RouteId, ids, [], package.Id, ct);
+
+        if (await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE dbo.NormalRepairPlanRevisions SET State='APPROVED'
+            WHERE PackageId={package.Id} AND Id={package.CurrentRevisionId} AND State='SUBMITTED'
+            """, ct) != 1 ||
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE dbo.NormalRepairPackages
+                SET State='CLOSED', ClosedAt={now}, ClosedBy={command.ActorId}, [Version]=[Version]+1
+                WHERE ProjectId={package.ProjectId} AND Id={package.Id} AND CurrentRevisionId={input.PlanRevisionId}
+                    AND FastTrackOnly=1 AND TaskId IS NULL AND [Version]={package.Version} AND State='SUBMITTED'
+                """, ct) != 1)
+            Deny(412, "concurrency_conflict");
+
+        var id = Guid.NewGuid();
+        var detail = JsonSerializer.Serialize(new
+        {
+            packageId = package.Id, package.ProjectId, package.RouteId, input.PlanRevisionId,
+            fastTrackResultIds = ids, closedAt = now
+        }, Json);
+        db.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), command.ActorId, now, "fast_track_package_closed",
+            "NormalRepairPackage", package.Id, null, detail, null, "rc4.normal-execution", id,
+            ["packageId", "projectId", "routeId", "planRevisionId", "fastTrackResultIds", "closedAt"]));
+        db.OutboxMessages.Add(OutboxMessage.Create(id, "fast_track.repair_package.closed.v1", now, null, detail));
+        await ReporterRepairPublication.PublishAsync(db, package.ProjectId, [], ids, now, id, ct);
+        await db.SaveChangesAsync(ct);
+
+        var tag = CrewVersionTag(package.Version + 1);
+        return new(200, Value: new
+        {
+            PackageId = package.Id, Kind = NormalPackageKind(package), State = "CLOSED",
+            RouteReleased = false, Version = tag, ClosedAt = now, ClosedBy = command.ActorId
+        }, Version: tag, ResourceId: package.Id);
+    }
+
     private async Task<CrewTaskResponse> ConfirmNormalPackageAsync(CrewTaskCommand command, NormalPackageRow package,
         CrewTaskRow task, NormalExecutionRound round, NormalExecutionItem[] history, DateTimeOffset now, CancellationToken ct)
     {
@@ -32,6 +79,9 @@ public sealed partial class FieldInspectionWorkflowRepository
         if (!roster.ToHashSet().SetEquals(latest.Select(item => item.DefectId)) ||
             latest.Any(item => !HasNormalRepairSource(history, item)))
             Deny(409, "package_incomplete");
+        var revision = await ReadNormalPlanRevisionAsync(package, ct);
+        var fastTrackResultIds = Decode<Guid[]>(revision.FastTrackResultIds);
+        await RequireNormalFastTrackAsync(package.ProjectId, package.RouteId, fastTrackResultIds, roster, package.Id, ct);
 
         // A pre-existing pinned legacy item, independently resolved obligation or
         // changed owner cannot be overwritten by the package confirmation.
@@ -83,13 +133,14 @@ public sealed partial class FieldInspectionWorkflowRepository
             planRevisionId = package.CurrentRevisionId, round = task.Round,
             attemptIds = latest.Select(item => item.AttemptId).Order(),
             resultIds = latest.Select(item => item.ResultId!.Value).Order(),
-            obligationIds = linked.Order(), closedAt = now
+            obligationIds = linked.Order(), fastTrackResultIds, closedAt = now
         }, Json);
         db.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), command.ActorId, now, "normal_package_closed", "NormalRepairPackage",
             package.Id, null, detail, null, "rc4.normal-execution", id,
             ["packageId", "projectId", "routeId", "taskId", "planRevisionId", "round", "attemptIds", "resultIds",
-                "obligationIds", "closedAt"]));
+                "obligationIds", "fastTrackResultIds", "closedAt"]));
         db.OutboxMessages.Add(OutboxMessage.Create(id, "normal.repair_package.closed.v1", now, null, detail));
+        await ReporterRepairPublication.PublishAsync(db, package.ProjectId, roster, fastTrackResultIds, now, id, ct);
         await db.SaveChangesAsync(ct);
 
         var tag = CrewVersionTag(package.Version + 1);

@@ -139,6 +139,7 @@ public sealed class SandboxOfflineRouteCatalogTests
             ("PUT", "/api/v1/projects/{projectId}/routes/{routeId}"),
             ("GET", "/api/v1/projects/{projectId}/routes/{routeId}/density"),
             ("POST", "/api/v1/projects/{projectId}/routes/{routeId}/source-decisions"),
+            ("GET", "/api/v1/projects/{projectId}/validation-runs"),
             ("GET", "/api/v1/projects/{projectId}/verification-inbox"),
             ("GET", "/api/v1/routing-inbox"),
             ("POST", "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/tasks/{taskId}/late-claims"),

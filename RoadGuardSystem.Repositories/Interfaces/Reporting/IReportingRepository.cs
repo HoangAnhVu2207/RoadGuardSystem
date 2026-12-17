@@ -15,8 +15,11 @@ public sealed record ReportingFacts(ReportingTaskFact[] Tasks, ReportingSegmentF
     string[] Warnings, ReportingPublishedSetFact[] PublishedSets, string Isolation = "SERIALIZABLE", ReportingIntakeFacts? Intake = null);
 public sealed record ReportingReadResult(string Code, ReportingFacts? Facts = null);
 
+public sealed record ReportingItemOrder(DateTimeOffset? Time, string? Code);
+
 public interface IReportingRepository
 {
+    Task<Dictionary<Guid, ReportingItemOrder>> ItemOrderAsync(string type, Guid[] ids, CancellationToken token);
     Task<ReportingTimelineItemFact[]> OperationalTimelineAsync(Guid project, ReportingFiltersFact filters, CancellationToken token);
     // Reuses an existing SERIALIZABLE/SNAPSHOT admission transaction on this scoped DbContext.
     // Otherwise owns a SERIALIZABLE read transaction, including authorization performed by the callback.

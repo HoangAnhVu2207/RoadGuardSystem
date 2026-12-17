@@ -19,7 +19,7 @@ public sealed class DroneRegistryRepository(RoadGuardDbContext db, IdempotencyOp
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] Fields = ["id", "serialNo", "model", "status", "checklistVersion", "version"];
 
-    public async Task<DroneRegistryResult> ReadAsync(Guid actor, Guid? id, string? status, Guid? afterId, int take, CancellationToken token)
+    public async Task<DroneRegistryResult> ReadAsync(Guid actor, Guid? id, string? status, Guid? afterId, int take, CancellationToken token, string? sort = null, string? search = null)
     {
         try
         {
@@ -30,8 +30,28 @@ public sealed class DroneRegistryRepository(RoadGuardDbContext db, IdempotencyOp
                 var query = db.DroneDevices.AsNoTracking();
                 if (id.HasValue) query = query.Where(x => x.Id == id.Value);
                 if (status is not null) { var filter = Parse(status); query = query.Where(x => x.Status == filter); }
-                if (afterId.HasValue) query = query.Where(x => x.Id.CompareTo(afterId.Value) > 0);
-                var rows = await query.OrderBy(x => x.Id).Take(take).ToArrayAsync(token);
+                if (search != null)
+                    query = query.Where(x => EF.Functions.Collate(x.SerialNo, "Latin1_General_100_CI_AS").Contains(search));
+                var model = sort is "modelAsc" or "modelDesc";
+                var desc = sort is "serialNoDesc" or "modelDesc";
+                if (afterId is Guid anchor)
+                {
+                    if (sort == null) query = query.Where(x => x.Id.CompareTo(anchor) > 0);
+                    else
+                    {
+                        var previous = await query.SingleOrDefaultAsync(x => x.Id == anchor, token);
+                        if (previous == null) return new DroneRegistryResult(400, "validation_error");
+                        var key = model ? previous.Model : previous.SerialNo;
+                        query = query.Where(x => model && x.Model == null && key != null ||
+                            key != null && (model == false || x.Model != null) && (desc ? (model ? x.Model : x.SerialNo)!.CompareTo(key) < 0
+                                                       : (model ? x.Model : x.SerialNo)!.CompareTo(key) > 0) ||
+                            (model ? x.Model : x.SerialNo) == key && x.Id.CompareTo(anchor) > 0);
+                    }
+                }
+                var ordered = sort == null ? query.OrderBy(x => x.Id)
+                    : desc ? query.OrderBy(x => model && x.Model == null).ThenByDescending(x => model ? x.Model : x.SerialNo).ThenBy(x => x.Id)
+                           : query.OrderBy(x => model && x.Model == null).ThenBy(x => model ? x.Model : x.SerialNo).ThenBy(x => x.Id);
+                var rows = await ordered.Take(take).ToArrayAsync(token);
                 var ids = rows.Select(x => x.Id).ToArray();
                 var generations = await Events().Where(x => ids.Contains(x.EntityId)).GroupBy(x => x.EntityId)
                     .Select(g => new { Id = g.Key, Count = g.LongCount() }).ToDictionaryAsync(x => x.Id, x => x.Count, token);

@@ -16,7 +16,7 @@ public interface IRoutingMapService
     Task<RoutingResult> SearchVerificationAsync(Guid actor, UserRoleCode role, Guid projectId,
         VerificationOperationsQuery input, CancellationToken ct);
     Task<RoutingResult> SearchReporterAsync(Guid actor, UserRoleCode role, string? search, int limit,
-        string? cursor, CancellationToken ct);
+        string? cursor, CancellationToken ct, string? sort = null);
     Task<RoutingResult> VerificationAsync(Guid actor, UserRoleCode role, Guid caseId, CancellationToken token);
     Task<RoutingResult> ReporterInboxAsync(Guid actor, UserRoleCode role, int limit, string? cursor, CancellationToken token);
     Task<RoutingResult> AssignReporterAsync(Guid actor, UserRoleCode role, Guid caseId, string expectedVersion,

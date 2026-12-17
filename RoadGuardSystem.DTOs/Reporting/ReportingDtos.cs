@@ -65,6 +65,10 @@ public sealed record ReportingItemDto(Guid Id, string Metric, string Type, strin
     Guid? DatasetId = null, Guid? AssessmentId = null, long? SizeBytes = null, string? Unit = null, decimal? Bias = null,
     decimal? Mae = null, decimal? Rmse = null, int? Used = null, int? Excluded = null, Guid? ModelVersionId = null, string? SplitId = null, string? MeasurementType = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? SourceTime { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DisplayCode { get; init; }
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Reporting.ReportingItemFact?(ReportingItemDto? value)
         => value is null ? null! : new(value.Id, value.Metric, value.Type, value.Version, value.Status, value.ParentTaskId, value.RouteVersionId, value.SegmentSetId, value.SegmentId, value.Band, value.DatasetId, value.AssessmentId, value.SizeBytes, value.Unit, value.Bias, value.Mae, value.Rmse, value.Used, value.Excluded, value.ModelVersionId, value.SplitId, value.MeasurementType);
@@ -83,14 +87,14 @@ public sealed record ReportingFileDto(Guid FileId, string Version, string Sha256
 }
 public sealed record ReportingTimelineItemDto(Guid EventId, DateTimeOffset OccurredAt, string? ActorDisplay, string Action,
     ReportingSourceRefDto Source, string Summary, Guid? ActorId = null, string ActorKind = "UNKNOWN",
-    string? ActorUnavailableReason = null, string? ActorDisplaySemantics = null)
+    string? ActorUnavailableReason = null, string? ActorDisplaySemantics = null, string? DisplayCode = null, string? PreviousState = null, string? NextState = null)
 {
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Reporting.ReportingTimelineItemFact?(ReportingTimelineItemDto? value)
-        => value is null ? null! : new(value.EventId, value.OccurredAt, value.ActorDisplay, value.Action, (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Reporting.ReportingSourceRefFact)value.Source, value.Summary, value.ActorId, value.ActorKind, value.ActorUnavailableReason, value.ActorDisplaySemantics);
+        => value is null ? null! : new(value.EventId, value.OccurredAt, value.ActorDisplay, value.Action, (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Reporting.ReportingSourceRefFact)value.Source, value.Summary, value.ActorId, value.ActorKind, value.ActorUnavailableReason, value.ActorDisplaySemantics, value.DisplayCode, value.PreviousState, value.NextState);
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator ReportingTimelineItemDto?(global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Reporting.ReportingTimelineItemFact? value)
-        => value is null ? null! : new(value.EventId, value.OccurredAt, value.ActorDisplay, value.Action, (global::RoadGuardSystem.DTOs.Reporting.ReportingSourceRefDto)value.Source, value.Summary, value.ActorId, value.ActorKind, value.ActorUnavailableReason, value.ActorDisplaySemantics);
+        => value is null ? null! : new(value.EventId, value.OccurredAt, value.ActorDisplay, value.Action, (global::RoadGuardSystem.DTOs.Reporting.ReportingSourceRefDto)value.Source, value.Summary, value.ActorId, value.ActorKind, value.ActorUnavailableReason, value.ActorDisplaySemantics, value.DisplayCode, value.PreviousState, value.NextState);
 }
 public sealed record ReportingAvailabilityDto(string Availability, string[] ReasonCodes)
 {

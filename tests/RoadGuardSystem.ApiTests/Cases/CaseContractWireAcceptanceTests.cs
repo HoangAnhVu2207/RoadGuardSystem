@@ -73,6 +73,13 @@ public sealed class CaseContractWireAcceptanceTests(AuthenticationSqlServerFixtu
         Assert.Equal(action == "split" ? result.GetProperty("id").GetGuid() : g.CaseA, auditBody.GetProperty("resultCaseId").GetGuid());
         Assert.DoesNotContain(g.PmEmail, audit.AfterSnapshot!);
         Assert.Equal(action == "publish" ? 1 : 0, await check.Set<CasePublication>().CountAsync(p => p.CaseId == g.CaseA));
+        if (action == "publish")
+        {
+            var history = await pm.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{g.Project}/reports/timeline?aggregateType=Project&aggregateId={g.Project}&action=REPORT.PUBLISHED");
+            var published = Assert.Single(history.GetProperty("items").EnumerateArray());
+            Assert.Equal(g.ReportA, published.GetProperty("source").GetProperty("id").GetGuid());
+            Assert.DoesNotContain("Contract acceptance", published.GetRawText());
+        }
         await check.ProjectMembers.Where(m => m.ProjectId == g.Project && m.UserId == g.Pm).ExecuteUpdateAsync(u => u.SetProperty(m => m.Status, ProjectMemberStatus.Ended));
         using var revokedReplay = await Send(pm, g, action, target, source, key, "Contract acceptance");
         await Problem(revokedReplay, 403, "access_forbidden"); Assert.Equal(committed, await Snapshot(g));

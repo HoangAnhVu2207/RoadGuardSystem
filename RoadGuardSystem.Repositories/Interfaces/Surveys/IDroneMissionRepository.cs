@@ -28,10 +28,11 @@ public sealed record RequestDroneSupplement(Guid[] LegIds, string Reason);
 public sealed record ConfirmDroneStrips(Guid[] ReviewIds);
 
 public sealed record DroneMissionOperationsQuery(string? Search, Guid? RouteId, Guid? OperatorId, string? State,
-    int Limit, string? Cursor);
+    int Limit, string? Cursor, string? Sort = null, bool? NeedsSupplement = null, string? AiState = null);
+public sealed record DroneSupplementLeg(Guid LegId, string State);
 public sealed record DroneMissionOperationsItem(Guid MissionId, Guid ProjectId, Guid RouteId, Guid OperatorId,
     string? OperatorName, string State, bool NeedsSupplement, string Version, Guid? DroneId, string? DroneName,
-        DateTimeOffset? AssignedAt, DateTimeOffset? DueAt, DateTimeOffset? AcceptedAt, DateTimeOffset? FirstSubmittedAt, bool? IsLate, string? MissionCode = null);
+        DateTimeOffset? AssignedAt, DateTimeOffset? DueAt, DateTimeOffset? AcceptedAt, DateTimeOffset? FirstSubmittedAt, bool? IsLate, string? MissionCode, string AiState, DroneSupplementLeg[] SupplementLegs);
 public sealed record DroneMissionOperationsPage(DroneMissionOperationsItem[] Items, string? NextCursor);
 
 public interface IDroneMissionRepository

@@ -105,7 +105,7 @@ public sealed partial class DefectWorkflowRepository
                 CrewMeasurementScopeReader.BlockReason(d, mapping, now, activeCodes, pendingReview)));
         }
         var etag = Digest(new { project, route, mapping.GeometryVersion, sections, fields, rows });
-        return new(new(etag, rows.ToArray()), fields);
+        return new(new(etag, rows.ToArray(), mapping.GeometryVersion), fields);
     }
 
     private static RouteDefectLocation? GroundPoint(Defect defect, IEnumerable<B4FieldSource> fields,

@@ -36,7 +36,7 @@ public sealed partial class DroneMissionRepository
             """).ToArrayAsync(token);
         return rows.ToLookup(row => row.ProjectId, row =>
             row.Plan is not null && JsonSerializer.Deserialize<Snapshot>(row.Plan, Json) is { Cells.Length: > 0, Legs.Length: > 0 } snapshot &&
-            Measure(snapshot, JsonSerializer.Deserialize<Clip[]>(row.Clips!, Json)!, [],
-                JsonSerializer.Deserialize<WidthConfirmation[]>(row.Proof!, Json)!).Complete);
+            Measure(snapshot, JsonSerializer.Deserialize<Clip[]>(row.Clips ?? "[]", Json)!, [],
+                JsonSerializer.Deserialize<WidthConfirmation[]>(row.Proof ?? "[]", Json)!).Complete);
     }
 }

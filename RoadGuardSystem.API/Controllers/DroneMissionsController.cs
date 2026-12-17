@@ -41,9 +41,10 @@ public sealed class DroneMissionsController(RoadGuardDbContext db, TimeProvider 
     [ProducesResponseType<ProblemDetails>(403)]
     public Task<IActionResult> Search(string projectId, [FromServices] IRoutingCursorCodec codec,
         [FromQuery] string? search, [FromQuery] Guid? routeId, [FromQuery] Guid? operatorId,
-        [FromQuery] string? state, [FromQuery] string? cursor, [FromQuery] string? limit, CancellationToken ct)
+        [FromQuery] string? state, [FromQuery] string? cursor, [FromQuery] string? limit,
+        [FromQuery] string? sort, [FromQuery] bool? needsSupplement, [FromQuery] string? aiState, CancellationToken ct)
         => Execute(Pm, (repo, actor) => repo.SearchAsync(actor, Id(projectId),
-            new(search, routeId, operatorId, state, Limit(limit), cursor), codec, ct));
+            new(search, routeId, operatorId, state, Limit(limit), cursor, sort, needsSupplement, aiState), codec, ct));
 
     [HttpGet(Detail, Name = "W33"), WebCookieEligible]
     public Task<IActionResult> Read(string projectId, string missionId, CancellationToken ct)

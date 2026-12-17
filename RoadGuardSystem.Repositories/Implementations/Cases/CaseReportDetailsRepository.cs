@@ -12,7 +12,7 @@ public sealed class CaseReportDetailsRepository(RoadGuardDbContext db, ICaseWork
     IUploadRepository files) : ICaseReportDetailsRepository
 {
     public Task<CaseReportRows> ReadAsync(Guid actor, UserRoleCode role, Guid caseId, DateTimeOffset? beforeReceivedAt,
-        Guid? beforeReportId, int take, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token, string? search = null)
+        Guid? beforeReportId, int take, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token, string? search = null, string? sort = null)
         => InReadAsync(async () =>
         {
             await cases.GuardAsync(actor, role, [caseId], null, projectAccess, token);
@@ -30,10 +30,8 @@ public sealed class CaseReportDetailsRepository(RoadGuardDbContext db, ICaseWork
                 }
                 else query = query.Where(r => false);
             }
-            if (beforeReceivedAt is DateTimeOffset received && beforeReportId is Guid id)
-                query = query.Where(r => r.ReceivedAt < received || r.ReceivedAt == received && r.Id.CompareTo(id) < 0);
-            var heads = await query.OrderByDescending(r => r.ReceivedAt).ThenByDescending(r => r.Id)
-                .Select(r => new { r.Id, r.ReceivedAt }).Take(take).ToArrayAsync(token);
+            var heads = await CaseListOrder.PageAsync(db, query.Select(r => new CaseListOrder
+            { Id = r.Id, ReportId = r.Id, At = r.ReceivedAt }), sort, "receivedAt", beforeReportId, beforeReceivedAt, take, token);
             var ids = heads.Select(h => h.Id).ToArray();
             var reports = await db.Reports.AsNoTracking().AsSplitQuery().Where(r => ids.Contains(r.Id))
                 .Include(r => r.OriginalEvidence).Include(r => r.Supplements).ThenInclude(s => s.Evidence)

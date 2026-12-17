@@ -66,6 +66,8 @@ public sealed class Anh02ReportingAuthorizationTests
     {
         public Task<ReportingTimelineItemFact[]> OperationalTimelineAsync(Guid project, ReportingFiltersFact filters, CancellationToken token) => throw new NotSupportedException();
         public bool Captured { get; private set; }
+        public Task<Dictionary<Guid, ReportingItemOrder>> ItemOrderAsync(string type, Guid[] ids, CancellationToken token)
+            => throw new NotSupportedException();
         public Task<T> ReadConsistentlyAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken token) => read(token);
         public Task<CaseDefectSnapshotV1Fact?> CaptureCaseDefectAsync(Guid actorId, UserRoleCode role, Guid projectId, ReportingFiltersFact filters, CancellationToken token)
         { Captured = true; throw new InvalidOperationException("Authorization must precede facts."); }

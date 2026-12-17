@@ -28,10 +28,10 @@ public sealed class CaseReportDetailsController(ICaseReportDetailsService servic
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status412PreconditionFailed, "application/problem+json")]
     public async Task<IActionResult> List(Guid caseId, [FromQuery] int limit = 20, [FromQuery] string? cursor = null,
-        [FromQuery] string? search = null, CancellationToken cancellationToken = default)
+        [FromQuery] string? search = null, [FromQuery] string? sort = null, CancellationToken cancellationToken = default)
     {
         if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
-        var result = await service.ReadAsync(actor, role, caseId, limit, cursor, cancellationToken, search);
+        var result = await service.ReadAsync(actor, role, caseId, limit, cursor, cancellationToken, search, sort);
         if (result.Status != 200) return Error(result.Status, result.Code!);
         Response.Headers.CacheControl = "private, no-store";
         return Ok(result.Page);
@@ -59,13 +59,14 @@ public sealed class CaseReportDetailsController(ICaseReportDetailsService servic
 
     [HttpGet("{reportId:guid}/files/{fileId:guid}/content", Name = "CaseReportPreviewContent")]
     [WebCookieEligible, AuthenticationChallengeCode("unauthenticated")]
-    [ProducesResponseType(typeof(FileStreamResult), 200, "image/jpeg", "image/png")]
+    [ProducesResponseType(typeof(FileStreamResult), 200, "image/jpeg", "image/png", "image/webp")]
     [ProducesResponseType<ProblemDetails>(401)]
     [ProducesResponseType<ProblemDetails>(403)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(503)]
     public async Task<IActionResult> PreviewContent(Guid caseId, Guid reportId, Guid fileId, [FromQuery] string? proof,
-        [FromServices] IDataProtectionProvider protection, CancellationToken token)
+        [FromServices] IDataProtectionProvider protection, [FromServices] RoadGuardSystem.API.Files.FrameThumbnailStore thumbnails,
+        CancellationToken token, [FromQuery] bool thumbnail = false)
     {
         Response.Headers.CacheControl = "private, no-store";
         if (!Actor(out var actor, out var role)) return Error(401, "unauthenticated");
@@ -78,7 +79,28 @@ public sealed class CaseReportDetailsController(ICaseReportDetailsService servic
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException) { return Error(404, "not_found"); }
         if (grant is null) return Error(404, "not_found");
-        var result = await service.PreviewAsync(actor, role, caseId, reportId, fileId, grant, token);
+        Task<CasePreviewResult> Read(CancellationToken ct, bool metadataOnly = false) =>
+            service.PreviewAsync(actor, role, caseId, reportId, fileId, grant, ct, metadataOnly);
+        var result = await Read(token, thumbnail);
+        if (thumbnail)
+        {
+            if (result.Metadata is null) return Error(result.Status, result.Code!);
+            var preview = await thumbnails.OpenAsync(result.Metadata, async ct => (await Read(ct)).Stream, token);
+            try
+            {
+                var fresh = await Read(token, true);
+                if (fresh.Metadata is null) return Error(fresh.Status, fresh.Code!);
+                if (preview is null) return Error(503, "thumbnail_unavailable");
+                Response.Headers.XContentTypeOptions = "nosniff";
+                var response = File(preview, "image/webp");
+                preview = null;
+                return response;
+            }
+            finally
+            {
+                if (preview is not null) await preview.DisposeAsync();
+            }
+        }
         if (result.Stream is null) return Error(result.Status, result.Code!);
         Response.Headers.XContentTypeOptions = "nosniff";
         return File(result.Stream, result.MediaType!);

@@ -60,17 +60,23 @@ public sealed record RoutingWriteView(RoutingDecisionView Decision, string CaseV
 public sealed record ReporterRoutingPoint(decimal? Latitude, decimal? Longitude, decimal? AccuracyMeters);
 public sealed record ReporterRoutingInboxItem(Guid ReportId, Guid CaseId, ReporterRoutingPoint Point, string Version, string State, string? CaseCode = null, string? ReportCode = null);
 public sealed record VerificationOperationsQuery(string? Search, Guid? RouteId, DateTimeOffset? From,
-    DateTimeOffset? To, string? Status, string? History, int Limit, string? Cursor);
+    DateTimeOffset? To, string? Status, string? History, int Limit, string? Cursor, bool? Ready = null, string? Sort = null);
 public sealed record VerificationOperationsItem(Guid PointId, Guid CaseId, Guid ReportId, Guid ProjectId, Guid? RouteId,
     ReporterRoutingPoint Point, string? Version, bool Ready, string? MissingReason, Guid RoadSectionVersionId,
-    Guid[] CandidateRouteIds, string Status, bool IsHistorical, DateTimeOffset QueuedAt, string? CaseCode = null, string? ReportCode = null);
-public sealed record VerificationOperationsPage(IReadOnlyList<VerificationOperationsItem> Items, string? NextCursor);
+    Guid[] CandidateRouteIds, string Status, bool IsHistorical, DateTimeOffset QueuedAt, string? CaseCode = null, string? ReportCode = null,
+    Guid? PhotoFileId = null, Guid? PhotoEvidenceId = null, int ReportCount = 0);
+public sealed record VerificationOperationsPage(IReadOnlyList<VerificationOperationsItem> Items, string? NextCursor, int DistinctCaseCount = 0);
 public sealed record RoutingOperationsItem(Guid ReportId, Guid CaseId, ReporterRoutingPoint Point, string Version,
-    string State, DateTimeOffset QueuedAt, string? CaseCode = null, string? ReportCode = null);
+    string State, DateTimeOffset QueuedAt, string? CaseCode = null, string? ReportCode = null,
+    Guid? PhotoFileId = null, Guid? PhotoEvidenceId = null, int ReportCount = 0);
 public sealed record RoutingOperationsPage(IReadOnlyList<RoutingOperationsItem> Items, string? NextCursor);
 
 public sealed record ReporterRoutingInboxPage(IReadOnlyList<ReporterRoutingInboxItem> Items, string? NextCursor);
-public sealed record ReporterRouteCandidate(Guid ProjectId, Guid RouteId, double? CenterlineDistanceM, bool InsideEnds, bool Eligible);
+public sealed record ReporterRouteCandidate(Guid ProjectId, Guid RouteId, double? CenterlineDistanceM, bool InsideEnds, bool Eligible,
+    Guid RoadSectionId, string ProjectName, string RoadSectionCode, string? RoadSectionName)
+{
+    public Guid RouteVersionId => RouteId;
+}
 public sealed record ReporterRoutingAssessment(Guid ReportId, Guid CaseId, ReporterRoutingPoint Point, string Version,
     IReadOnlyList<Guid> PhotoFileIds, IReadOnlyList<ReporterRouteCandidate> Candidates, Guid? SourceId, string EvaluationVersion, string? CaseCode = null, string? ReportCode = null);
 public sealed record ReporterRoutingAssignment(Guid ReportId, Guid ProjectId, Guid RouteId, string EvaluationVersion);

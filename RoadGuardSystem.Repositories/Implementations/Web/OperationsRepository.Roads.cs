@@ -18,6 +18,7 @@ public sealed partial class OperationsRepository
         public Guid? RoadSectionVersionId { get; set; }
         public string TypeCode { get; set; } = "";
         public string? TypeName { get; set; }
+        public double? FromM { get; set; }
         public byte Severity { get; set; }
         public byte Status { get; set; }
         public DateTimeOffset? ReportedAt { get; set; }
@@ -36,6 +37,8 @@ public sealed partial class OperationsRepository
         var rows = db.Database.SqlQuery<DefectRow>($"""
             SELECT d.Id, d.ProjectId, road.Id AS RoadSectionId, d.RoadSectionVersionId,
                 d.DefectTypeCode AS TypeCode, types.Name AS TypeName, CAST(COALESCE(d.Severity,0) AS tinyint) AS Severity, d.Status,
+                (SELECT MIN(s.FromM) FROM dbo.CrewTaskRouteSections s WHERE s.ProjectId=d.ProjectId
+                    AND s.RouteId={query.RouteId} AND s.RoadSectionVersionId=d.RoadSectionVersionId) AS FromM,
                 d.ReportedAt, 4-COALESCE(d.Severity,0) AS SortRank,
                 COALESCE(d.ReportedAt,CAST('9999-12-31T23:59:59.9999999+00:00' AS datetimeoffset)) AS SortAt, 0 AS SourceOrder
             FROM dbo.Defects d
@@ -81,7 +84,9 @@ public sealed partial class OperationsRepository
         if (query.To is DateTimeOffset to)
             rows = rows.Where(row => row.ReportedAt < to);
 
-        var (page, next) = await PageAsync(rows, scope, query.Limit, after, token);
+        var (page, next) = await SearchPageAsync(rows, scope, query, after, "DEFECT",
+            rows.Select(row => new SortRow<DefectRow> { Row = row, Number = query.Sort == "FROMMASC" || query.Sort == "FROMMDESC" ? row.FromM : row.Severity == 0 ? null : (double?)row.Severity }), token);
+        var previews = await PreviewsAsync(scope, page.Select(row => new PreviewTarget(row.ProjectId, row.Id, DefectId: row.Id)), token);
         var codes = await DisplayCodes.MapAsync(db, "DEFECT", page.Select(row => row.Id), token);
         if (page.Length == 0)
             return Empty<OperationsDefect>();
@@ -106,13 +111,14 @@ public sealed partial class OperationsRepository
             return new OperationsDefect(row.Id, row.ProjectId, row.RoadSectionId, row.RoadSectionVersionId,
                 row.RoadSectionVersionId is Guid version ? byVersion[version].Select(route => route.RouteId).ToArray() : [],
                 byDefect[row.Id].ToArray(), row.TypeCode, row.TypeName, ((DefectSeverity)row.Severity).ToString().ToUpperInvariant(),
-                ((DefectStatus)row.Status).ToString().ToUpperInvariant(), row.ReportedAt, coordinates, codes.GetValueOrDefault(row.Id));
+                ((DefectStatus)row.Status).ToString().ToUpperInvariant(), row.ReportedAt, coordinates, codes.GetValueOrDefault(row.Id), previews.GetValueOrDefault(row.Id));
         }).ToArray(), next);
     }
 
     private sealed class RouteRow : RankedRow
     {
         public Guid ProjectId { get; set; }
+        public string? RouteName { get; set; }
         public string GeometryVersion { get; set; } = "";
         public DateTimeOffset WarrantyEndsAt { get; set; }
         public string HoldsJson { get; set; } = "[]";
@@ -131,7 +137,10 @@ public sealed partial class OperationsRepository
         var pattern = SearchPattern(query.Search);
         var exactId = SearchId(query.Search);
         var rows = db.Database.SqlQuery<RouteRow>($"""
-            SELECT r.Id, r.ProjectId, r.GeometryVersion, r.WarrantyEndsAt, holds.HoldsJson,
+            SELECT r.Id, r.ProjectId, r.GeometryVersion, r.WarrantyEndsAt,
+                (SELECT road.Name FROM dbo.CrewTaskRouteSections s JOIN dbo.RoadSections road
+                    ON road.ProjectId=s.ProjectId AND road.Id=s.RoadSectionId
+                    WHERE s.ProjectId=r.ProjectId AND s.RouteId=r.Id AND s.Ordinal=0) AS RouteName, holds.HoldsJson,
                 0 AS SortRank, CAST('0001-01-01T00:00:00+00:00' AS datetimeoffset) AS SortAt, 0 AS SourceOrder
             FROM dbo.CrewTaskRoutes r
             CROSS APPLY (
@@ -173,7 +182,8 @@ public sealed partial class OperationsRepository
                             OR REPLACE(REPLACE(road.Code COLLATE Latin1_General_100_BIN2,N'Đ',N'D'),N'đ',N'd') COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~')
                     ))
             """);
-        var (page, next) = await PageAsync(rows, scope, query.Limit, after, token);
+        var (page, next) = await SearchPageAsync(rows, scope, query, after, "ROUTE",
+            rows.Select(row => new SortRow<RouteRow> { Row = row, Text = row.RouteName }), token);
         if (page.Length == 0)
             return Empty<OperationsRoute>();
 
@@ -205,7 +215,7 @@ public sealed partial class OperationsRepository
             return new OperationsRoute(row.Id, row.ProjectId, row.GeometryVersion, row.WarrantyEndsAt, holds.Length > 0,
                 holds.FirstOrDefault()?.TaskId, sectionsByRoute[row.Id].Select(section => new OperationsRouteSection(
                     section.Ordinal, section.RoadSectionId, section.RoadSectionVersionId, section.Code, section.Name,
-                    section.FromM, section.ToM)).ToArray(), holds, holds.FirstOrDefault()?.TaskCode);
+                    section.FromM, section.ToM)).ToArray(), holds, holds.FirstOrDefault()?.TaskCode, row.RouteName);
         }).ToArray(), next);
     }
 }

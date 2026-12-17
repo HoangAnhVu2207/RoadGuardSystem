@@ -52,6 +52,7 @@ public sealed class B4SourceDecisionHttpTests(AuthenticationSqlServerFixture sql
         using var pm = await WebCookieTestClient.Login(factory, seed.Manager.Email!);
         var density = await pm.GetFromJsonAsync<JsonElement>(seed.Density + "?from=2026-01-01&to=2027-01-01");
         Assert.Equal(0, density.GetProperty("distinctCount").GetInt32());
+        Assert.False(string.IsNullOrEmpty(density.GetProperty("geometryVersion").GetString()));
         await Error(await pm.GetAsync(seed.Density + "?from=2026-01-01&to=2026-01-01"), 400, "bad_request");
         await Error(await pm.GetAsync(seed.Evidence(Guid.NewGuid(), Guid.NewGuid())), 403, "evidence_forbidden");
     }

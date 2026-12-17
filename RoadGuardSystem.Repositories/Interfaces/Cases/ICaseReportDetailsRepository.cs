@@ -21,7 +21,7 @@ public interface ICaseReportDetailsRepository
     Task<CasePreviewFile> PreviewAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId, Guid fileId,
         Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token);
     Task<CaseReportRows> ReadAsync(Guid actor, UserRoleCode role, Guid caseId, DateTimeOffset? beforeReceivedAt,
-        Guid? beforeReportId, int take, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token, string? search = null);
+        Guid? beforeReportId, int take, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token, string? search = null, string? sort = null);
     Task<CaseEvidenceContent> DownloadAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId,
         Guid evidenceId, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token);
 }

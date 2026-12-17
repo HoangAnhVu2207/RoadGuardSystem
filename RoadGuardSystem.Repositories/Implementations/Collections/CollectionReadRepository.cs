@@ -14,6 +14,25 @@ public sealed partial class CollectionReadRepository(RoadGuardDbContext db) : IC
     public Task<bool> ProjectExistsAsync(Guid project, CancellationToken ct) => db.Projects.AsNoTracking().AnyAsync(x => x.Id == project, ct);
     public async Task<Guid[]> CandidatesAsync(CollectionResource resource, Guid actor, Guid project, Guid? parent, string? mode, Guid? after, int take, CancellationToken ct)
     {
+        if (mode is "newest" or "oldest")
+        {
+            var rows = resource switch
+            {
+                CollectionResource.Exports => db.Set<ExportJob>().Where(x => x.ProjectId == project && x.RequestedBy == actor).Select(x => new { x.Id, At = x.CreatedAt }),
+                CollectionResource.OfflinePackages => db.Set<OfflineEncryptedPackageRecord>().Where(x => x.ProjectId == project).Select(x => new { x.Id, At = x.RegisteredAt }),
+                CollectionResource.RetentionEvaluations => db.Set<RetentionEvaluation>().Where(x => x.ProjectId == project).Select(x => new { x.Id, At = x.CreatedAt }),
+                _ => throw new ArgumentOutOfRangeException(nameof(resource))
+            };
+            if (after is Guid anchor)
+            {
+                var date = await rows.Where(x => x.Id == anchor).Select(x => (DateTimeOffset?)x.At).SingleOrDefaultAsync(ct);
+                if (date is null) return [];
+                rows = rows.Where(x => (mode == "newest" ? x.At < date.Value : x.At > date.Value) ||
+                    x.At == date.Value && x.Id.CompareTo(anchor) > 0);
+            }
+            return await (mode == "newest" ? rows.OrderByDescending(x => x.At) : rows.OrderBy(x => x.At))
+                .ThenBy(x => x.Id).Take(take).Select(x => x.Id).ToArrayAsync(ct);
+        }
         IQueryable<Guid> ids = resource switch
         {
             CollectionResource.RepairPackages => db.RepairPackages.AsNoTracking().Where(x => x.ProjectId == project || x.Obligations.Any(o => db.Set<ObligationResponsibility>().Any(r => r.ObligationId == o.Id && r.CurrentProjectId == project))).Select(x => x.Id),

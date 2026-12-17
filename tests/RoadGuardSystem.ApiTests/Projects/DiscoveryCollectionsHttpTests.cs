@@ -46,6 +46,12 @@ public sealed class DiscoveryCollectionsHttpTests(AuthenticationSqlServerFixture
         }
         await Status(reporter, route, HttpStatusCode.Forbidden);
         await Status(client, $"/api/v1/projects/{b.Id}/{suffix}?cursor=invalid", HttpStatusCode.Forbidden);
+        if (suffix is "offline/packages" or "retention/evaluations" or "exports")
+        {
+            Assert.Empty((await Page(client, route + "?sort=oldest")).GetProperty("items").EnumerateArray());
+            Assert.Empty((await Page(client, route + "?sort=newest")).GetProperty("items").EnumerateArray());
+            await Status(client, route + "?sort=unknown", HttpStatusCode.BadRequest);
+        }
         var page = await Page(client, route);
         Assert.Empty(page.GetProperty("items").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, page.GetProperty("nextCursor").ValueKind);

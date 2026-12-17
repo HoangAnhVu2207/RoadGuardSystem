@@ -649,6 +649,12 @@ public sealed class StaffMembershipReadHttpTests(AuthenticationSqlServerFixture 
             (await pmClient.GetAsync(projects + "&search=an&cursor=" + projectCursor)).StatusCode);
 
         var roster = $"/api/v1/projects/{alpha.Id}/operations/members?limit=2";
+        var directory = $"/api/v1/projects/{alpha.Id}/members?limit=1";
+        Assert.Equal(HttpStatusCode.BadRequest, (await pmClient.GetAsync(directory + "&sort=invalid")).StatusCode);
+        var firstName = await Get(pmClient, directory + "&sort=name");
+        var continuation = Cursor(firstName);
+        Assert.Equal(HttpStatusCode.BadRequest, (await pmClient.GetAsync(directory + "&cursor=" + continuation)).StatusCode);
+        Assert.NotEqual(Ids(firstName, "membershipId").Single(), Ids(await Get(pmClient, directory + "&sort=name&cursor=" + continuation), "membershipId").Single());
         var members = await Get(pmClient, roster);
         Assert.Equal(new[] { memberA.Id, memberB.Id }.Order(), Ids(members, "membershipId").Order());
         var rosterCursor = Cursor(members);

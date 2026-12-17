@@ -5,8 +5,8 @@ namespace RoadGuardSystem.Services.Implementations.Devices;
 
 public sealed class DroneRegistryService(IDroneRegistryRepository repository)
 {
-    public Task<DroneRegistryResult> ReadAsync(Guid actor, UserRoleCode role, Guid? id, string? status, Guid? after, int take, CancellationToken token)
-        => role == UserRoleCode.Supervisor ? repository.ReadAsync(actor, id, status, after, take, token) : Task.FromResult(new DroneRegistryResult(403, "access_forbidden"));
+    public Task<DroneRegistryResult> ReadAsync(Guid actor, UserRoleCode role, Guid? id, string? status, Guid? after, int take, CancellationToken token, string? sort = null, string? search = null)
+        => role == UserRoleCode.Supervisor ? repository.ReadAsync(actor, id, status, after, take, token, sort, search) : Task.FromResult(new DroneRegistryResult(403, "access_forbidden"));
 
     public Task<DroneRegistryResult> WriteAsync(Guid actor, UserRoleCode role, Guid? id, string? serial, string? model,
         string? status, string? checklist, string? reason, string? key, string? etag, bool modelSpecified, bool statusSpecified, bool checklistSpecified, Guid? correlationId, CancellationToken token)

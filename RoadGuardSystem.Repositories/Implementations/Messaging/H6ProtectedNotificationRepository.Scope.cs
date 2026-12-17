@@ -15,12 +15,18 @@ public sealed partial class H6ProtectedNotificationRepository
     private const string ExactNames = "Latin1_General_100_BIN2";
     // Source joins and current scope are applied in SQL before cursor/order/limit. A sidecar is
     // never an independent permission grant; legacy null/unknown sources do not become non-project.
+    private IQueryable<Guid> VisibleProjects(Guid actor, UserRoleCode role)
+    {
+        var day = VietnamBusinessDate.From(clock.GetUtcNow());
+        return role == UserRoleCode.Supervisor ? db.Projects.Select(project => project.Id) : db.ProjectMembers.Where(member => member.UserId == actor && member.RoleCode == role &&
+            member.Status == ProjectMemberStatus.Active && member.ValidFrom <= day && (!member.ValidTo.HasValue || member.ValidTo >= day))
+            .Select(member => member.ProjectId);
+    }
+
     private IQueryable<Notification> Visible(Guid actor, UserRoleCode role, IQueryable<Guid>? projectSelection = null)
     {
         var day = VietnamBusinessDate.From(clock.GetUtcNow());
-        var projects = role == UserRoleCode.Supervisor ? db.Projects.Select(project => project.Id) : db.ProjectMembers.Where(member => member.UserId == actor && member.RoleCode == role &&
-            member.Status == ProjectMemberStatus.Active && member.ValidFrom <= day && (!member.ValidTo.HasValue || member.ValidTo >= day))
-            .Select(member => member.ProjectId);
+        var projects = VisibleProjects(actor, role);
         var restrictProjects = projectSelection is not null;
         var selectedProjects = projectSelection ?? db.Projects.Select(project => project.Id);
         if (restrictProjects) projects = projects.Where(project => selectedProjects.Contains(project));

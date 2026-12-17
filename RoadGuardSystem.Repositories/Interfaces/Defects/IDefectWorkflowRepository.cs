@@ -31,7 +31,7 @@ public interface IDefectWorkflowRepository
         CancellationToken token);
 }
 
-public sealed record RouteInventory(string Version, RouteDefectRow[] Rows);
+public sealed record RouteInventory(string Version, RouteDefectRow[] Rows, string GeometryVersion);
 public sealed record RouteDefectRow(Guid Id, string Code, DefectSeverity Severity, DefectStatus Status,
     DateTimeOffset? ConfirmedAt, RouteDefectLocation? Point, Guid[] SourceIds, SourceFilePair[] Evidence, string Version,
     Guid? AcceptedPackageId = null, Guid? PreviousDefectId = null, Guid? PriorPackageId = null, Guid? PriorAttemptId = null,

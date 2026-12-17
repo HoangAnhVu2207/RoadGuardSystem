@@ -35,11 +35,11 @@ public sealed class StaffDirectoryController(IStaffReadService service) : Contro
     [WebCookieEligible]
     [ProducesResponseType<StaffPageResponseDto<ProjectMemberResponseDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Members(Guid projectId, [FromQuery] string? search, [FromQuery] string? role,
-        [FromQuery] string? status, [FromQuery] bool includeHistory = false, [FromQuery] int limit = 20,
+        [FromQuery] string? status, [FromQuery] bool includeHistory = false, [FromQuery] string? sort = null, [FromQuery] int limit = 20,
         [FromQuery] string? cursor = null, CancellationToken cancellationToken = default)
     {
         if (!Actor(out var actor, out var actorRole)) return Unauthorized();
-        return Map(await service.MembersAsync(actor, actorRole, projectId, search, role, status, includeHistory, limit, cursor, cancellationToken));
+        return Map(await service.MembersAsync(actor, actorRole, projectId, search, role, status, includeHistory, limit, cursor, cancellationToken, sort));
     }
 
     [HttpGet("projects/{projectId:guid}/operations/members", Name = "ListOperationsProjectMembers")]

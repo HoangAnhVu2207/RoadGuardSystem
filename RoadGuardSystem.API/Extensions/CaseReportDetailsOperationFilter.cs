@@ -11,7 +11,7 @@ public sealed class CaseReportDetailsOperationFilter : IOperationFilter
         if (context.MethodInfo.DeclaringType != typeof(CaseReportDetailsController)) return;
         if (context.MethodInfo.Name == nameof(CaseReportDetailsController.List))
         {
-            operation.Description = "Supervisor or current-project PM reads currently linked Reports, ordered by receivedAt DESC then reportId DESC. Follow nextCursor using the same actor, Case and limit (1-100). Every page includes each Report's original evidence and all supplements. Reporter name, phone and phone confirmation come from the current account and can change after submission; a missing phone is null. Missing evidence position/time stays null or UNKNOWN.";
+            operation.Description = "Supervisor or current-project PM reads currently linked Reports, ordered by receivedAt DESC then reportId DESC by default. Set sort to receivedAtAsc, receivedAtDesc, reportCodeAsc or reportCodeDesc. Follow nextCursor using the same actor, Case, filters, sort and limit (1-100). Every page includes each Report's original evidence and all supplements. Reporter name, phone and phone confirmation come from the current account and can change after submission; a missing phone is null. Missing evidence position/time stays null or UNKNOWN.";
         }
         else if (context.MethodInfo.Name == nameof(CaseReportDetailsController.Download))
         {

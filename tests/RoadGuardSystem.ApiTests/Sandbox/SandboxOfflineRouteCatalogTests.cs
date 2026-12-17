@@ -68,6 +68,8 @@ public sealed class SandboxOfflineRouteCatalogTests
             ("GET", "/api/v1/operations/routing-inbox"),
             ("GET", "/api/v1/projects/operations/priorities"),
             ("GET", "/api/v1/projects/operations/schedule"),
+            ("GET", "/api/v1/projects/operations/defect-pins"),
+            ("GET", "/api/v1/projects/operations/route-geometries"),
             ("GET", "/api/v1/projects/operations/summary"),
             ("GET", "/api/v1/projects/{projectId}/ai-candidates"),
             ("POST", "/api/v1/projects/{projectId}/ai-candidates/{candidateId}/decision"),

@@ -214,10 +214,12 @@ public sealed partial class RoutingMapRepository
         if (line is null || !line.IsValid || line.NumPoints < 2 ||
             !SpatialConstants.IsAllowedProjectUtmSrid(line.SRID) ||
             Wgs84DisplayProjection.LineString(line, line.SRID)?.Coordinates is not double[][] vertices)
-            return new(route.ProjectId, route.Id, null, false, false);
+            return new(route.ProjectId, route.Id, null, false, false,
+            route.SectionId, route.ProjectName, route.Code, route.Name);
         var result = CrewResultRules.AssessPinnedRoute(new((double)source.Latitude!.Value, (double)source.Longitude!.Value,
             (double?)source.AccuracyMeters), vertices.Select(x => new CrewResultCoordinate(x[1], x[0])).ToArray());
-        return new(route.ProjectId, route.Id, result.DistanceMeters, result.InsideEnds, result.Eligible);
+        return new(route.ProjectId, route.Id, result.DistanceMeters, result.InsideEnds, result.Eligible,
+            route.SectionId, route.ProjectName, route.Code, route.Name);
     }
 
     private static string ReporterEvaluation(RoutingEvidencePin source, string registry)

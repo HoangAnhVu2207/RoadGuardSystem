@@ -179,6 +179,22 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
             SELECT {otherMission},ProjectId,RouteId,OperatorId,N'OFFERED',Snapshot FROM dbo.DroneMissions WHERE Id={id}
             """);
         var operations = $"/api/v1/projects/{project.Id}/operations/drone-missions";
+        var pending = await web.GetFromJsonAsync<JsonElement>(operations + "?needsSupplement=true&sort=dueAtAsc");
+        var supplement = Assert.Single(pending.GetProperty("items").EnumerateArray());
+        Assert.Equal(slots[0].legId, Assert.Single(supplement.GetProperty("supplementLegs").EnumerateArray()).GetProperty("legId").GetGuid());
+        var other = await web.GetFromJsonAsync<JsonElement>(operations + "?needsSupplement=false&sort=codeDesc");
+        Assert.Equal(otherMission, Assert.Single(other.GetProperty("items").EnumerateArray()).GetProperty("missionId").GetGuid());
+        Assert.Empty((await web.GetFromJsonAsync<JsonElement>(operations + "?aiState=COMPLETED")).GetProperty("items").EnumerateArray());
+        foreach (var sort in new[] { "codeAsc", "codeDesc", "dueAtAsc", "dueAtDesc" })
+        {
+            var path = $"{operations}?sort={sort}&limit=1";
+            var head = await web.GetFromJsonAsync<JsonElement>(path);
+            var link = Uri.EscapeDataString(head.GetProperty("nextCursor").GetString()!);
+            var tail = await web.GetFromJsonAsync<JsonElement>(path + "&cursor=" + link);
+            Assert.NotEqual(head.GetProperty("items")[0].GetProperty("missionId").GetGuid(),
+                tail.GetProperty("items")[0].GetProperty("missionId").GetGuid());
+            Assert.Equal(HttpStatusCode.BadRequest, (await web.GetAsync(path + "&cursor=" + link + "&needsSupplement=true")).StatusCode);
+        }
         var prioritized = await web.GetFromJsonAsync<JsonElement>(operations + "?limit=1");
         var urgent = Assert.Single(prioritized.GetProperty("items").EnumerateArray());
         Assert.Equal(id, urgent.GetProperty("missionId").GetGuid());

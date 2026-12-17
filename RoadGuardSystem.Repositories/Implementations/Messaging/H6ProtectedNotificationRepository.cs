@@ -54,8 +54,6 @@ public sealed partial class H6ProtectedNotificationRepository : INotificationRep
         if (filter?.ProjectId is Guid projectId)
             projectSelection = db.Projects.Where(row => row.Id == projectId).Select(row => row.Id);
         var query = Visible(recipientUserId, role, projectSelection).AsNoTracking();
-        if (filter?.Read is bool read)
-            query = query.Where(row => (row.ReadAt != null) == read);
         if (filter?.From is DateTimeOffset from)
             query = query.Where(row => row.OccurredAtUtc >= from);
         if (filter?.To is DateTimeOffset to)
@@ -73,13 +71,20 @@ public sealed partial class H6ProtectedNotificationRepository : INotificationRep
                 EF.Functions.Collate(EF.Functions.Collate(row.Body, DirectorySearch.Binary)
                     .Replace("\u0110", "D").Replace("\u0111", "d"), DirectorySearch.Search).Contains(pattern));
         }
+        int? unread = filter is null ? null : await query.CountAsync(row => row.ReadAt == null, token);
+        if (filter?.Read is bool read)
+            query = query.Where(row => (row.ReadAt != null) == read);
+        var oldest = filter?.Sort == "oldest";
         if (beforeOccurredAtUtc.HasValue && beforeId.HasValue)
         {
             var at = beforeOccurredAtUtc.Value;
             var id = beforeId.Value;
-            query = query.Where(row => row.OccurredAtUtc < at || row.OccurredAtUtc == at && row.Id.CompareTo(id) < 0);
+            query = oldest
+                ? query.Where(row => row.OccurredAtUtc > at || row.OccurredAtUtc == at && row.Id.CompareTo(id) > 0)
+                : query.Where(row => row.OccurredAtUtc < at || row.OccurredAtUtc == at && row.Id.CompareTo(id) < 0);
         }
-        var rows = await query.OrderByDescending(row => row.OccurredAtUtc).ThenByDescending(row => row.Id).Take(limit + 1)
+        var rows = await (oldest ? query.OrderBy(row => row.OccurredAtUtc).ThenBy(row => row.Id)
+            : query.OrderByDescending(row => row.OccurredAtUtc).ThenByDescending(row => row.Id)).Take(limit + 1)
             .ToListAsync(token);
         var more = rows.Count > limit;
         if (more) rows.RemoveAt(rows.Count - 1);
@@ -89,7 +94,7 @@ public sealed partial class H6ProtectedNotificationRepository : INotificationRep
         var metadata = await ReadMetadataAsync(rows.ToArray(), token);
         var views = await AuthorizedViewsAsync(recipientUserId, rows, token);
         return new NotificationPageReadResult(views.Select(view => view with { Priority = priorities[view.Id], Metadata = metadata[view.Id] }).ToArray(),
-            last?.OccurredAtUtc, last?.Id, now);
+            last?.OccurredAtUtc, last?.Id, now, unread);
     }
 
     public Task<NotificationMarkReadPersistenceResult> MarkReadAsync(Guid recipientUserId, Guid notificationId,

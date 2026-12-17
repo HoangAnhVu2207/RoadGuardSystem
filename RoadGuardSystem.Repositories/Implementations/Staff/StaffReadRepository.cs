@@ -113,7 +113,7 @@ public sealed class StaffReadRepository(RoadGuardDbContext db, IdempotencyOperat
             u.RoleCode, u.Status, u.RowVersion)).SingleOrDefaultAsync(token);
 
     public async Task<IReadOnlyList<StaffMemberRow>> MembersAsync(Guid project, DateOnly day, bool history, string? search,
-        UserRoleCode? role, ProjectMemberStatus? status, Guid? after, int take, CancellationToken token)
+        UserRoleCode? role, ProjectMemberStatus? status, Guid? after, int take, CancellationToken token, bool byName = false)
     {
         var members = from m in db.ProjectMembers.AsNoTracking()
                       join u in db.Users.AsNoTracking() on m.UserId equals u.Id
@@ -124,8 +124,20 @@ public sealed class StaffReadRepository(RoadGuardDbContext db, IdempotencyOperat
         if (search is not null) members = members.Where(x => x.Name.Contains(search));
         if (role is not null) members = members.Where(x => x.Member.RoleCode == role);
         if (status is not null) members = members.Where(x => x.Member.Status == status);
-        if (after is Guid id) members = members.Where(x => x.Member.Id.CompareTo(id) > 0);
-        return await members.OrderBy(x => x.Member.Id).Take(take).Select(x => new StaffMemberRow(x.Member.Id,
+        if (after is Guid id)
+        {
+            if (byName)
+            {
+                var name = await members.Where(x => x.Member.Id == id).Select(x => x.Name).SingleOrDefaultAsync(token);
+                if (name is null) return [];
+                members = members.Where(x => EF.Functions.Collate(x.Name, DirectorySearch.NameOrder).CompareTo(name) > 0 ||
+                    EF.Functions.Collate(x.Name, DirectorySearch.NameOrder) == name && x.Member.Id.CompareTo(id) > 0);
+            }
+            else members = members.Where(x => x.Member.Id.CompareTo(id) > 0);
+        }
+        var ordered = byName ? members.OrderBy(x => EF.Functions.Collate(x.Name, DirectorySearch.NameOrder)).ThenBy(x => x.Member.Id)
+            : members.OrderBy(x => x.Member.Id);
+        return await ordered.Take(take).Select(x => new StaffMemberRow(x.Member.Id,
             x.Member.UserId, x.Name, x.Member.RoleCode, x.Member.IsPrimary, x.Member.Status,
             x.Member.ValidFrom, x.Member.ValidTo, x.Member.RowVersion)).ToListAsync(token);
     }

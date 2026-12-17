@@ -16,7 +16,7 @@ public interface IStaffReadService
         Guid project, string? search, string? filterRole, int limit, string? cursor, CancellationToken token);
     Task<StaffReadResult<StaffAccountResponseDto>> AccountAsync(Guid actor, UserRoleCode role, Guid user, CancellationToken token);
     Task<StaffReadResult<StaffPageResponseDto<ProjectMemberResponseDto>>> MembersAsync(Guid actor, UserRoleCode role, Guid project,
-        string? search, string? filterRole, string? status, bool includeHistory, int limit, string? cursor, CancellationToken token);
+        string? search, string? filterRole, string? status, bool includeHistory, int limit, string? cursor, CancellationToken token, string? sort = null);
     Task<StaffReadResult<PrimaryProjectManagerResponseDto>> PrimaryAsync(Guid actor, UserRoleCode role, Guid project, CancellationToken token);
     Task<StaffReadResult<StaffPageResponseDto<EligibleProjectMemberDto>>> EligibleAsync(Guid actor, UserRoleCode role,
         Guid project, string? search, string? filterRole, int limit, string? cursor, CancellationToken token);

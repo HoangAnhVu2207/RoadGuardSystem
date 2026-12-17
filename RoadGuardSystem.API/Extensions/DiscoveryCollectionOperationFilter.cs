@@ -23,6 +23,14 @@ public sealed class DiscoveryCollectionOperationFilter : IOperationFilter
             Description = "Opaque continuation token bound to actor, route, project, package and mode. Current authority is reapplied; no snapshot guarantee.",
             Schema = new OpenApiSchema { Type = "string", MinLength = 1, MaxLength = 4096 }
         });
+        if (context.MethodInfo.Name is nameof(DiscoveryCollectionsController.OfflinePackages)
+            or nameof(DiscoveryCollectionsController.RetentionEvaluations) or nameof(DiscoveryCollectionsController.Exports))
+            operation.Parameters.Add(new OpenApiParameter
+            {
+                Name = "sort",
+                In = ParameterLocation.Query,
+                Schema = new OpenApiSchema { Type = "string", Enum = [new OpenApiString("newest"), new OpenApiString("oldest")] }
+            });
         if (context.MethodInfo.Name == nameof(DiscoveryCollectionsController.RepairItems))
             operation.Parameters.Add(new OpenApiParameter
             {

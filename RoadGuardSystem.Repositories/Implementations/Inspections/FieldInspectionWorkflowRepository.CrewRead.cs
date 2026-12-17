@@ -131,6 +131,13 @@ public sealed partial class FieldInspectionWorkflowRepository
                     await AddCrewCardCountsAsync([task], [view], ct);
                 if (command.Role != UserRoleCode.RepairCrew)
                 {
+                    view["title"] = Web.OperationsRepository.TaskTitle(task.Kind, view["taskCode"] as string);
+                    view["crewName"] = await db.Users.AsNoTracking().Where(u => u.Id == task.CrewId)
+                        .Select(u => u.DisplayName).SingleOrDefaultAsync(ct);
+                    view["policyRevisionNo"] = await db.Database.SqlQuery<int?>($"""
+                        SELECT RevisionNo AS [Value] FROM dbo.ProjectFastTrackPolicyRevisions
+                        WHERE ProjectId={task.ProjectId} AND Id={task.RevisionId}
+                        """).SingleOrDefaultAsync(ct);
                     var holder = await CrewRouteHolderAsync(task.ProjectId, task.RouteId, ct);
                     AddCrewTaskProgress(view, task, now, holder);
                     view["heldByTaskId"] = holder;

@@ -67,8 +67,8 @@ public sealed class RoutingMapService(IRoutingMapRepository repository, IProject
         => Run(async () => new(200, Value: await repository.SearchVerificationAsync(actor, role, projectId, input, Access(actor, role), ct)));
 
     public Task<RoutingResult> SearchReporterAsync(Guid actor, UserRoleCode role, string? search, int limit,
-        string? cursor, CancellationToken ct)
-        => Run(async () => new(200, Value: await repository.SearchReporterAsync(actor, role, search, limit, cursor, ct)));
+        string? cursor, CancellationToken ct, string? sort = null)
+        => Run(async () => new(200, Value: await repository.SearchReporterAsync(actor, role, search, limit, cursor, ct, sort)));
 
     public Task<RoutingResult> VerificationAsync(Guid actor, UserRoleCode role, Guid caseId, CancellationToken token)
         => Run(async () => new(200, Value: await repository.VerificationAsync(actor, role, caseId, Access(actor, role), token)));

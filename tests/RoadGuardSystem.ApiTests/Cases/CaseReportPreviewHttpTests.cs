@@ -61,9 +61,15 @@ public sealed class CaseReportPreviewHttpTests(AuthenticationSqlServerFixture sq
         Assert.Equal(source.Original.ToByteArray(), await content.Content.ReadAsByteArrayAsync());
         var more = await Preview(client, source.Path(source.Supplement));
         Assert.Equal(source.Supplement.ToByteArray(), await client.GetByteArrayAsync(more.GetProperty("contentUrl").GetString()));
+        var inbox = await client.GetFromJsonAsync<JsonElement>($"/api/v1/operations/routing-inbox?search={source.Report}&sort=queuedAtDesc");
+        Assert.Equal(source.Supplement, inbox.GetProperty("items")[0].GetProperty("photoFileId").GetGuid());
+        await Denied(second, url + "&thumbnail=true");
+        using var invalidImage = await client.GetAsync(url + "&thumbnail=true");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, invalidImage.StatusCode);
+        var reads = photos.Reads;
         clock.Now = expires;
         await Denied(client, url);
-        Assert.Equal(2, photos.Reads);
+        Assert.Equal(reads, photos.Reads);
     }
 
     [Fact]

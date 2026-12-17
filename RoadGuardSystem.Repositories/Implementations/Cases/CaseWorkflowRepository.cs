@@ -69,7 +69,7 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
     }
 
     public Task<CasePageFact> ListAsync(Guid actor, UserRoleCode role, Guid? project, IncidentCaseStatus? status,
-        int pageSize, string? cursor, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken ct, string? search = null)
+        int pageSize, string? cursor, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken ct, string? search = null, string? sort = null)
         => InReadAsync(async () =>
         {
             if (project is null && role != UserRoleCode.Supervisor) Fail(403, "access_forbidden");
@@ -88,21 +88,20 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
                 }
                 else query = query.Where(c => false);
             }
+            PageCursor? value = null;
             if (cursor is not null)
             {
-                PageCursor value;
                 try { value = JsonSerializer.Deserialize<PageCursor>(Convert.FromBase64String(cursor))!; }
                 catch (Exception e) when (e is FormatException or JsonException) { throw new CaseWorkflowException(400, "validation_error"); }
-                if (value is null || value.Actor != actor || value.Project != project || value.Status != status || value.Search != search || value.Id == Guid.Empty) Fail(400, "validation_error");
-                query = query.Where(c => c.CreatedAt < value!.CreatedAt || c.CreatedAt == value.CreatedAt && c.Id.CompareTo(value.Id) < 0);
+                if (value is null || value.Actor != actor || value.Project != project || value.Status != status || value.Search != search || value.Sort != sort || value.Id == Guid.Empty) Fail(400, "validation_error");
             }
-            var rows = await query.AsNoTracking().OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id)
-                .Select(c => new { c.Id, c.CreatedAt }).Take(pageSize + 1).ToArrayAsync(ct);
+            var rows = await CaseListOrder.PageAsync(db, query.Select(c => new CaseListOrder
+            { Id = c.Id, CaseId = c.Id, At = c.CreatedAt }), sort, "createdAt", value?.Id, value?.CreatedAt, pageSize + 1, ct);
             var items = new List<InternalCaseFact>();
             var codes = await DisplayCodes.MapAsync(db, "CASE", rows.Take(pageSize).Select(row => row.Id), ct);
             foreach (var row in rows.Take(pageSize)) items.Add(await ProjectAsync(await LoadAsync(row.Id, ct), role, ct, codes));
             var last = rows.Take(pageSize).LastOrDefault();
-            return new CasePageFact(items, rows.Length > pageSize && last is not null ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new PageCursor(actor, project, status, last.CreatedAt, last.Id, search))) : null);
+            return new CasePageFact(items, rows.Length > pageSize && last is not null ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new PageCursor(actor, project, status, last.At, last.Id, search, sort))) : null);
         }, ct);
 
     public async Task<CaseWriteResult> ApplyAsync(Guid actor, UserRoleCode role, CaseCommand command,
@@ -401,5 +400,5 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
     private Task<T> InReadAsync<T>(Func<Task<T>> action, CancellationToken ct) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
     { db.ChangeTracker.Clear(); await using var tx = await db.Database.BeginTransactionAsync(ct); var value = await action(); await tx.CommitAsync(ct); return value; });
     private static void Fail(int status, string code) => throw new CaseWorkflowException(status, code);
-    private sealed record PageCursor(Guid Actor, Guid? Project, IncidentCaseStatus? Status, DateTimeOffset CreatedAt, Guid Id, string? Search = null);
+    private sealed record PageCursor(Guid Actor, Guid? Project, IncidentCaseStatus? Status, DateTimeOffset CreatedAt, Guid Id, string? Search = null, string? Sort = null);
 }

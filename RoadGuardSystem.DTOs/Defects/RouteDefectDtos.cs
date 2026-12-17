@@ -16,6 +16,6 @@ public sealed record RouteDefectDto(Guid DefectId, string Code, RoutePointDto? P
     bool CanAssignMeasurement = false, string? MeasurementBlockReason = null);
 public sealed record ProjectEvidenceReferenceDto(Guid SourceId, Guid FileId);
 public sealed record RoutePointDto(decimal Latitude, decimal Longitude, decimal? AccuracyMeters);
-public sealed record RouteDensityDto(int DistinctCount, DensityPointDto[] Points);
+public sealed record RouteDensityDto(int DistinctCount, DensityPointDto[] Points, string GeometryVersion);
 public sealed record DensityPointDto(Guid DefectId, RoutePointDto? Point, int Weight, string Severity);
 public sealed record ProjectPreviewDto(string ContentUrl, DateTime ExpiresAt, string MediaType);

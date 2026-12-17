@@ -165,6 +165,12 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
         Assert.Equal(HttpStatusCode.OK, (await manager.SendAsync(link)).StatusCode);
         Assert.Equal(2, (await Get(manager, aPath)).GetProperty("items").GetArrayLength());
         var page1 = await Get(manager, aPath + "?limit=1");
+        var ordered = await Get(manager, aPath + "?sort=reportCodeAsc");
+        Assert.True(string.CompareOrdinal(ordered.GetProperty("items")[0].GetProperty("reportCode").GetString(),
+            ordered.GetProperty("items")[1].GetProperty("reportCode").GetString()) < 0);
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.GetAsync($"/api/v1/cases?projectId={project}&sort=invalid")).StatusCode);
+        var byCount = await manager.GetFromJsonAsync<JsonElement>($"/api/v1/cases?projectId={project}&sort=reportCountDesc&pageSize=1");
+        Assert.Equal(a.CaseId, byCount.GetProperty("items")[0].GetProperty("id").GetGuid());
         var nextCursor = page1.GetProperty("nextCursor").GetString();
         Assert.False(string.IsNullOrWhiteSpace(nextCursor));
         var page2 = await Get(manager, aPath + "?limit=1&cursor=" + Uri.EscapeDataString(nextCursor));

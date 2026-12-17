@@ -72,12 +72,12 @@ public sealed class CaseRoutingController(IRoutingMapService service) : Controll
     public async Task<IActionResult> SearchVerification(Guid projectId, [FromQuery] string? search = null,
         [FromQuery] Guid? routeId = null, [FromQuery] DateTimeOffset? from = null, [FromQuery] DateTimeOffset? to = null,
         [FromQuery] string? status = null, [FromQuery] string? history = null, [FromQuery] int limit = 50,
-        [FromQuery] string? cursor = null, CancellationToken ct = default)
+        [FromQuery] string? cursor = null, [FromQuery] bool? ready = null, [FromQuery] string? sort = null, CancellationToken ct = default)
     {
         if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
         Response.Headers.CacheControl = "private, no-store";
         return Result(await service.SearchVerificationAsync(actor, role, projectId,
-            new(search, routeId, from, to, status, history, limit, cursor), ct));
+            new(search, routeId, from, to, status, history, limit, cursor, ready, sort), ct));
     }
 
     [HttpGet("operations/routing-inbox", Name = "searchRoutingInbox"), WebCookieEligible]
@@ -85,11 +85,11 @@ public sealed class CaseRoutingController(IRoutingMapService service) : Controll
     [ProducesResponseType<ProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(403)]
     public async Task<IActionResult> SearchRouting([FromQuery] string? search = null, [FromQuery] int limit = 50,
-        [FromQuery] string? cursor = null, CancellationToken ct = default)
+        [FromQuery] string? cursor = null, [FromQuery] string? sort = null, CancellationToken ct = default)
     {
         if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
         Response.Headers.CacheControl = "private, no-store";
-        return Result(await service.SearchReporterAsync(actor, role, search, limit, cursor, ct));
+        return Result(await service.SearchReporterAsync(actor, role, search, limit, cursor, ct, sort));
     }
 
     [HttpGet("cases/{caseId:guid}/verification"), WebCookieEligible]

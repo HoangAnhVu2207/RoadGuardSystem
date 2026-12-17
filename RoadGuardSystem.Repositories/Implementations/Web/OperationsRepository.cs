@@ -96,5 +96,65 @@ public sealed partial class OperationsRepository(RoadGuardDbContext db, TimeProv
         return (rows[..limit], new OperationsCursor(last.SortRank, last.SortAt, last.SourceOrder, last.Id, scope.AsOf));
     }
 
+    private sealed class SortRow<T> where T : RankedRow
+    {
+        public required T Row { get; init; }
+        public string? Text { get; init; }
+        public double? Number { get; init; }
+        public DateTimeOffset? Date { get; init; }
+    }
+
+    private async Task<(T[] Rows, OperationsCursor? Next)> SearchPageAsync<T>(IQueryable<T> rows,
+        OperationsScope scope, OperationsSearchQuery query, OperationsCursor? after, string kind,
+        IQueryable<SortRow<T>> sorted, CancellationToken token) where T : RankedRow
+    {
+        if (query.Sort is null)
+            return await PageAsync(rows, scope, query.Limit, after, token);
+        var desc = query.Sort.EndsWith("DESC", StringComparison.Ordinal);
+        var codeSort = query.Sort.StartsWith("CODE", StringComparison.Ordinal);
+        if (codeSort)
+        {
+            await RequireTablesAsync(token, "DisplayCodes");
+            sorted = from row in rows
+                     join display in DisplayCodes.Query(db, kind).Where(c => c.ProjectId == scope.ProjectIds[0])
+                        on row.Id equals display.ObjectId into codes
+                     from display in codes.DefaultIfEmpty()
+                     select new SortRow<T> { Row = row, Text = display.Code };
+        }
+
+        // Seek by the exact projected value, with missing values last and UUID ascending on ties.
+        IOrderedQueryable<SortRow<T>> ordered;
+        if (codeSort || kind == "ROUTE")
+        {
+            if (after is not null)
+                sorted = sorted.Where(s => s.Text == after.Text && s.Row.Id.CompareTo(after.Id) > 0 ||
+                    after.Text != null && (s.Text == null ||
+                        (desc ? s.Text!.CompareTo(after.Text) < 0 : s.Text!.CompareTo(after.Text) > 0)));
+            ordered = sorted.OrderBy(s => s.Text == null);
+            ordered = desc ? ordered.ThenByDescending(s => s.Text) : ordered.ThenBy(s => s.Text);
+        }
+        else if (kind == "DEFECT")
+        {
+            if (after is not null)
+                sorted = sorted.Where(s => s.Number == after.Number && s.Row.Id.CompareTo(after.Id) > 0 ||
+                    after.Number != null && (s.Number == null || (desc ? s.Number < after.Number : s.Number > after.Number)));
+            ordered = sorted.OrderBy(s => s.Number == null);
+            ordered = desc ? ordered.ThenByDescending(s => s.Number) : ordered.ThenBy(s => s.Number);
+        }
+        else
+        {
+            if (after is not null)
+                sorted = sorted.Where(s => s.Date == after.Date && s.Row.Id.CompareTo(after.Id) > 0 ||
+                    after.Date != null && (s.Date == null || (desc ? s.Date < after.Date : s.Date > after.Date)));
+            ordered = sorted.OrderBy(s => s.Date == null);
+            ordered = desc ? ordered.ThenByDescending(s => s.Date) : ordered.ThenBy(s => s.Date);
+        }
+        var page = await ordered.ThenBy(s => s.Row.Id).Take(query.Limit + 1).ToArrayAsync(token);
+        var items = page.Take(query.Limit).Select(s => s.Row).ToArray();
+        if (page.Length <= query.Limit) return (items, null);
+        var last = page[query.Limit - 1];
+        return (items, new OperationsCursor(0, default, 0, last.Row.Id, scope.AsOf, last.Text, last.Number, last.Date));
+    }
+
     private static OperationsSlice<T> Empty<T>() => new([], null);
 }

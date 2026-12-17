@@ -52,7 +52,7 @@ public sealed partial class DefectWorkflowService
             var end = new DateTimeOffset(until.ToDateTime(TimeOnly.MinValue), vietnam);
             var points = inventory.Rows.Where(row => row.ConfirmedAt >= start && row.ConfirmedAt < end)
                 .Select(row => new DensityPointDto(row.Id, Point(row.Point), 1, row.Severity.ToString().ToUpperInvariant())).ToArray();
-            return new(200, Value: new(points.Length, points));
+            return new(200, Value: new(points.Length, points, inventory.GeometryVersion));
         }
         catch (CaseWorkflowException ex) { return new(ex.Status, ex.Code); }
     }

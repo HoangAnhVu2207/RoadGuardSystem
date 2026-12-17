@@ -17,7 +17,11 @@ class AiReleaseContractTests(unittest.TestCase):
     def test_reviewed_updater_builds_ai_and_prepares_assets_before_downtime(self):
         source = (ROOT / 'update-reviewed.sh').read_text()
         self.assertIn('prepare_ai_assets', source)
-        self.assertIn('compose build api minio ai', source)
+        self.assertIn('services=(api)', source)
+        self.assertIn('reuse_service ai roadguard/server-ai', source)
+        self.assertIn('AI/roadguard-ai-engine/src || services+=(ai)', source)
+        self.assertIn('docker image inspect', source)
+        self.assertLess(source.index('compose build "${services[@]}"'), source.index('# Snapshot the active release'))
 
     def test_bootstrap_handoff_runs_target_updater_after_legacy_extraction(self):
         source = (ROOT / 'update-reviewed.sh').read_text()

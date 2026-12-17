@@ -4,14 +4,14 @@ using RoadGuardSystem.BusinessObjects.PersistenceFacts.Web;
 namespace RoadGuardSystem.Repositories.Web;
 
 public sealed record OperationsScope(Guid ActorId, UserRoleCode Role, Guid[] ProjectIds, DateTimeOffset AsOf);
-public sealed record OperationsSlice<T>(T[] Items, OperationsCursor? Next);
+public sealed record OperationsSlice<T>(T[] Items, OperationsCursor? Next, OperationsDayCount[]? DayCounts = null);
 public sealed class OperationsReadException(int status, string code) : Exception(code)
 {
     public int Status { get; } = status;
     public string Code { get; } = code;
 }
 
-public interface IOperationsRepository
+public partial interface IOperationsRepository
 {
     Task<T> ReadScopedAsync<T>(Guid actor, UserRoleCode role, Guid[] requested, DateTimeOffset asOf,
         Func<OperationsScope, Task<T>> read, CancellationToken token);

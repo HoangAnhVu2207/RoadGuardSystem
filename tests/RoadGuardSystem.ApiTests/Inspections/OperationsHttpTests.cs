@@ -101,6 +101,27 @@ public sealed class OperationsHttpTests(AuthenticationSqlServerFixture sql) : IC
         await InstallSchemaAsync(db, "RC4-BE-B6.schema.sql");
         await InstallSchemaAsync(db, "RC4-PM13-Codes.sql");
         var root = $"/api/v1/projects/{seed.Project}/operations";
+        await Read(pm, $"{root}/tasks?sort=invalid", HttpStatusCode.BadRequest);
+        await Read(pm, $"{root}/packages?queue=invalid", HttpStatusCode.BadRequest);
+        var sorted = await Read(pm, $"{root}/tasks?sort=dueAtDesc&limit=2");
+        Assert.Equal(new[] { final, extra }, Items(sorted).Select(row => row.GetProperty("taskId").GetGuid()).ToArray());
+        var sortedCursor = Uri.EscapeDataString(sorted.GetProperty("nextCursor").GetString()!);
+        await Read(pm, $"{root}/tasks?sort=codeDesc&limit=2&cursor={sortedCursor}", HttpStatusCode.BadRequest);
+        Assert.Equal(seed.Task, Assert.Single(Items(await Read(pm, $"{root}/tasks?sort=dueAtDesc&limit=2&cursor={sortedCursor}"))).GetProperty("taskId").GetGuid());
+        Assert.Empty(Items(await Read(sup, $"{root}/packages?queue=pendingApproval")));
+        foreach (var path in new[] { "tasks", "results", "packages", "defects" })
+        {
+            var rows = Items(await Read(pm, $"{root}/{path}?sort=codeDesc"));
+            var codes = rows.Select(row => row.GetProperty(path[..^1] + "Code").GetString()).ToArray();
+            Assert.NotEmpty(codes);
+            Assert.Equal(codes.OrderDescending(StringComparer.Ordinal), codes);
+        }
+        Assert.Equal(accepted, Items(await Read(pm, $"{root}/results?sort=receivedAtDesc"))[0].GetProperty("resultId").GetGuid());
+        Assert.NotEmpty(Items(await Read(pm, $"{root}/results?sort=acceptedAtDesc")));
+        Assert.NotEmpty(Items(await Read(pm, $"{root}/packages?sort=submittedAtAsc")));
+        Assert.NotEmpty(Items(await Read(pm, $"{root}/routes?sort=nameAsc")));
+        Assert.NotEmpty(Items(await Read(pm, $"{root}/defects?sort=severityDesc")));
+        Assert.NotEmpty(Items(await Read(pm, $"{root}/defects?sort=fromMAsc&routeId={sharedRoute}")));
         var page1 = await Read(pm, $"{root}/tasks?limit=2");
         Assert.Equal(new[] { seed.Task, extra }, Items(page1).Select(row => row.GetProperty("taskId").GetGuid()).ToArray());
         Assert.Equal("OVERDUE", Items(page1)[0].GetProperty("priority").GetString());
@@ -134,6 +155,22 @@ public sealed class OperationsHttpTests(AuthenticationSqlServerFixture sql) : IC
         var foundResult = Assert.Single(Items(await Read(pm, $"{root}/results?canReview=true")));
         Assert.Equal(pending, foundResult.GetProperty("resultId").GetGuid());
         Assert.Equal("PENDING_PM", foundResult.GetProperty("state").GetString());
+        Assert.Equal(foundDefect.GetProperty("defectCode").GetString(), foundResult.GetProperty("defectCode").GetString());
+        Assert.Equal("HIGH", foundResult.GetProperty("severity").GetString());
+        Assert.Equal(1, foundPackage.GetProperty("normalCount").GetInt32());
+        Assert.Equal(0, foundPackage.GetProperty("fastTrackCount").GetInt32());
+        Assert.Equal(road.Name, foundPackage.GetProperty("routeName").GetString());
+        Assert.Equal(JsonValueKind.Null, foundDefect.GetProperty("previewEvidence").ValueKind);
+        var photo = await CrewCaptureAdmissionHttpTests.SeedUploadProofAsync(db, seed, seed.Capture, UploadSessionStatus.Verified);
+        var evidenceJson = JsonSerializer.Serialize(new { evidenceRefs = new[] { new { fileId = photo.FileId, sourceId = seed.Capture.OriginId } } });
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.CrewTaskResults SET ResultJson={evidenceJson} WHERE Id={pending}");
+        foreach (var endpoint in new[] { "tasks", "defects", "packages", "priorities" })
+        {
+            var preview = Items(await Read(pm, $"{root}/{endpoint}"))[0].GetProperty("previewEvidence");
+            Assert.Equal(photo.FileId, preview.GetProperty("fileId").GetGuid());
+            Assert.Equal(seed.Capture.OriginId, preview.GetProperty("sourceId").GetGuid());
+        }
+        Assert.Equal(JsonValueKind.Null, Items(await Read(sup, $"{root}/defects"))[0].GetProperty("previewEvidence").ValueKind);
         var visibleToSup = Assert.Single(Items(await Read(sup, $"{root}/results")));
         Assert.Equal(accepted, visibleToSup.GetProperty("resultId").GetGuid());
         Assert.False(visibleToSup.GetProperty("canReview").GetBoolean());
@@ -190,6 +227,10 @@ public sealed class OperationsHttpTests(AuthenticationSqlServerFixture sql) : IC
         var schedule = Items(await Read(pm, $"/api/v1/projects/operations/schedule?{range}"));
         Assert.Equal(new[] { seed.Task, extra, mission }, schedule.Select(row => row.GetProperty("targetId").GetGuid()).ToArray());
         var firstSchedule = await Read(pm, $"{root}/schedule?{range}&limit=2");
+        Assert.Equal(3, firstSchedule.GetProperty("dayCounts").EnumerateArray().Sum(x => x.GetProperty("count").GetInt32()));
+        Assert.Equal(Items(page1)[0].GetProperty("crewId").GetGuid(), schedule[0].GetProperty("crewId").GetGuid());
+        Assert.Equal(Items(page1)[0].GetProperty("crewName").GetString(), schedule[0].GetProperty("crewName").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(schedule[0].GetProperty("title").GetString()));
         var scheduleCursor = Uri.EscapeDataString(firstSchedule.GetProperty("nextCursor").GetString()!);
         var nextSchedule = await Read(pm, $"{root}/schedule?{range}&limit=2&cursor={scheduleCursor}");
         Assert.Equal(mission, Assert.Single(Items(nextSchedule)).GetProperty("missionId").GetGuid());
@@ -198,6 +239,10 @@ public sealed class OperationsHttpTests(AuthenticationSqlServerFixture sql) : IC
         Assert.Equal(holderCode, schedule[0].GetProperty("taskCode").GetString());
         Assert.Matches("^[A-HJ-NP-Z2-9]{5}$", schedule[2].GetProperty("missionCode").GetString()!);
         var detailRoot = $"/api/v1/projects/{seed.Project}";
+        var taskDetail = await Read(pm, $"{detailRoot}/crew-tasks/{seed.Task}");
+        Assert.Equal(1, taskDetail.GetProperty("policyRevisionNo").GetInt32());
+        Assert.Equal(schedule[0].GetProperty("title").GetString(), taskDetail.GetProperty("title").GetString());
+        Assert.Equal(schedule[0].GetProperty("crewName").GetString(), taskDetail.GetProperty("crewName").GetString());
         var defectDetail = await Read(pm, $"{detailRoot}/defects/{defect.Id}");
         Assert.Equal(foundDefect.GetProperty("defectCode").GetString(), defectDetail.GetProperty("defectCode").GetString());
         var packageDetail = await Read(pm, $"{detailRoot}/repair-packages/{package}");
@@ -238,6 +283,9 @@ public sealed class OperationsHttpTests(AuthenticationSqlServerFixture sql) : IC
         var firstReview = (await Read(sup, supUrl)).GetProperty("totals").GetProperty("supervisor");
         Assert.Equal(1, firstReview.GetProperty("pendingApproval").GetInt64());
         Assert.Equal(1, firstReview.GetProperty("newPlans").GetInt64());
+        Assert.Single(Items(await Read(sup, $"{root}/packages?queue=newPlans")));
+        Assert.Single(Items(await Read(sup, $"{root}/packages?queue=pendingApproval")));
+        Assert.Empty(Items(await Read(sup, $"{root}/packages?queue=resubmittedPlans")));
         var nextRevision = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE dbo.NormalRepairPlanRevisions SET State='RETURNED' WHERE Id={revision};
@@ -249,6 +297,9 @@ public sealed class OperationsHttpTests(AuthenticationSqlServerFixture sql) : IC
         var resubmitted = (await Read(sup, supUrl)).GetProperty("totals").GetProperty("supervisor");
         Assert.Equal(1, resubmitted.GetProperty("resubmittedPlans").GetInt64());
         Assert.Equal(0, resubmitted.GetProperty("newPlans").GetInt64());
+        Assert.Empty(Items(await Read(sup, $"{root}/packages?queue=newPlans")));
+        Assert.Empty(Items(await Read(sup, $"{root}/packages?queue=pendingAcceptance")));
+        Assert.Single(Items(await Read(sup, $"{root}/packages?queue=resubmittedPlans")));
         await CheckFlightProgress(db, pm, seed.Project, mission, pilot.Id, road.Id, finalRoad.Id);
         await CheckCaseCount(db, pm, seed.Project, version.Id);
         await Read(outsider, $"{root}/schedule?{range}", HttpStatusCode.Forbidden);
@@ -320,9 +371,10 @@ public sealed class OperationsHttpTests(AuthenticationSqlServerFixture sql) : IC
             UPDATE dbo.DroneMissions SET State='ACCEPTED',DroneId={drone.Id},Snapshot={plan},FirstSubmittedAt={now}
             WHERE Id={mission}
             """);
-        async Task Check(long expected)
+        async Task Check(long expected, bool scoped = false)
         {
-            var summary = await Read(pm, "/api/v1/projects/operations/summary");
+            var url = "/api/v1/projects/operations/summary";
+            var summary = await Read(pm, scoped ? url + $"?projectIds={project}" : url);
             var counts = summary.GetProperty("totals").GetProperty("pm");
             Assert.Equal(1, counts.GetProperty("missions").GetInt64());
             Assert.Equal(expected, counts.GetProperty("completeMissions").GetInt64());
@@ -331,6 +383,8 @@ public sealed class OperationsHttpTests(AuthenticationSqlServerFixture sql) : IC
                 .Select(w => w.GetProperty("warrantyEndDate").GetString()));
         }
 
+        await Check(0);
+        await Check(0, scoped: true);
         foreach (var i in new[] { 0, 1, 2 })
         {
             var clip = Guid.NewGuid();
@@ -339,6 +393,9 @@ public sealed class OperationsHttpTests(AuthenticationSqlServerFixture sql) : IC
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT dbo.DroneMissionClips(Id,MissionId,LegId,VideoFileId,Generation,IsCurrent,State,Flown,VideoSha256,CreatedAt)
                 VALUES({clip},{mission},{legs[i].legId},{file},1,1,'PASSED',{flown},{new string("abc"[i], 64)},{now});
+                """);
+            if (i == 0) await Check(0);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT dbo.DroneStripConfirmations(Id,ClipId,SectionId,SegmentId,StripId,FromM,ToM,ActorId,ConfirmedAt)
                 VALUES(NEWID(),{clip},{first},{cells[i].segmentId},{legs[i].stripId},{legs[i].fromM},{legs[i].toM},{pilot},{now});
                 """);

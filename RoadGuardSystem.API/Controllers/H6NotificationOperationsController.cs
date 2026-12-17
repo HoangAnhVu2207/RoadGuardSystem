@@ -21,10 +21,10 @@ public sealed class H6NotificationOperationsController(H6NotificationReadService
     [ProducesResponseType<NotificationPageDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> SearchInbox([FromQuery] Guid? projectId, [FromQuery] bool? read,
         [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to, [FromQuery] string? search,
-        [FromQuery] string? cursor, [FromQuery] int limit = 25, CancellationToken token = default)
+        [FromQuery] string? cursor, [FromQuery] int limit = 25, [FromQuery] string? sort = null, CancellationToken token = default)
     {
         if (!Actor(out var actor, out var role)) return Error(401, "unauthorized");
-        var result = await service.SearchInboxAsync(actor, role, projectId, read, from, to, search, cursor, limit, token);
+        var result = await service.SearchInboxAsync(actor, role, projectId, read, from, to, search, cursor, limit, token, sort);
         return result.Status switch
         {
             NotificationServiceStatus.Success => Ok(result.Page),

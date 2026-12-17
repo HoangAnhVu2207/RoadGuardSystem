@@ -12,6 +12,9 @@ public sealed partial class OperationsRepository
         public Guid ProjectId { get; set; }
         public Guid RouteId { get; set; }
         public Guid PlanRevisionId { get; set; }
+        public string? RouteName { get; set; }
+        public int NormalCount { get; set; }
+        public int FastTrackCount { get; set; }
         public int Revision { get; set; }
         public DateTimeOffset SubmittedAt { get; set; }
         public Guid? TaskId { get; set; }
@@ -34,13 +37,29 @@ public sealed partial class OperationsRepository
             "CrewTaskRoutes", "CrewTaskRouteSections", "ProjectRouteRevisionSections", "IncidentCases",
             "CaseConclusions", "CaseConclusionDefects", "DefectSourceLinks", "CaseReportLinks");
         var displayId = await DisplayCodes.FindAsync(db, "PACKAGE", scope.ProjectIds[0], query.Search, token);
-        var (page, next) = await PageAsync(PackageRows(scope, query, displayId), scope, query.Limit, after, token);
+        var rows = PackageRows(scope, query, displayId);
+        if (query.Queue is not null)
+        {
+            rows = rows.Where(row => row.WaitingFor == "SUPERVISOR");
+            rows = query.Queue switch
+            {
+                "NEWPLANS" => rows.Where(row => row.State == "SUBMITTED" && row.Revision == 1),
+                "RESUBMITTEDPLANS" => rows.Where(row => row.State == "SUBMITTED" && row.Revision > 1),
+                "PENDINGACCEPTANCE" => rows.Where(row => row.State == "DISPATCHED"),
+                _ => rows.Where(row => row.State == "SUBMITTED")
+            };
+        }
+        var (page, next) = await SearchPageAsync(rows, scope, query, after, "PACKAGE",
+            rows.Select(row => new SortRow<PackageRow> { Row = row, Date = row.SubmittedAt }), token);
+        var previews = await PreviewsAsync(scope, page.SelectMany(row => ReadJson<LinkedId>(row.DefectsJson)
+            .Select(defect => new PreviewTarget(row.ProjectId, row.Id, DefectId: defect.Id))), token);
         var codes = await DisplayCodes.MapAsync(db, "PACKAGE", page.Select(row => row.Id), token);
         return new(page.Select(row => new OperationsPackage(row.Id, row.ProjectId, row.RouteId, row.PlanRevisionId,
             row.Revision, row.SubmittedAt, row.TaskId, row.Round, row.Kind, row.State, row.WaitingFor,
             ReadJson<LinkedId>(row.DefectsJson).Select(value => value.Id).ToArray(),
             ReadJson<LinkedId>(row.CasesJson).Select(value => value.Id).ToArray(),
-            ReadJson<OperationsPackageSection>(row.SectionsJson), codes.GetValueOrDefault(row.Id))).ToArray(), next);
+            ReadJson<OperationsPackageSection>(row.SectionsJson), codes.GetValueOrDefault(row.Id),
+            row.RouteName, row.NormalCount, row.FastTrackCount, previews.GetValueOrDefault(row.Id))).ToArray(), next);
     }
 
     private static T[] ReadJson<T>(string data) => JsonSerializer.Deserialize<T[]>(data) ?? [];
@@ -53,6 +72,12 @@ public sealed partial class OperationsRepository
         return db.Database.SqlQuery<PackageRow>($"""
             SELECT p.Id,p.ProjectId,p.RouteId,rev.Id AS PlanRevisionId,task.Id AS TaskId,task.Round,
                 p.State,rev.SubmittedAt,
+                (SELECT road.Name FROM dbo.CrewTaskRouteSections s JOIN dbo.RoadSections road
+                    ON road.ProjectId=s.ProjectId AND road.Id=s.RoadSectionId
+                    WHERE s.ProjectId=p.ProjectId AND s.RouteId=p.RouteId AND s.Ordinal=0) AS RouteName,
+                (SELECT COUNT(*) FROM dbo.NormalRepairPlanItems i WHERE i.PackageId=p.Id AND i.RevisionId=rev.Id) AS NormalCount,
+                (SELECT COUNT(DISTINCT r.Id) FROM OPENJSON(rev.FastTrackResultIds) WITH (Id uniqueidentifier '$') linked
+                    JOIN dbo.CrewTaskResults r ON r.Id=linked.Id AND r.ProjectId=p.ProjectId AND r.Kind='FAST_TRACK') AS FastTrackCount,
                 (SELECT COUNT(*) FROM dbo.NormalRepairPlanRevisions history WHERE history.PackageId=p.Id) AS Revision,
                 CASE WHEN p.State='SUBMITTED' THEN 'SUPERVISOR'
                      WHEN p.State IN ('RETURNED','APPROVED') THEN 'PROJECT_MANAGER'

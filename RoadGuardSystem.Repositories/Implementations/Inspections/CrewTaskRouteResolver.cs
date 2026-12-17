@@ -230,7 +230,7 @@ public static class CrewTaskRouteResolver
         public bool SourceCurrent { get; set; }
     }
 
-    private static double[][]? ParseCenterline(string json)
+    internal static double[][]? ParseCenterline(string json)
     {
         double[][]? positions;
         try

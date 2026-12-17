@@ -99,10 +99,24 @@ public sealed class DroneRegistryHttpTests(AuthenticationSqlServerFixture sql)
         await Error(await client.GetAsync(Path + "?cursor=invalid"), 400, "validation_error");
         await Error(await client.GetAsync(Path + "?projectId=" + Guid.NewGuid()), 400, "validation_error");
         await Error(await client.GetAsync(Path + "/" + Guid.NewGuid()), 404, "not_found");
+        foreach (var sort in new[] { "serialNoAsc", "serialNoDesc", "modelAsc", "modelDesc" })
+        {
+            var found = await client.GetFromJsonAsync<DroneRegistryPageDto>($"{Path}?sort={sort}&search={item.SerialNo[5..]}&limit=1");
+            Assert.Equal(item.Id, Assert.Single(found!.Items).Id);
+        }
         var second = await Write(client, HttpMethod.Post, Path, input with { SerialNo = "OTHER-" + Guid.NewGuid().ToString("N"), Status = "RETIRED" }, Guid.NewGuid().ToString("N")); Assert.Equal(HttpStatusCode.Created, second.StatusCode);
         var ids = new List<Guid>(); string? cursor = null;
         do { var page = (await client.GetFromJsonAsync<DroneRegistryPageDto>(Path + "?limit=1" + (cursor is null ? "" : "&cursor=" + Uri.EscapeDataString(cursor))))!; ids.AddRange(page.Items.Select(x => x.Id)); cursor = page.NextCursor; } while (cursor is not null);
         Assert.Equal(ids.Count, ids.Distinct().Count()); Assert.Contains(item.Id, ids);
+        foreach (var sort in new[] { "serialNoAsc", "serialNoDesc", "modelAsc", "modelDesc" })
+        {
+            var path = Path + "?limit=1&sort=" + sort;
+            var head = await client.GetFromJsonAsync<DroneRegistryPageDto>(path);
+            var next = Uri.EscapeDataString(head!.NextCursor!);
+            var tail = await client.GetFromJsonAsync<DroneRegistryPageDto>(path + "&cursor=" + next);
+            Assert.NotEqual(Assert.Single(head.Items).Id, Assert.Single(tail!.Items).Id);
+            await Error(await client.GetAsync(path + "&cursor=" + next + "&search=changed"), 400, "validation_error");
+        }
         var active = (await client.GetFromJsonAsync<DroneRegistryPageDto>(Path + "?status=ACTIVE&limit=1"))!;
         Assert.All(active.Items, x => Assert.Equal("ACTIVE", x.Status));
         if (active.NextCursor is not null) await Error(await client.GetAsync(Path + "?status=RETIRED&cursor=" + Uri.EscapeDataString(active.NextCursor)), 400, "validation_error");

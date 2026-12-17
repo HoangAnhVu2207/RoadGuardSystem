@@ -69,6 +69,14 @@ public sealed class H6NotificationOperationsHttpTests(AuthenticationSqlServerFix
         Assert.Equal(detail.Priority, row.Priority);
         Assert.Equal(detail.PriorityReasonCode, row.PriorityReasonCode);
         Assert.Equal(HttpStatusCode.NotFound, (await outsiderClient.GetAsync(scopePath)).StatusCode);
+        var ops = await ownerClient.GetFromJsonAsync<JsonElement>($"/api/v1/notifications/operations?projectId={project.Id}&sort=oldest");
+        Assert.Equal(1, ops.GetProperty("unreadCount").GetInt32());
+        using var forbidden = new HttpRequestMessage(HttpMethod.Post, "/api/v1/notifications/read-batch")
+        {
+            Content = JsonContent.Create(new { through = now, projectId = project.Id })
+        };
+        forbidden.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsiderClient.SendAsync(forbidden)).StatusCode);
         var clocksPath = $"/api/v1/projects/{project.Id}/clocks";
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(clocksPath)).StatusCode);
         foreach (var suffix in new[] { "?limit=0", "?limit=101", "?cursor=not-json", "?cursor=" + new string('x', 1025) })
@@ -175,6 +183,33 @@ public sealed class H6NotificationOperationsHttpTests(AuthenticationSqlServerFix
         var byTime = await client.GetFromJsonAsync<NotificationPageDto>(url + $"&from={from}&to={to}");
         Assert.NotNull(byTime);
         Assert.Equal(middle.Id, Assert.Single(byTime.Items).Id);
+        Assert.Equal(3, first.UnreadCount);
+        var ascending = await client.GetFromJsonAsync<NotificationPageDto>(url + "&sort=oldest");
+        Assert.Equal(new[] { oldest.Id, middle.Id }, ascending!.Items.Select(i => i.Id));
+        await using (var db = fixture.CreateDbContext())
+        {
+            db.Add(new ProjectMember
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = secret.Id,
+                UserId = owner.Id,
+                RoleCode = UserRoleCode.ProjectManager,
+                Status = ProjectMemberStatus.Active,
+                ValidFrom = membership.ValidFrom
+            });
+            await db.SaveChangesAsync();
+        }
+        using var bearer = factory.CreateClient();
+        await Login(bearer, owner.Email!);
+        using var batch = new HttpRequestMessage(HttpMethod.Post, "/api/v1/notifications/read-batch")
+        {
+            Content = JsonContent.Create(new { through = first.AsOf, projectId = project.Id })
+        };
+        batch.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        var response = await bearer.SendAsync(batch);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(0, (await bearer.GetFromJsonAsync<NotificationPageDto>(url))!.UnreadCount);
+        Assert.Equal(1, (await bearer.GetFromJsonAsync<NotificationPageDto>(endpoint + $"?projectId={secret.Id}"))!.UnreadCount);
 
         await using (var db = fixture.CreateDbContext())
             await db.ProjectMembers.Where(row => row.Id == membership.Id)

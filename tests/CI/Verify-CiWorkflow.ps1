@@ -727,7 +727,7 @@ if (-not $integrationMatch.Success) {
 
 # Keep the two matrices and their aggregate checks on the same events.
 # Match the full condition so accidental exclusions fail verification.
-$fullCiCondition = 'github.event_name != ''push'' || contains(fromJSON(''["refs/heads/develop","refs/heads/main","refs/heads/deploy"]''), github.ref)'
+$fullCiCondition = "needs.scope.outputs.mode == 'full'"
 $matrixCondition = '    if: ${{ ' + $fullCiCondition + ' }}'
 $aggregateCondition = '    if: ${{ always() && (' + $fullCiCondition + ') }}'
 
@@ -752,7 +752,7 @@ foreach ($spec in @(
         $errors += "The $($spec.Matrix) job needs all $($spec.Count) lanes, fail-fast disabled and required TRX uploads."
     }
     if ($job -notmatch "(?m)^ {4}name: $($spec.Check)\s*$" -or
-        $job -notmatch "needs:\s*\[$($spec.Matrix)\]" -or
+        $job -notmatch "needs:\s*\[scope, $($spec.Matrix)\]" -or
         $job -notmatch [regex]::Escape($spec.Verifier) -or
         $job -notmatch "needs\.$($spec.Matrix)\.result.*success") {
         $errors += "The $($spec.Check) check must always require successful lanes and reconcile executed identities."

@@ -10,7 +10,7 @@ import unittest
 @unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'Requires POSIX bash')
 class ReviewedUpdateTests(unittest.TestCase):
     def exercise(self, fail_backup=False, active_mismatch=False, target='b' * 40,
-                 fail_activation=False, incompatible=False, digest_mode=False, fail_pull=False):
+                 fail_activation=False, incompatible=False, digest_mode=False, fail_pull=False, reuse=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             old, new = 'a' * 40, 'b' * 40
@@ -42,7 +42,10 @@ require_root() {{ :; }}
 extract_release() {{ echo "extract $1" >> "$TRACE"; }}
 prepare_ai_assets() {{ echo "prepare_ai_assets" >> "$TRACE"; }}
 ai_configured() {{ [[ "${{DIGEST_MODE:-0}}" = 1 ]]; }}
-compose() {{ echo "compose $*" >> "$TRACE"; }}
+compose() {{
+    echo "compose $*" >> "$TRACE"
+    if [[ "${{REUSE:-0}}" = 1 && "$1" = ps ]]; then echo container; fi
+}}
 mountpoint() {{ return 0; }}
 docker() {{ echo {root}; }}
 git() {{
@@ -78,15 +81,21 @@ df() {{ printf 'Avail\\n21474836480\\n'; }}
             if digest_mode:
                 args.extend([str(root / 'candidate.json'), 'f' * 64])
             result = subprocess.run(args, capture_output=True, text=True,
-                                    env={**os.environ, 'TRACE': str(trace), 'DIGEST_MODE': str(int(digest_mode)),
+                                    env={**os.environ, 'REUSE': str(int(reuse)), 'TRACE': str(trace), 'DIGEST_MODE': str(int(digest_mode)),
                                          'FAIL_PULL': str(int(fail_pull)), 'FAIL_BACKUP': str(int(fail_backup)),
                                          'FAIL_ACTIVATION': str(int(fail_activation)),
                                          'INCOMPATIBLE': str(int(incompatible))}, timeout=15)
             return result, trace.read_text() if trace.exists() else ''
 
+    def test_unchanged_active_ai_and_storage_reuse_builds_only_api(self):
+        result, trace = self.exercise(reuse=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("compose build api\n", trace)
+
     def test_exact_target_is_built_then_backed_up_then_activated(self):
         result, trace = self.exercise()
         self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('compose build api minio ai', trace)
         self.assertIn('extract ' + 'b' * 40, trace)
         backup = 'manage b backup-for-update ' + 'a' * 40
         self.assertLess(trace.index('compose build'), trace.index(backup))

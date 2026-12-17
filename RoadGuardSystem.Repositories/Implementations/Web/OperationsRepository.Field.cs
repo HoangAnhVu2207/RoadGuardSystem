@@ -20,6 +20,8 @@ public sealed partial class OperationsRepository
         public string State { get; set; } = "";
         public DateTimeOffset DueAt { get; set; }
         public int Round { get; set; }
+        public Guid? RevisionId { get; set; }
+        public int? PolicyRevisionNo { get; set; }
         public Guid? PackageId { get; set; }
     }
 
@@ -33,12 +35,14 @@ public sealed partial class OperationsRepository
         var exactId = SearchId(query.Search);
         var rows = db.Database.SqlQuery<TaskRow>($"""
             SELECT t.Id, t.ProjectId, t.RouteId, t.CrewId, crew.DisplayName AS CrewName, t.Kind, t.State,
+                t.RevisionId, policy.RevisionNo AS PolicyRevisionNo,
                 t.EndsAt AS DueAt, t.Round, t.PackageId,
                 CASE WHEN t.Timing IS NULL AND t.State IN ('OFFERED','AWAITING_REPLACEMENT','ACCEPTED')
                     THEN CASE WHEN t.EndsAt < {scope.AsOf} THEN 0 ELSE 1 END ELSE 2 END AS SortRank,
                 t.EndsAt AS SortAt, 0 AS SourceOrder
             FROM dbo.CrewTasks t
             LEFT JOIN dbo.Users crew ON crew.Id=t.CrewId
+            LEFT JOIN dbo.ProjectFastTrackPolicyRevisions policy ON policy.ProjectId=t.ProjectId AND policy.Id=t.RevisionId
             WHERE t.ProjectId={project}
                 AND ({exactId} IS NULL OR t.Id={exactId} OR t.RouteId={exactId} OR t.CrewId={exactId} OR t.PackageId={exactId})
                 AND ({exactId} IS NOT NULL OR {pattern} IS NULL OR t.Id={displayId}
@@ -70,11 +74,14 @@ public sealed partial class OperationsRepository
             rows = rows.Where(row => row.SortRank == rank);
         }
 
-        var (page, next) = await PageAsync(rows, scope, query.Limit, after, token);
+        var (page, next) = await SearchPageAsync(rows, scope, query, after, "TASK",
+            rows.Select(row => new SortRow<TaskRow> { Row = row, Date = row.DueAt }), token);
+        var previews = await PreviewsAsync(scope, page.Select(row => new PreviewTarget(row.ProjectId, row.Id, TaskId: row.Id)), token);
         var codes = await DisplayCodes.MapAsync(db, "TASK", page.Select(row => row.Id), token);
         return new(page.Select(row => new OperationsTask(row.Id, row.ProjectId, row.RouteId, row.CrewId, row.CrewName,
             row.Kind, row.State, row.DueAt, row.Round, row.PackageId,
-            row.SortRank switch { 0 => "OVERDUE", 1 => "DUE", _ => "OTHER" }, codes.GetValueOrDefault(row.Id))).ToArray(), next);
+            row.SortRank switch { 0 => "OVERDUE", 1 => "DUE", _ => "OTHER" }, codes.GetValueOrDefault(row.Id),
+            TaskTitle(row.Kind, codes.GetValueOrDefault(row.Id)), row.RevisionId, row.PolicyRevisionNo, previews.GetValueOrDefault(row.Id))).ToArray(), next);
     }
 
     private sealed class ResultRow : RankedRow
@@ -91,6 +98,8 @@ public sealed partial class OperationsRepository
         public int Round { get; set; }
         public Guid? RevisionId { get; set; }
         public string ResultJson { get; set; } = "";
+        public DateTimeOffset? AcceptedAt { get; set; }
+        public byte? Severity { get; set; }
         public bool CanReview { get; set; }
     }
 
@@ -105,6 +114,9 @@ public sealed partial class OperationsRepository
         var exactId = SearchId(query.Search);
         var rows = db.Database.SqlQuery<ResultRow>($"""
             SELECT r.Id, r.ProjectId, r.TaskId, t.RouteId, t.RevisionId, r.ResultJson, r.DefectId, crew.Id AS CrewId,
+                (SELECT MAX(review.ReviewedAt) FROM dbo.CrewTaskResultReviews review
+                    WHERE review.ResultId=r.Id AND review.Decision='ACCEPT' AND r.State='ACCEPTED') AS AcceptedAt,
+                (SELECT d.Severity FROM dbo.Defects d WHERE d.Id=r.DefectId AND d.ProjectId=r.ProjectId) AS Severity,
                 crew.DisplayName AS CrewName, JSON_VALUE(r.ResultJson,'$.code') AS Code, r.Kind, r.State, r.Round,
                 CAST(CASE WHEN {supervisor}=0 AND r.State='PENDING_PM' THEN 1 ELSE 0 END AS bit) AS CanReview,
                 CASE WHEN r.State='PENDING_PM' THEN 0 ELSE 1 END AS SortRank, r.ReceivedAt AS SortAt, 0 AS SourceOrder
@@ -152,9 +164,20 @@ public sealed partial class OperationsRepository
         if (query.To is DateTimeOffset to)
             rows = rows.Where(row => row.SortAt < to);
 
-        var (page, next) = await PageAsync(rows, scope, query.Limit, after, token);
+        var (page, next) = await SearchPageAsync(rows, scope, query, after, "RESULT",
+            rows.Select(row => new SortRow<ResultRow> { Row = row, Date = query.Sort == "ACCEPTEDATASC" || query.Sort == "ACCEPTEDATDESC" ? row.AcceptedAt : row.SortAt }), token);
         var codes = await DisplayCodes.MapAsync(db, "RESULT", page.Select(row => row.Id), token);
-        return new(page.Select(row => ResultCard(row) with { ResultCode = codes.GetValueOrDefault(row.Id) }).ToArray(), next);
+        var tasks = await DisplayCodes.MapAsync(db, "TASK", page.Select(row => row.TaskId), token);
+        var defects = await DisplayCodes.MapAsync(db, "DEFECT", page.Where(row => row.DefectId.HasValue)
+            .Select(row => row.DefectId!.Value), token);
+        return new(page.Select(row => ResultCard(row) with
+        {
+            ResultCode = codes.GetValueOrDefault(row.Id),
+            TaskCode = tasks.GetValueOrDefault(row.TaskId),
+            DefectCode = row.DefectId is Guid id ? defects.GetValueOrDefault(id) : null,
+            Severity = row.Severity is byte severity ? ((DefectSeverity)severity).ToString().ToUpperInvariant() : null,
+            AcceptedAt = row.AcceptedAt
+        }).ToArray(), next);
     }
 
     private static readonly JsonSerializerOptions CardJson = new(JsonSerializerDefaults.Web);

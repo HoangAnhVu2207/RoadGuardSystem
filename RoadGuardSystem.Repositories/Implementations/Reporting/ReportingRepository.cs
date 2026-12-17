@@ -30,6 +30,28 @@ public sealed partial class ReportingRepository(RoadGuardDbContext db) : IReport
         });
     }
 
+    // IDs come exclusively from the authorized metric capture in the same transaction.
+    public async Task<Dictionary<Guid, ReportingItemOrder>> ItemOrderAsync(string type, Guid[] ids, CancellationToken token)
+    {
+        var kind = type switch { "Report" => "REPORT", "IncidentCase" => "CASE", "Defect" => "DEFECT", _ => null };
+        var codes = kind == null ? new Dictionary<Guid, string>() : await DisplayCodes.MapAsync(db, kind, ids, token);
+        Dictionary<Guid, DateTimeOffset?> times = type switch
+        {
+            "Report" => await db.Reports.Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => (DateTimeOffset?)x.ReceivedAt, token),
+            "IncidentCase" => await db.IncidentCases.Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => (DateTimeOffset?)x.CreatedAt, token),
+            "Defect" => await db.Defects.Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.ReportedAt, token),
+            "SurveyRequest" => await db.SurveyRequests.Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => (DateTimeOffset?)x.RequestedAt, token),
+            "StoredFile" => await db.Files.Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => (DateTimeOffset?)x.UploadedAt, token),
+            "BaselineSelectionItem" => await (from i in db.Set<BaselineSelectionItem>()
+                                              join b in db.Set<BaselineSelection>() on i.BaselineSelectionId equals b.Id
+                                              where ids.Contains(i.Id)
+                                              select new { i.Id, b.SelectedAt })
+                .ToDictionaryAsync(x => x.Id, x => (DateTimeOffset?)x.SelectedAt, token),
+            _ => []
+        };
+        return ids.Distinct().ToDictionary(id => id, id => new ReportingItemOrder(times.GetValueOrDefault(id), codes.GetValueOrDefault(id)));
+    }
+
     public async Task<ReportingReadResult> CaptureAsync(Guid project, ReportingFiltersFact filters, CancellationToken token)
     {
         filters = filters with { SegmentIds = filters.SegmentIds ?? [] };

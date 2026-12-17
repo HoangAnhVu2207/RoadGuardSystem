@@ -276,6 +276,17 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         foreach (var candidate in candidates)
             await CrewTaskRouteTestData.SeedRoute(db, route.ProjectId, candidate, "g1", [(section.RoadSectionId, section.Id)]);
         var operations = $"/api/v1/projects/{route.ProjectId}/operations/verification-inbox";
+        var pin = Assert.Single(assessed.GetProperty("candidates").EnumerateArray(), x => x.GetProperty("routeId").GetGuid() == route.RouteId);
+        Assert.Equal(section.RoadSectionId, pin.GetProperty("roadSectionId").GetGuid());
+        Assert.Equal(route.RouteId, pin.GetProperty("routeVersionId").GetGuid());
+        Assert.Empty((await Get(pm, $"{operations}?ready=true")).GetProperty("items").EnumerateArray());
+        var waiting = await Get(pm, $"{operations}?ready=false&sort=reportCodeDesc&limit=1");
+        Assert.Equal(1, waiting.GetProperty("distinctCaseCount").GetInt32());
+        var continuation = Uri.EscapeDataString(waiting.GetProperty("nextCursor").GetString()!);
+        var remaining = await Get(pm, $"{operations}?ready=false&sort=reportCodeDesc&limit=1&cursor={continuation}");
+        Assert.True(string.CompareOrdinal(waiting.GetProperty("items")[0].GetProperty("reportCode").GetString(),
+            remaining.GetProperty("items")[0].GetProperty("reportCode").GetString()) > 0);
+        Assert.Equal(HttpStatusCode.BadRequest, (await pm.GetAsync($"{operations}?ready=true&sort=reportCodeDesc&limit=1&cursor={continuation}")).StatusCode);
         var firstPage = await Get(pm, $"{operations}?routeId={candidates[0]}&limit=1");
         var operationsCursor = Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!);
         var secondPage = await Get(pm, $"{operations}?routeId={candidates[0]}&limit=1&cursor={operationsCursor}");
@@ -292,6 +303,10 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
             .GetProperty("items").EnumerateArray());
         Assert.Equal(lastReport, found.GetProperty("reportId").GetGuid());
         Assert.False(found.GetProperty("isHistorical").GetBoolean());
+        var expectedSource = lastReport == one.ReportId ? one : two;
+        Assert.Equal(expectedSource.EvidenceA, found.GetProperty("photoEvidenceId").GetGuid());
+        Assert.Equal(expectedSource.FileA, found.GetProperty("photoFileId").GetGuid());
+        Assert.Equal(2, found.GetProperty("reportCount").GetInt32());
         Assert.Equal(HttpStatusCode.BadRequest, (await pm.GetAsync($"{operations}?search={lastReport:D}&cursor={operationsCursor}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await sup.GetAsync(operations)).StatusCode);
 
@@ -363,6 +378,11 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         using var read = await pm.GetAsync(url);
         var current = await read.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(current.GetProperty("ready").GetBoolean());
+        var operations = $"/api/v1/projects/{route.ProjectId}/operations/verification-inbox?search={report.ReportId:N}";
+        var ready = Assert.Single((await Get(pm, operations + "&ready=true")).GetProperty("items").EnumerateArray());
+        Assert.Equal(report.FileA, ready.GetProperty("photoFileId").GetGuid());
+        Assert.True(ready.GetProperty("ready").GetBoolean());
+        Assert.Empty((await Get(pm, operations + "&ready=false")).GetProperty("items").EnumerateArray());
         var version = current.GetProperty("version").GetString()!;
         Assert.Equal(version, read.Headers.ETag!.Tag.Trim('"'));
         var evidenceIds = current.GetProperty("evidenceIds").EnumerateArray().Select(x => x.GetGuid()).ToArray();

@@ -22,7 +22,7 @@ public interface IRoutingMapRepository
     Task<VerificationOperationsPage> SearchVerificationAsync(Guid actor, UserRoleCode role, Guid projectId,
         VerificationOperationsQuery input, Func<Guid, CancellationToken, Task<bool>> access, CancellationToken ct);
     Task<RoutingOperationsPage> SearchReporterAsync(Guid actor, UserRoleCode role, string? input,
-        int limit, string? cursor, CancellationToken ct);
+        int limit, string? cursor, CancellationToken ct, string? sort = null);
     Task<ReporterVerificationView> VerificationAsync(Guid actor, UserRoleCode role, Guid caseId,
         Func<Guid, CancellationToken, Task<bool>> access, CancellationToken token);
     Task<ReporterRoutingInboxPage> ReporterInboxAsync(Guid actor, UserRoleCode role, int limit, string? cursor, CancellationToken token);

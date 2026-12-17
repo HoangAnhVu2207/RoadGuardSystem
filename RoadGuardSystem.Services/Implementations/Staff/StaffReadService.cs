@@ -91,7 +91,7 @@ public sealed class StaffReadService(IStaffReadRepository repository, TimeProvid
     }
 
     public async Task<StaffReadResult<StaffPageResponseDto<ProjectMemberResponseDto>>> MembersAsync(Guid actor, UserRoleCode role, Guid project,
-        string? search, string? filterRole, string? status, bool includeHistory, int limit, string? cursor, CancellationToken token)
+        string? search, string? filterRole, string? status, bool includeHistory, int limit, string? cursor, CancellationToken token, string? sort = null)
     {
         if (role is not (UserRoleCode.Supervisor or UserRoleCode.ProjectManager) || includeHistory && role != UserRoleCode.Supervisor)
             return new(StaffReadStatus.Forbidden);
@@ -99,13 +99,14 @@ public sealed class StaffReadService(IStaffReadRepository repository, TimeProvid
         var access = await Access(actor, role, project, asOf, token);
         if (access != StaffReadStatus.Success) return new(access);
         search = Normalize(search); filterRole = Normalize(filterRole)?.ToUpperInvariant(); status = Normalize(status)?.ToUpperInvariant();
-        var binding = Binding(actor, $"members:{project:D}:{includeHistory}", search, filterRole, status);
+        if (sort is not (null or "name")) return new(StaffReadStatus.InvalidInput);
+        var binding = Binding(actor, $"members:{project:D}:{includeHistory}" + sort, search, filterRole, status);
         ProjectMemberStatus? memberStatus = status switch { null => null, "ACTIVE" => ProjectMemberStatus.Active, "ENDED" => ProjectMemberStatus.Ended, _ => (ProjectMemberStatus)0 };
         if (!ValidQuery(search, filterRole, limit, cursor, binding, out var selectedRole, out var after) ||
             memberStatus == (ProjectMemberStatus)0 || status is not null && !includeHistory)
             return new(StaffReadStatus.InvalidInput);
         var rows = await repository.MembersAsync(project, VietnamBusinessDate.From(asOf), includeHistory,
-            search, selectedRole, memberStatus, after, limit + 1, token);
+            search, selectedRole, memberStatus, after, limit + 1, token, sort == "name");
         var items = rows.Take(limit).Select(m => new ProjectMemberResponseDto(m.MembershipId, m.UserId, m.DisplayName, RoleCode(m.Role),
             m.IsPrimary, m.Status.ToString().ToUpperInvariant(), m.ValidFrom, m.ValidTo, Convert.ToBase64String(m.RowVersion))).ToArray();
         return new(StaffReadStatus.Success, new(items, rows.Count > limit ? Cursor(rows[limit - 1].MembershipId, binding) : null, asOf));

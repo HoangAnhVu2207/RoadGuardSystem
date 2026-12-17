@@ -4,4 +4,4 @@ public sealed record NotificationPageReadResult(
     IReadOnlyList<NotificationReadView> Items,
     DateTimeOffset? NextOccurredAtUtc,
     Guid? NextId,
-    DateTimeOffset AsOf);
+    DateTimeOffset AsOf, int? UnreadCount = null);

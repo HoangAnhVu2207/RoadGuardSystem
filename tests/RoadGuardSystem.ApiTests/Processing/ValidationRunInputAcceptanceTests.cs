@@ -34,7 +34,9 @@ public sealed class ValidationRunInputAcceptanceTests(AuthenticationSqlServerFix
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString());
         var path = $"/api/v1/projects/{project.Id}/validation-runs";
-        using var response = await client.GetAsync(path + "?limit=2");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(path + "?pairSort=bad")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(path + "?runSort=bad")).StatusCode);
+        using var response = await client.GetAsync(path + "?limit=2&runSort=datasetDesc&pairSort=sampleDesc");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Empty(body.GetProperty("runs").EnumerateArray());

@@ -119,6 +119,8 @@ public sealed class DiscoveryCollectionsController(CollectionReadService service
                 resource == CollectionResource.MockRuns ? new[] { "limit", "cursor", "datasetId", "surveyTaskId" } : new[] { "limit", "cursor" };
             var searchable = resource is CollectionResource.SurveyPlans or CollectionResource.SurveyTasks
                 or CollectionResource.MockRuns or CollectionResource.OfflinePackages or CollectionResource.RetentionEvaluations;
+            if (resource is CollectionResource.Exports or CollectionResource.RetentionEvaluations or CollectionResource.OfflinePackages)
+                allowed = [.. allowed, "sort"];
             if (searchable) allowed = [.. allowed, "search"];
             var survey = resource is CollectionResource.SurveyTasks or CollectionResource.SurveyPlans;
             if (survey) allowed = [.. allowed, "stationM", "routeVersionId"];
@@ -128,6 +130,11 @@ public sealed class DiscoveryCollectionsController(CollectionReadService service
             if (Request.Query.TryGetValue("limit", out var size) && (!int.TryParse(size.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out limit) || limit is < 1 or > 100)) return Error(400, "validation_error");
             string? mode = Request.Query.TryGetValue("mode", out var filter) ? filter.ToString() : null;
             if (mode is not (null or "NORMAL" or "FAST_TRACK")) return Error(400, "validation_error");
+            if (Request.Query.TryGetValue("sort", out var order))
+            {
+                mode = order.ToString();
+                if (mode is not ("oldest" or "newest")) return Error(400, "validation_error");
+            }
             if (resource == CollectionResource.MockRuns)
             {
                 Guid? dataset = null, task = null;

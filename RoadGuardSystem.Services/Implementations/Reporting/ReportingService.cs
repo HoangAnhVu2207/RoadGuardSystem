@@ -66,37 +66,60 @@ public sealed class ReportingService(IReportingRepository repository, IIdentityR
     {
         var capture = await CaptureAsync(actor, project, filters, token); return new(capture.Code, capture.Value?.Summary);
     }
-    public async Task<ReportingResult<ReportingItemsPageDto>> ItemsAsync(Guid actor, Guid project, ReportingFiltersDto filters, string metric, string? cursor, int pageSize, CancellationToken token, string? search = null)
+    public async Task<ReportingResult<ReportingItemsPageDto>> ItemsAsync(Guid actor, Guid project, ReportingFiltersDto filters, string metric, string? cursor, int pageSize, CancellationToken token, string? search = null, string? sort = null)
     {
         if (!ReportingDefinitions.Codes.Contains(metric) || pageSize is < 1 or > 200 || !TryNormalize(filters, out var normalized)) return new("validation_error");
-        if (search?.Length > 255) return new("validation_error");
-        var hash = ReportingCursor.FilterHash(project, normalized, metric, search is null ? null :
-            System.Text.Json.JsonSerializer.Serialize(new { actor, search, pageSize }));
+        if (search?.Length > 255 || sort is not (null or "oldest" or "newest" or "codeAsc" or "codeDesc")) return new("validation_error");
+        var hash = ReportingCursor.FilterHash(project, normalized, metric, search is null && sort is null ? null :
+            System.Text.Json.JsonSerializer.Serialize(new { actor, search, sort, pageSize }));
         if (!ReportingCursor.TryDecode(cursor, hash, out var key)) return new("cursor_invalid");
-        var capture = await CaptureAsync(actor, project, normalized, token);
-        if (capture.Value is not { } value) return new(capture.Code);
-        var rows = value.Items.Where(i => i.Metric == metric && (search is null || WebSearch.Contains(search,
-                i.Id, i.Type, i.Status, i.ParentTaskId, i.RouteVersionId, i.SegmentSetId, i.SegmentId, i.Band, i.DatasetId, i.AssessmentId))
-            && (key is null || new SqlGuid(i.Id).CompareTo(new SqlGuid(key.Id)) > 0))
-            .OrderBy(i => new SqlGuid(i.Id)).Take(pageSize + 1).ToArray();
-        var page = rows.Take(pageSize).ToArray();
-        var metricRows = value.Summary.Metrics.Where(m => m.Code == metric).ToArray();
-        var availability = metricRows.Any(m => m.Availability == "UNAVAILABLE") ? "UNAVAILABLE" : metricRows.Any(m => m.Availability == "PARTIAL") ? "PARTIAL" : "AVAILABLE";
-        return new("success", new(ReportingDefinitions.Schema, metric, value.Summary.ReadAt, page,
-            rows.Length > pageSize ? ReportingCursor.Encode(hash, DateTimeOffset.UnixEpoch, page[^1].Id) : null,
-            new(availability, metricRows.SelectMany(m => m.ReasonCodes).Distinct().ToArray())));
+        return await repository.ReadConsistentlyAsync<ReportingResult<ReportingItemsPageDto>>(async ct =>
+        {
+            var capture = await CaptureAsync(actor, project, normalized, ct);
+            if (capture.Value is not { } value) return new(capture.Code);
+            var candidates = value.Items.Where(i => i.Metric == metric).ToArray();
+            if (sort != null && candidates.Length != 0)
+            {
+                var ids = candidates.Select(i => i.Id).ToArray();
+                var metadata = await repository.ItemOrderAsync(candidates[0].Type, ids, ct);
+                candidates = candidates.Select(i => metadata.TryGetValue(i.Id, out var order)
+                    ? i with { SourceTime = order.Time, DisplayCode = order.Code } : i).ToArray();
+            }
+            var matches = candidates.Where(i => search is null || WebSearch.Contains(search,
+                i.Id, i.Type, i.Status, i.ParentTaskId, i.RouteVersionId, i.SegmentSetId, i.SegmentId, i.Band, i.DatasetId, i.AssessmentId));
+            var ordered = sort switch
+            {
+                "newest" => matches.OrderByDescending(i => i.SourceTime),
+                "oldest" => matches.OrderBy(i => i.SourceTime == null).ThenBy(i => i.SourceTime),
+                "codeAsc" => matches.OrderBy(i => i.DisplayCode == null).ThenBy(i => i.DisplayCode, StringComparer.Ordinal),
+                "codeDesc" => matches.OrderByDescending(i => i.DisplayCode, StringComparer.Ordinal),
+                _ => matches.OrderBy(i => new SqlGuid(i.Id))
+            };
+            var results = ordered.ThenBy(i => new SqlGuid(i.Id)).ToArray();
+            var start = key == null ? 0 : Array.FindIndex(results, i => i.Id == key.Id) + 1;
+            if (key != null && sort != null && start == 0) return new("cursor_invalid");
+            var rows = (key != null && sort == null
+                ? results.Where(i => new SqlGuid(i.Id).CompareTo(new SqlGuid(key.Id)) > 0)
+                : results.Skip(start)).Take(pageSize + 1).ToArray();
+            var page = rows.Take(pageSize).ToArray();
+            var metricRows = value.Summary.Metrics.Where(m => m.Code == metric).ToArray();
+            var availability = metricRows.Any(m => m.Availability == "UNAVAILABLE") ? "UNAVAILABLE" : metricRows.Any(m => m.Availability == "PARTIAL") ? "PARTIAL" : "AVAILABLE";
+            return new("success", new(ReportingDefinitions.Schema, metric, value.Summary.ReadAt, page,
+                rows.Length > pageSize ? ReportingCursor.Encode(hash, DateTimeOffset.UnixEpoch, page[^1].Id) : null,
+                new(availability, metricRows.SelectMany(m => m.ReasonCodes).Distinct().ToArray())));
+        }, token);
     }
-    public async Task<ReportingResult<ReportingTimelinePageDto>> TimelineAsync(Guid actor, Guid project, string aggregateType, Guid aggregateId, ReportingFiltersDto filters, string? cursor, int pageSize, CancellationToken token, string? search = null, string? sourceType = null, string? sort = null)
+    public async Task<ReportingResult<ReportingTimelinePageDto>> TimelineAsync(Guid actor, Guid project, string aggregateType, Guid aggregateId, ReportingFiltersDto filters, string? cursor, int pageSize, CancellationToken token, string? search = null, string? sourceType = null, string? sort = null, string? action = null)
     {
         if (aggregateType is not ("Project" or "SurveyRequest" or "SurveyDataVersion" or "DatasetAssessment" or "BaselineSelection") || aggregateId == Guid.Empty ||
             pageSize is < 1 or > 200 || !TryNormalize(filters, out var normalized) || normalized.RouteVersionId.HasValue || normalized.SegmentSetId.HasValue || normalized.SegmentIds!.Length > 0)
             return new("validation_error");
-        var filtered = search is not null || sourceType is not null || sort is not null;
-        if (filtered && (aggregateType != "Project" || search?.Length > 255 || sourceType?.Length is 0 or > 100 ||
+        var filtered = action is not null || search is not null || sourceType is not null || sort is not null;
+        if (filtered && (aggregateType != "Project" || search?.Length > 255 || sourceType?.Length is 0 or > 100 || action?.Length is 0 or > 100 ||
             sort is not (null or "newest" or "oldest"))) return new("validation_error");
         var newest = sort == "newest";
         var hash = ReportingCursor.FilterHash(project, normalized, filtered
-            ? System.Text.Json.JsonSerializer.Serialize(new { actor, search, sourceType, sort, pageSize })
+            ? System.Text.Json.JsonSerializer.Serialize(new { actor, search, sourceType, sort, action, pageSize })
             : "timeline.v2", aggregateType, aggregateId);
         if (!ReportingCursor.TryDecode(cursor, hash, out var key)) return new("cursor_invalid");
         return await repository.ReadConsistentlyAsync(async ct =>
@@ -110,7 +133,7 @@ public sealed class ReportingService(IReportingRepository repository, IIdentityR
                 var facts = await repository.CaptureAsync(project, normalized, ct);
                 var matches = (facts.Facts?.Timeline ?? []).Concat(await repository.OperationalTimelineAsync(project, normalized, ct))
                     .DistinctBy(i => (i.Source.Type, i.EventId))
-                    .Where(i => (sourceType is null || i.Source.Type == sourceType)
+                    .Where(i => (action is null || i.Action == action) && (sourceType is null || i.Source.Type == sourceType)
                         && (search is null || WebSearch.Contains(search, i.EventId, i.ActorDisplay, i.ActorId,
                             i.Action, i.Source.Type, i.Source.Id, i.Summary)))
                     .Where(i => key is null || (newest ? i.OccurredAt < key.Time : i.OccurredAt > key.Time) || i.OccurredAt == key.Time &&

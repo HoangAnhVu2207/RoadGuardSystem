@@ -103,7 +103,26 @@ else
     }
     prepare_ai_assets
     RG_CODE="$candidate" RG_RELEASE="$target" compose config --quiet
-    RG_CODE="$candidate" RG_RELEASE="$target" compose build api minio ai
+    # Only reuse an unchanged local service that is actually running the expected
+    # image. Never reinterpret a registry-pinned release as a local build.
+    reuse_service() {
+        local service="$1" image="$2" container active
+        shift 2
+        [[ ! -e "$RG_CONFIG/release-images/$expected.json" ]] || return 1
+        git --git-dir="$RG_REPOSITORY" diff --quiet "$expected" "$target" -- \
+            .dockerignore deploy/server/compose.yaml "$@" || return 1
+        container="$(RG_RELEASE="$expected" compose ps -q "$service")" || return 1
+        [[ -n "$container" ]] || return 1
+        active="$(docker inspect --format '{{.Image}}' "$container")" || return 1
+        [[ "$active" == "$(docker image inspect --format '{{.Id}}' "$image:$expected")" ]] || return 1
+        docker image tag "$active" "$image:$target"
+    }
+    services=(api)
+    reuse_service minio roadguard/server-storage deploy/server/Dockerfile.Storage deploy/server/.dockerignore \
+        deploy/server/Dockerfile.Storage.dockerignore || services+=(minio)
+    reuse_service ai roadguard/server-ai deploy/server/Dockerfile.AI deploy/server/Dockerfile.AI.dockerignore \
+        deploy/server/requirements-ai.lock deploy/server/ai-healthcheck.py AI/roadguard-ai-engine/src || services+=(ai)
+    RG_CODE="$candidate" RG_RELEASE="$target" compose build "${services[@]}"
 fi
 
 # Snapshot the active release without starting candidate containers. Only

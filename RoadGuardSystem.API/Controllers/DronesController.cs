@@ -21,13 +21,18 @@ public sealed class DronesController(DroneRegistryService service, IDataProtecti
 {
     [HttpGet, WebCookieEligible]
     [ProducesResponseType<DroneRegistryPageDto>(200)]
-    public async Task<IActionResult> List(CancellationToken token, [FromQuery] string? status = null, [FromQuery] int limit = 25, [FromQuery] string? cursor = null)
+    public async Task<IActionResult> List(CancellationToken token, [FromQuery] string? status = null, [FromQuery] int limit = 25, [FromQuery] string? cursor = null,
+        [FromQuery] string? sort = null, [FromQuery] string? search = null)
     {
         if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
         if (role != UserRoleCode.Supervisor) return Error(403, "access_forbidden");
-        if (Request.Query.ContainsKey("status") && status is null || limit is < 1 or > 100 || status is not (null or "ACTIVE" or "MAINTENANCE" or "RETIRED") ||
-            Request.Query.Any(q => q.Key is not ("status" or "limit" or "cursor") || q.Value.Count != 1) || Request.Query.ContainsKey("cursor") && string.IsNullOrEmpty(cursor)) return Error(400, "validation_error");
+        search = search?.Trim();
+        if (search?.Length > 255 || sort is not (null or "serialNoAsc" or "serialNoDesc" or "modelAsc" or "modelDesc") ||
+            Request.Query.ContainsKey("status") && status is null || limit is < 1 or > 100 || status is not (null or "ACTIVE" or "MAINTENANCE" or "RETIRED") ||
+            Request.Query.Any(q => q.Key is not ("status" or "limit" or "cursor" or "sort" or "search") || q.Value.Count != 1) || Request.Query.ContainsKey("cursor") && string.IsNullOrEmpty(cursor)) return Error(400, "validation_error");
         var protector = protection.CreateProtector("RoadGuard.DroneRegistry.v1", actor.ToString("D"), status ?? "ALL");
+        if (sort != null || search != null)
+            protector = protector.CreateProtector(System.Text.Json.JsonSerializer.Serialize(new { sort, search }));
         Guid? after = null;
         if (cursor is not null)
         {
@@ -35,7 +40,7 @@ public sealed class DronesController(DroneRegistryService service, IDataProtecti
             try { if (!Guid.TryParseExact(protector.Unprotect(cursor), "D", out var value) || value == Guid.Empty) return Error(400, "validation_error"); after = value; }
             catch (CryptographicException) { return Error(400, "validation_error"); }
         }
-        var result = await service.ReadAsync(actor, role, null, status, after, limit + 1, token);
+        var result = await service.ReadAsync(actor, role, null, status, after, limit + 1, token, sort, search);
         if (result.Code is not null) return Render(result);
         var rows = result.Items!;
         Response.Headers.CacheControl = "private, no-store";

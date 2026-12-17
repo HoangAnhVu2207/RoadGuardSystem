@@ -19,7 +19,7 @@ namespace RoadGuardSystem.API.Controllers;
 
 [ApiController, ApiVersion("1.0"), Authorize, WebCookieEligible, AuthenticationChallengeCode("unauthenticated")]
 [Route("api/v{version:apiVersion}/projects/{projectId:guid}/operations")]
-public sealed class OperationsController(OperationsService operations, IDataProtectionProvider protection) : ControllerBase
+public sealed partial class OperationsController(OperationsService operations, IDataProtectionProvider protection) : ControllerBase
 {
     [HttpGet("tasks", Name = "SearchOperationsTasks")]
     [ProducesResponseType<OperationsPage<OperationsTask>>(200)]

@@ -4,7 +4,7 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 
 namespace RoadGuardSystem.DTOs.Messaging;
 
-public sealed record MarkNotificationsReadRequest(DateTimeOffset Through, int Limit = 100, string? SnapshotVersion = null);
+public sealed record MarkNotificationsReadRequest(DateTimeOffset Through, int Limit = 100, string? SnapshotVersion = null, Guid? ProjectId = null);
 public sealed record MarkNotificationsReadResponse(int Updated, bool HasMore, DateTimeOffset Through, string SnapshotVersion);
 
 public sealed record WeeklyDigestDutyView(Guid ClockId, Guid TargetId, string Kind, Guid OriginEventId,

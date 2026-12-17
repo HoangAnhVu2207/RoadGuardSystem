@@ -359,6 +359,14 @@ public sealed class Anh02ReportingHttpTests : IAsyncLifetime
         (await client.GetAsync(path + $"/summary?routeVersionId={Guid.NewGuid()}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await client.GetAsync(path + $"/summary?segmentSetId={Guid.NewGuid()}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         var history = path + $"/timeline?aggregateType=Project&aggregateId={project}&sort=newest&pageSize=1";
+        var filtered = await Body(await client.GetAsync(history + "&action=NON_EXISTING"));
+        filtered.GetProperty("items").GetArrayLength().Should().Be(0);
+        var sorted = await Body(await client.GetAsync(path + "/items?metric=verifiedSourceBytes&sort=newest&pageSize=1"));
+        sorted.GetProperty("items").GetArrayLength().Should().Be(1);
+        var fileCursor = Uri.EscapeDataString(sorted.GetProperty("nextCursor").GetString()!);
+        var tail = await Body(await client.GetAsync(path + "/items?metric=verifiedSourceBytes&sort=newest&pageSize=1&cursor=" + fileCursor));
+        sorted.GetProperty("items")[0].GetProperty("sourceTime").GetDateTimeOffset().Should()
+            .BeOnOrAfter(tail.GetProperty("items")[0].GetProperty("sourceTime").GetDateTimeOffset());
         var newest = await Body(await client.GetAsync(history));
         var historyCursor = Uri.EscapeDataString(newest.GetProperty("nextCursor").GetString()!);
         var older = await Body(await client.GetAsync(history + "&cursor=" + historyCursor));

@@ -5,7 +5,7 @@ using RoadGuardSystem.Repositories.Web;
 
 namespace RoadGuardSystem.Services.Web;
 
-public sealed class OperationsService(IOperationsRepository repository, TimeProvider clock)
+public sealed partial class OperationsService(IOperationsRepository repository, TimeProvider clock)
 {
     public Task<OperationsPage<OperationsTask>> TasksAsync(Guid actor, UserRoleCode role, Guid project,
         OperationsTasksQuery query, OperationsCursorCodec codec, CancellationToken token)
@@ -40,6 +40,7 @@ public sealed class OperationsService(IOperationsRepository repository, TimeProv
         OperationsPackagesQuery query, OperationsCursorCodec codec, CancellationToken token)
     {
         ValidateIds(query.RouteId, query.CaseId, query.DefectId);
+        query.Queue = Code(query.Queue, "PENDINGAPPROVAL", "NEWPLANS", "RESUBMITTEDPLANS", "PENDINGACCEPTANCE");
         query.Kind = Code(query.Kind, "NORMAL", "FAST_TRACK_ONLY");
         query.State = Code(query.State, "SUBMITTED", "RETURNED", "APPROVED", "DISPATCHED", "CLOSED", "WITHDRAWN");
         if ((query.FromM is double from && (!double.IsFinite(from) || from < 0)) ||
@@ -91,7 +92,20 @@ public sealed class OperationsService(IOperationsRepository repository, TimeProv
         if (query.Limit is < 1 or > 100 || query.Cursor?.Length > 2048)
             Invalid();
         if (query is OperationsSearchQuery search)
+        {
             search.Search = Normalize(search.Search, 255);
+            search.Sort = search switch
+            {
+                OperationsTasksQuery => Code(search.Sort, "CODEASC", "CODEDESC", "DUEATASC", "DUEATDESC"),
+                OperationsResultsQuery => Code(search.Sort, "CODEASC", "CODEDESC", "RECEIVEDATASC", "RECEIVEDATDESC", "ACCEPTEDATASC", "ACCEPTEDATDESC"),
+                OperationsPackagesQuery => Code(search.Sort, "CODEASC", "CODEDESC", "SUBMITTEDATASC", "SUBMITTEDATDESC"),
+                OperationsRoutesQuery => Code(search.Sort, "NAMEASC", "NAMEDESC"),
+                OperationsDefectsQuery => Code(search.Sort, "CODEASC", "CODEDESC", "SEVERITYASC", "SEVERITYDESC", "FROMMASC", "FROMMDESC"),
+                _ => null
+            };
+            if (query is OperationsDefectsQuery { RouteId: null, Sort: "FROMMASC" or "FROMMDESC" })
+                Invalid();
+        }
 
         var cursor = query.Cursor;
         query.Cursor = null;
@@ -108,7 +122,8 @@ public sealed class OperationsService(IOperationsRepository repository, TimeProv
             var position = cursor is null ? null : codec.Read(binding, cursor);
             var pageScope = position is null ? scope : scope with { AsOf = position.AsOf };
             var page = await read(pageScope, query, position, token);
-            return new OperationsPage<TItem>(page.Items, page.Next is null ? null : codec.Write(binding, page.Next), pageScope.AsOf);
+            return new OperationsPage<TItem>(page.Items, page.Next is null ? null : codec.Write(binding, page.Next), pageScope.AsOf)
+            { DayCounts = page.DayCounts };
         }, token);
     }
 

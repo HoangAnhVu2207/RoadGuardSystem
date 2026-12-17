@@ -24,7 +24,7 @@ public interface IStaffReadRepository
         string? search, UserRoleCode? role, DirectoryNamePosition? after, int take, CancellationToken token);
     Task<StaffUserRow?> AccountAsync(Guid user, CancellationToken token);
     Task<IReadOnlyList<StaffMemberRow>> MembersAsync(Guid project, DateOnly day, bool history, string? search,
-        UserRoleCode? role, ProjectMemberStatus? status, Guid? after, int take, CancellationToken token);
+        UserRoleCode? role, ProjectMemberStatus? status, Guid? after, int take, CancellationToken token, bool byName = false);
     Task<StaffMemberRow?> PrimaryAsync(Guid project, DateOnly day, CancellationToken token);
     Task<IReadOnlyList<StaffUserRow>> EligibleAsync(Guid project, string? search,
         UserRoleCode? role, Guid? after, int take, CancellationToken token);

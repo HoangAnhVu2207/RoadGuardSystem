@@ -12,16 +12,16 @@ public sealed class H6NotificationReadService(IH6NotificationOperationsRepositor
     private sealed record InboxPosition(DateTimeOffset OccurredAt, Guid Id);
 
     public async Task<NotificationPageServiceResult> SearchInboxAsync(Guid actor, UserRoleCode role, Guid? project,
-        bool? read, DateTimeOffset? from, DateTimeOffset? to, string? search, string? cursor, int limit, CancellationToken token)
+        bool? read, DateTimeOffset? from, DateTimeOffset? to, string? search, string? cursor, int limit, CancellationToken token, string? sort = null)
     {
         if (role is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor))
             return new(NotificationServiceStatus.Forbidden);
         search = DirectorySearch.Normalize(search);
         from = from?.ToUniversalTime();
         to = to?.ToUniversalTime();
-        var filter = new NotificationInboxFilter(project, read, from, to, search);
+        var filter = new NotificationInboxFilter(project, read, from, to, search, sort);
         var scope = new { Operation = "web-notification-inbox-v1", actor, role, filter };
-        if (limit is < 1 or > 100 || search?.Length > 255 || project == Guid.Empty || from >= to ||
+        if (sort is not (null or "oldest" or "newest") || limit is < 1 or > 100 || search?.Length > 255 || project == Guid.Empty || from >= to ||
             !DirectoryCursor.TryDecode<InboxPosition>(cursors, cursor, scope, out var position))
             return new(NotificationServiceStatus.InvalidInput);
 
@@ -31,13 +31,13 @@ public sealed class H6NotificationReadService(IH6NotificationOperationsRepositor
         var next = page.NextOccurredAtUtc is DateTimeOffset at && page.NextId is Guid id
             ? DirectoryCursor.Encode(cursors, new InboxPosition(at, id), scope)
             : null;
-        return new(NotificationServiceStatus.Success, new(page.Items.Select(NotificationService.ToDto).ToArray(), next, page.AsOf));
+        return new(NotificationServiceStatus.Success, new(page.Items.Select(NotificationService.ToDto).ToArray(), next, page.AsOf, page.UnreadCount));
     }
 
     public Task<H6BulkReadFact> MarkManyReadAsync(Guid actor, UserRoleCode role, MarkNotificationsReadRequest input,
         string? key, CancellationToken token)
     {
-        if (input.Limit is < 1 or > 100 || input.Through == default || input.Through > DateTimeOffset.UtcNow ||
+        if (input.ProjectId == Guid.Empty || input.Limit is < 1 or > 100 || input.Through == default || input.Through > DateTimeOffset.UtcNow ||
             string.IsNullOrWhiteSpace(key) || key.Length > 150 || key.Any(c => c is < '!' or > '~'))
             return Task.FromResult(new H6BulkReadFact(400, "validation_error", 0, false, input.Through));
         if (input.SnapshotVersion is not null)
@@ -45,7 +45,7 @@ public sealed class H6NotificationReadService(IH6NotificationOperationsRepositor
             try { if (Convert.FromBase64String(input.SnapshotVersion).Length != 8) return Task.FromResult(new H6BulkReadFact(400, "validation_error", 0, false, input.Through)); }
             catch (FormatException) { return Task.FromResult(new H6BulkReadFact(400, "validation_error", 0, false, input.Through)); }
         }
-        return repository.MarkManyReadAsync(actor, role, input.Through.ToUniversalTime(), input.Limit, key, input.SnapshotVersion, token);
+        return repository.MarkManyReadAsync(actor, role, input.Through.ToUniversalTime(), input.Limit, key, input.SnapshotVersion, token, input.ProjectId);
     }
     public async Task<WeeklyDigestView?> WeeklyDigestAsync(Guid actorId, UserRoleCode role, Guid projectId, Guid digestId, CancellationToken token)
     {

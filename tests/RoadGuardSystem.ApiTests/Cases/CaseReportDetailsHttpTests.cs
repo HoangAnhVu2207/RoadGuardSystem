@@ -11,6 +11,7 @@ using RoadGuardSystem.BusinessObjects.Cases;
 using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.BusinessObjects.Projects;
 using RoadGuardSystem.BusinessObjects.Reports;
+using RoadGuardSystem.Repositories;
 using RoadGuardSystem.Repositories.Models.Huy01;
 using RoadGuardSystem.Repositories.Storage;
 using Xunit;
@@ -68,6 +69,8 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
             await db.SaveChangesAsync();
         }
         var a = await Intake(reporterA.Id, true);
+        await using (var setup = sql.CreateDbContext())
+            await setup.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(CrewTaskRouteTestData.SchemaPath("RC4-PM13-Codes.sql")));
         var b = await Intake(reporterB.Id, false);
         var storage = new PhotoStorage();
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString,
@@ -79,6 +82,23 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
         using var web = await WebCookieTestClient.Login(factory, pm.Email!);
         var aPath = $"/api/v1/cases/{a.CaseId}/reports";
         var bPath = $"/api/v1/cases/{b.CaseId}/reports";
+        await using var codes = sql.CreateDbContext();
+        var caseCode = await DisplayCodes.GetAsync(codes, "CASE", a.CaseId, default);
+        var reportCode = await DisplayCodes.GetAsync(codes, "REPORT", a.ReportId, default);
+        var siblingCode = await DisplayCodes.GetAsync(codes, "REPORT", b.ReportId, default);
+        Assert.NotNull(caseCode);
+        Assert.NotNull(reportCode);
+        Assert.NotNull(siblingCode);
+        Assert.NotEqual(reportCode, siblingCode);
+        var routing = await supervisor.GetFromJsonAsync<JsonElement>($"/api/v1/operations/routing-inbox?search=%20{reportCode.ToLowerInvariant()}%20&limit=1");
+        var routed = Assert.Single(routing.GetProperty("items").EnumerateArray());
+        Assert.Equal(caseCode, routed.GetProperty("caseCode").GetString());
+        Assert.Equal(reportCode, routed.GetProperty("reportCode").GetString());
+        var own = await reporter.GetFromJsonAsync<JsonElement>($"/api/v1/reports?search=%20{reportCode.ToLowerInvariant()}%20&pageSize=1");
+        Assert.Equal(reportCode, Assert.Single(own.GetProperty("items").EnumerateArray()).GetProperty("reportCode").GetString());
+        Assert.Empty((await reporter.GetFromJsonAsync<JsonElement>($"/api/v1/reports?search={siblingCode}")).GetProperty("items").EnumerateArray());
+        Assert.Equal(reportCode, (await reporter.GetFromJsonAsync<JsonElement>($"/api/v1/reports/{a.ReportId}")).GetProperty("reportCode").GetString());
+        Assert.Equal(reportCode, (await reporter.GetFromJsonAsync<JsonElement>($"/api/v1/me/reports/{a.ReportId}/progress")).GetProperty("reportCode").GetString());
         var unassigned = await Get(supervisor, aPath);
         Assert.Equal(a.ReportId, Assert.Single(unassigned.GetProperty("items").EnumerateArray()).GetProperty("reportId").GetGuid());
         Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync(aPath)).StatusCode);
@@ -90,6 +110,11 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
         var original = await Get(manager, aPath);
         Assert.Single((await Get(web, aPath)).GetProperty("items").EnumerateArray());
         var first = Assert.Single(original.GetProperty("items").EnumerateArray());
+        var byCode = await manager.GetFromJsonAsync<JsonElement>($"/api/v1/cases?projectId={project}&search=%20{caseCode.ToLowerInvariant()}%20&pageSize=1");
+        Assert.Equal(caseCode, Assert.Single(byCode.GetProperty("items").EnumerateArray()).GetProperty("caseCode").GetString());
+        Assert.Equal(caseCode, (await manager.GetFromJsonAsync<JsonElement>($"/api/v1/cases/{a.CaseId}")).GetProperty("caseCode").GetString());
+        Assert.Equal(reportCode, first.GetProperty("reportCode").GetString());
+        Assert.Equal(caseCode, first.GetProperty("caseCode").GetString());
         Assert.Equal(reporterA.Id, first.GetProperty("reporterUserId").GetGuid());
         Assert.Equal(JsonValueKind.Null, first.GetProperty("reporterPhoneNumber").ValueKind);
         Assert.Equal("Original A", first.GetProperty("description").GetString());
@@ -147,6 +172,11 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
             Assert.Single(page2.GetProperty("items").EnumerateArray()).GetProperty("reportId").GetGuid());
         Assert.Equal(JsonValueKind.Null, page2.GetProperty("nextCursor").ValueKind);
         Assert.Empty((await Get(manager, bPath)).GetProperty("items").EnumerateArray());
+        var filtered = await Get(manager, aPath + $"?search=%20{reportCode.ToLowerInvariant()}%20&limit=1");
+        Assert.Equal(a.ReportId, Assert.Single(filtered.GetProperty("items").EnumerateArray()).GetProperty("reportId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, filtered.GetProperty("nextCursor").ValueKind);
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.GetAsync(aPath + $"?search={siblingCode}&limit=1&cursor="
+            + Uri.EscapeDataString(nextCursor))).StatusCode);
         var merged = await Get(manager, aPath);
         var second = Assert.Single(merged.GetProperty("items").EnumerateArray(), x => x.GetProperty("reportId").GetGuid() == b.ReportId);
         Assert.Equal(reporterB.Id, second.GetProperty("reporterUserId").GetGuid());

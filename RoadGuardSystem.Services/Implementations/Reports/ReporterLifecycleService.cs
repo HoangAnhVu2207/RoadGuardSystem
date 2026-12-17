@@ -58,10 +58,10 @@ public sealed class ReporterLifecycleService(IReporterLifecycleRepository reposi
     public Task<ReporterLifecycleResult> ReadAsync(Guid actorId, UserRoleCode role, Guid reportId, CancellationToken ct)
         => RunAsync(role, async () => new(200, Report: await repository.ReadAsync(actorId, reportId, ct)));
 
-    public Task<ReporterLifecycleResult> ListAsync(Guid actorId, UserRoleCode role, int pageSize, string? cursor, CancellationToken ct)
+    public Task<ReporterLifecycleResult> ListAsync(Guid actorId, UserRoleCode role, int pageSize, string? cursor, CancellationToken ct, string? search = null)
         => RunAsync(role, async () => pageSize is < 1 or > 100 ? new(400, "validation_error",
             Errors: new Dictionary<string, string[]> { ["pageSize"] = ["pageSize must be 1..100."] })
-            : new(200, Page: await repository.ListAsync(actorId, pageSize, cursor, ct)));
+            : new(200, Page: await repository.ListAsync(actorId, pageSize, cursor, ct, search)));
 
     public Task<ReporterLifecycleResult> SupplementAsync(Guid actorId, UserRoleCode role, Guid reportId,
         CreateReporterReportRequestDto request, string key, string expectedVersion, Guid? correlationId, CancellationToken ct)

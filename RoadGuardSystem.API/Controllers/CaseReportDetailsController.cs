@@ -28,10 +28,10 @@ public sealed class CaseReportDetailsController(ICaseReportDetailsService servic
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status412PreconditionFailed, "application/problem+json")]
     public async Task<IActionResult> List(Guid caseId, [FromQuery] int limit = 20, [FromQuery] string? cursor = null,
-        CancellationToken cancellationToken = default)
+        [FromQuery] string? search = null, CancellationToken cancellationToken = default)
     {
         if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
-        var result = await service.ReadAsync(actor, role, caseId, limit, cursor, cancellationToken);
+        var result = await service.ReadAsync(actor, role, caseId, limit, cursor, cancellationToken, search);
         if (result.Status != 200) return Error(result.Status, result.Code!);
         Response.Headers.CacheControl = "private, no-store";
         return Ok(result.Page);

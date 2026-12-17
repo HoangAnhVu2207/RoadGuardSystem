@@ -31,7 +31,7 @@ public sealed record DroneMissionOperationsQuery(string? Search, Guid? RouteId, 
     int Limit, string? Cursor);
 public sealed record DroneMissionOperationsItem(Guid MissionId, Guid ProjectId, Guid RouteId, Guid OperatorId,
     string? OperatorName, string State, bool NeedsSupplement, string Version, Guid? DroneId, string? DroneName,
-        DateTimeOffset? AssignedAt, DateTimeOffset? DueAt, DateTimeOffset? AcceptedAt, DateTimeOffset? FirstSubmittedAt, bool? IsLate);
+        DateTimeOffset? AssignedAt, DateTimeOffset? DueAt, DateTimeOffset? AcceptedAt, DateTimeOffset? FirstSubmittedAt, bool? IsLate, string? MissionCode = null);
 public sealed record DroneMissionOperationsPage(DroneMissionOperationsItem[] Items, string? NextCursor);
 
 public interface IDroneMissionRepository
@@ -39,7 +39,7 @@ public interface IDroneMissionRepository
     Task<DroneMissionResult> OfferAsync(DroneMissionActor actor, Guid project, OfferDroneMission input, DroneMissionCommand command, CancellationToken ct);
     Task<DroneMissionResult> RespondAsync(DroneMissionActor actor, Guid project, Guid mission, RespondToDroneMission input, DroneMissionCommand command, CancellationToken ct);
     Task<DroneMissionResult> ReadAsync(DroneMissionActor actor, Guid project, Guid mission, CancellationToken ct);
-    Task<DroneMissionResult> ListAsync(DroneMissionActor actor, Guid? project, Guid? after, int limit, CancellationToken ct);
+    Task<DroneMissionResult> ListAsync(DroneMissionActor actor, Guid? project, Guid? after, int limit, CancellationToken ct, string? search = null);
     Task<DroneMissionResult> SearchAsync(DroneMissionActor actor, Guid project, DroneMissionOperationsQuery input,
         IRoutingCursorCodec codec, CancellationToken ct);
     Task<DroneMissionResult> DronesAsync(DroneMissionActor actor, Guid project, Guid mission, Guid? after, int limit, CancellationToken ct);

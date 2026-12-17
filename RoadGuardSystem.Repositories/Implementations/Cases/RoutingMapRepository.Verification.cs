@@ -41,6 +41,8 @@ public sealed partial class RoutingMapRepository
                 ? await db.Database.SqlQuery<RouteSection>($"""
                     SELECT RoadSectionVersionId,RouteId FROM dbo.CrewTaskRouteSections WHERE ProjectId={projectId}
                     """).Where(s => sectionIds.Contains(s.RoadSectionVersionId)).ToArrayAsync(token) : [];
+            var caseCodes = await DisplayCodes.MapAsync(db, "CASE", page.Select(row => row.p.CaseId), token);
+            var reportCodes = await DisplayCodes.MapAsync(db, "REPORT", page.Select(row => row.p.ReportId), token);
             var items = page.Select(row =>
             {
                 var p = row.p;
@@ -52,7 +54,8 @@ public sealed partial class RoutingMapRepository
                 return new ReporterVerificationInboxItem(p.Id, p.CaseId, p.ReportId, projectId,
                     source?.RouteId ?? (routes.Length == 1 ? routes[0] : null),
                     new(p.Latitude, p.Longitude, p.AccuracyMeters), resolved.Version, resolved.Ready,
-                    resolved.Reports[0].Points[0].MissingReason, p.RoadSectionVersionId, routes);
+                    resolved.Reports[0].Points[0].MissingReason, p.RoadSectionVersionId, routes,
+                    caseCodes.GetValueOrDefault(p.CaseId), reportCodes.GetValueOrDefault(p.ReportId));
             }).ToArray();
             return new(items, rows.Length > limit ? EncodeCursor(actor, scope, filter, scope, page[^1].p.Id) : null);
         }, token);
@@ -66,7 +69,12 @@ public sealed partial class RoutingMapRepository
             var incident = await db.IncidentCases.SingleAsync(c => c.Id == caseId, token);
             if (!await ReporterVerificationPoint.IsAvailableAsync(db, token)) Fail(503, "service_unavailable");
             var snapshot = await B4Verification.ReadAsync(db, incident, ReporterCaseVersion(incident), token);
-            return snapshot.View;
+            var codes = await DisplayCodes.MapAsync(db, "REPORT", snapshot.View.Reports.Select(r => r.ReportId), token);
+            return snapshot.View with
+            {
+                CaseCode = await DisplayCodes.GetAsync(db, "CASE", caseId, token),
+                Reports = snapshot.View.Reports.Select(r => r with { ReportCode = codes.GetValueOrDefault(r.ReportId) }).ToArray()
+            };
         }, token);
 }
 

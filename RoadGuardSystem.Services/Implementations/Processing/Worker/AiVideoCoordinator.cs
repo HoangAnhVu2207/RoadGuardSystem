@@ -129,7 +129,18 @@ public sealed class AiVideoCoordinator : IDisposable
     {
         // Do not freeze an immutable manifest until its review geometry is usable.
         // This readiness condition must leave the source eligible without media IO or quarantine.
-        var geometry = await AiVideoGeometrySnapshot.CaptureAsync(source, _geometry, ct)
+        var geometries = new List<AiVideoGeometrySnapshot>();
+        if (source.Drone is not null)
+        {
+            using var scopes = JsonDocument.Parse(source.ScopeManifest!);
+            foreach (var scope in scopes.RootElement.EnumerateArray())
+            {
+                var single = source with { ScopeManifest = JsonSerializer.Serialize(new[] { scope }) };
+                geometries.Add(await AiVideoGeometrySnapshot.CaptureAsync(single, _geometry, ct)
+                    ?? throw new AiVideoSourceNotReadyException());
+            }
+        }
+        var geometry = source.Drone is not null ? null : await AiVideoGeometrySnapshot.CaptureAsync(source, _geometry, ct)
             ?? throw new AiVideoSourceNotReadyException();
         CheckCapacity(source.Bytes + 2L * 1024 * 1024 * 1024);
         var pair = await ReadPairAsync(source, ct);
@@ -172,6 +183,15 @@ public sealed class AiVideoCoordinator : IDisposable
             classMap = _settings.ClassMap,
             logicalConfigurationIdentity = identity
         })!.AsObject();
+        if (source.Drone is { } pin)
+            manifestNode["drone"] = JsonSerializer.SerializeToNode(new
+            {
+                pin.MissionId,
+                pin.ClipId,
+                pin.LegId,
+                pin.Generation,
+                geometries
+            });
         manifestNode["telemetryInput"] = JsonSerializer.SerializeToNode(telemetryInput, AiWorkerWireContract.JsonOptions);
         if (pair is not null)
             manifestNode["pairedTelemetry"] = JsonSerializer.SerializeToNode(new
@@ -298,11 +318,16 @@ public sealed class AiVideoCoordinator : IDisposable
                 throw new InvalidDataException("ARTIFACT_DURABLE_MISMATCH");
             registered.Add(new(artifact.ArtifactId, artifact.Sha256, artifact.Bytes, artifact.MediaType, kind, key, artifact.Width, artifact.Height));
         }
+        var source = await _repository.ReadSourceAsync(work, ct);
+        var resolve = source.Drone is { } pin
+            ? DroneClipTrack.ResolveFrames(pin, AiVideoTelemetry.ParseSrt(Encoding.UTF8.GetString(telemetry.ToArray()),
+                proof.EndMs, 0, trimFinalCueToVideo: true))
+            : null;
         var proposals = result.Detections.Select(d =>
         {
             if (!_settings.ClassMap.TryGetValue(d.SourceClass, out var code)) throw new InvalidDataException("UNKNOWN_SOURCE_CLASS");
             var bbox = AiWorkerCoordinates.DecimalNormalizedBox(d.Bbox);
-            var payload = JsonSerializer.Serialize(new
+            var payload = JsonSerializer.SerializeToNode(new
             {
                 contractVersion = admission.ContractVersion,
                 resultId = result.ResultId,
@@ -319,7 +344,14 @@ public sealed class AiVideoCoordinator : IDisposable
                 groundLocationStatus = "NOT_MEASURED",
                 proposalOnly = true
             }, AiWorkerWireContract.JsonOptions);
-            return new AiProposedDetection(d.DetectionId, d.FrameArtifactId, d.SourceClass, code, (decimal)d.Confidence, payload);
+            if (resolve is not null)
+            {
+                var cell = resolve(d.TimestampMs);
+                payload!["droneSectionVersionId"] = cell?.SectionVersionId;
+                payload["droneSegmentId"] = cell?.SegmentId;
+                if (cell is null) payload["droneFrameStatus"] = "OUTSIDE_VERIFIED_SCOPE";
+            }
+            return new AiProposedDetection(d.DetectionId, d.FrameArtifactId, d.SourceClass, code, (decimal)d.Confidence, payload!.ToJsonString());
         }).ToArray();
         await _repository.CompleteAsync(work.Id, owner, admission.AttemptId, registered, proposals, _settings.ClassMap, _clock.GetUtcNow(), ct);
     }

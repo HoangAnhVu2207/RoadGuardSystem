@@ -535,6 +535,19 @@ public sealed class GeometryWorkflowPersistenceService(RoadGuardDbContext db, Id
         var start = ((double[][])child.MetricCenterline.Coordinates)[0];
         if (Math.Abs(point[0] - start[0]) > 1e-9 * Math.Max(1, Math.Abs(point[0])) || Math.Abs(point[1] - start[1]) > 1e-9 * Math.Max(1, Math.Abs(point[1]))) Reject(422, "branch_junction_mismatch");
     }
+    private async Task<bool> CanReadWorkerScopeAsync(GeometryWorkflowCommand command, Guid route, Guid set, CancellationToken ct)
+    {
+        if (command.Input is not RoadGuardSystem.Repositories.Processing.AiVideoSource { Drone: not null } source)
+            return await CanReadAssignedGeometryAsync(command.ActorId, command.ProjectId, route, set, ct);
+
+        // This typed internal command is never bound from HTTP. Check the current clip and its persisted scope.
+        var verified = await RoadGuardSystem.Repositories.Implementations.Processing.DroneAiSource.ReadAsync(db,
+            source.DatasetId, command.ProjectId, source.FileId, ct);
+        if (verified is null || verified.OwnerId != command.ActorId || verified.Drone != source.Drone) return false;
+        using var scopes = JsonDocument.Parse(verified.ScopeManifest!);
+        return scopes.RootElement.EnumerateArray().Any(s => s.GetProperty("routeVersionId").GetGuid() == route &&
+            s.GetProperty("segmentSetId").GetGuid() == set);
+    }
     private async Task GuardAsync(GeometryWorkflowCommand c, bool locked, CancellationToken ct)
     {
         if (locked) await Anh02ReceiptAuthority.LockAsync(db, c.ActorId, c.ProjectId, ct);
@@ -547,7 +560,7 @@ public sealed class GeometryWorkflowPersistenceService(RoadGuardDbContext db, Id
             var today = VietnamBusinessDate.From(clock.GetUtcNow());
             if (!await db.ProjectMembers.AsNoTracking().AnyAsync(x => x.ProjectId == c.ProjectId && x.UserId == c.ActorId && x.RoleCode == user.RoleCode && x.Status == ProjectMemberStatus.Active && x.ValidFrom <= today && (x.ValidTo == null || x.ValidTo >= today), ct)) Reject(403, "access_forbidden");
         }
-        if (user.RoleCode == UserRoleCode.DroneOperator && (c.Action != "package" || c.RouteVersionId is not Guid route || c.SetId is not Guid set || !await CanReadAssignedGeometryAsync(c.ActorId, c.ProjectId, route, set, ct))) Reject(403, "access_forbidden");
+        if (user.RoleCode == UserRoleCode.DroneOperator && (c.Action != "package" || c.RouteVersionId is not Guid route || c.SetId is not Guid set || !await CanReadWorkerScopeAsync(c, route, set, ct))) Reject(403, "access_forbidden");
         if (c.RoadSectionId is Guid section && !await db.RoadSections.AsNoTracking().AnyAsync(x => x.Id == section && x.ProjectId == c.ProjectId, ct)) Reject(404, "road_section_not_found");
         if (c.DraftId is Guid draft && !c.Action.StartsWith("profile", StringComparison.Ordinal) && !await db.Set<RoadGeometryDraft>().AsNoTracking().AnyAsync(x => x.Id == draft && x.ProjectId == c.ProjectId && (c.RoadSectionId == null || x.RoadSectionId == c.RoadSectionId), ct)) Reject(404, "road_geometry_draft_not_found");
         if (c.RouteVersionId is Guid version && !await (from v in db.RoadSectionVersions.AsNoTracking() join s in db.RoadSections.AsNoTracking() on v.RoadSectionId equals s.Id where v.Id == version && s.ProjectId == c.ProjectId && (c.RoadSectionId == null || v.RoadSectionId == c.RoadSectionId) select v.Id).AnyAsync(ct)) Reject(404, "road_section_version_not_found");

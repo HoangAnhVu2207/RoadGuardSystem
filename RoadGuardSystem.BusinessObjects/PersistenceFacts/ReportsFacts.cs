@@ -6,7 +6,7 @@ public sealed record OwnReportFact(Guid Id, string Description, DateTimeOffset C
     IReadOnlyList<OwnReportEvidenceFact> Evidence, string RoutingStatus,
     IReadOnlyList<OwnReportUpdateFact> PublicUpdates, IReadOnlyList<OwnReportSupplementFact> Supplements,
     OwnReportRepairProgressFact? RepairProgress = null, string PublicStatus = "PROCESSING",
-    IReadOnlyList<Guid>? AfterPhotoIds = null);
+    IReadOnlyList<Guid>? AfterPhotoIds = null, string? ReportCode = null);
 
 public sealed record OwnReportRepairProgressFact(string Status, DateTimeOffset PublishedAt);
 

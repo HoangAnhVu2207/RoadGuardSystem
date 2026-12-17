@@ -537,11 +537,27 @@ public sealed class AiVideoCoordinatorTests
         geometry.GetProperty("GeometryVersion").GetString().Should().Be("frozen-package-version");
     }
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task MockEndToEndRegistersBytesAndAllSixProposals(bool detectionOutsideTelemetry)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task MockEndToEndRegistersBytesAndAllSixProposals(bool detectionOutsideTelemetry, bool mission)
     {
         using var h = new Harness(); AiWorkerAdmission? accepted = null;
+        if (mission)
+        {
+            var legId = Guid.NewGuid();
+            var plan = JsonSerializer.Serialize(new
+            {
+                legs = new[] { new { legId, fromM = 0, toM = 200, stripId = "CENTER" } },
+                cells = new[] { new { sectionId = Guid.NewGuid(), sectionVersionId = h.Geometry.Route,
+                    segmentId = h.Geometry.Segment, stripId = "CENTER", range = new { fromM = 80, toM = 200 } } },
+                projectionSrid = 32648,
+                projectionLimits = new { maxCrossTrackM = 30, maxSampleDistanceM = 35, maxMeasureStepM = 35, branchAmbiguityM = 0 },
+                measurePoints = new[] { new { measureM = 0, longitude = 106.499, latitude = 10.5 },
+                    new { measureM = 200, longitude = 106.501, latitude = 10.5 } }
+            });
+            h.Repo.Source = h.Repo.Source! with { Drone = new(Guid.NewGuid(), Guid.NewGuid(), legId, 1, plan, "[{\"fromM\":0,\"toM\":200}]") };
+        }
         var media = Encoding.UTF8.GetBytes("synthetic artifact bytes");
         byte[]? srtBytes = null;
         using var coordinator = h.Coordinator(async (request, ct) =>
@@ -608,6 +624,11 @@ public sealed class AiVideoCoordinatorTests
             root.GetProperty("sourceVideoFileId").GetGuid().Should().Be(accepted!.SourceVideoFileId);
             root.GetProperty("groundLocationStatus").GetString().Should().Be("NOT_MEASURED"); root.TryGetProperty("latitude", out _).Should().BeFalse();
             root.GetProperty("timestampMs").GetInt32().Should().Be(1235);
+            if (mission)
+            {
+                root.GetProperty("droneSectionVersionId").GetGuid().Should().Be(h.Geometry.Route);
+                root.GetProperty("droneSegmentId").GetGuid().Should().Be(h.Geometry.Segment);
+            }
         }
     }
     [Fact]

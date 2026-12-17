@@ -237,6 +237,8 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         await using var factory = Factory();
         using var sup = await Bearer(factory, supervisor.Email!);
         using var pm = await Bearer(factory, manager.Email!);
+        await using (var setup = sql.CreateDbContext())
+            await setup.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(CrewTaskRouteTestData.SchemaPath("RC4-PM13-Codes.sql")));
         var assessed = await Get(sup, $"/api/v1/cases/{one.CaseId}/routing?reportId={one.ReportId}");
         using var routed = await Write(sup, one.CaseId, "route", assessed.GetProperty("version").GetString()!,
             Guid.NewGuid().ToString(), new
@@ -279,6 +281,13 @@ public sealed class ReporterRoutingMapHttpTests(AuthenticationSqlServerFixture s
         var secondPage = await Get(pm, $"{operations}?routeId={candidates[0]}&limit=1&cursor={operationsCursor}");
         var last = Assert.Single(secondPage.GetProperty("items").EnumerateArray());
         var lastReport = last.GetProperty("reportId").GetGuid();
+        var code = last.GetProperty("reportCode").GetString()!;
+        var byCode = Assert.Single((await Get(pm, $"{operations}?search=%20{code.ToLowerInvariant()}%20&limit=1"))
+            .GetProperty("items").EnumerateArray());
+        Assert.Equal(lastReport, byCode.GetProperty("reportId").GetGuid());
+        Assert.Equal(body.GetProperty("caseCode").GetString(), byCode.GetProperty("caseCode").GetString());
+        Assert.Equal(code, Assert.Single(body.GetProperty("reports").EnumerateArray(),
+            report => report.GetProperty("reportId").GetGuid() == lastReport).GetProperty("reportCode").GetString());
         var found = Assert.Single((await Get(pm, $"{operations}?search={lastReport:N}&status=OPEN"))
             .GetProperty("items").EnumerateArray());
         Assert.Equal(lastReport, found.GetProperty("reportId").GetGuid());

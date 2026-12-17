@@ -80,7 +80,8 @@ public sealed partial class ReporterLifecycleRepository
                                  where pending.ReportId == reportId && pending.FulfilledAt == null &&
                                      link.ReportId == reportId && link.EndedAt == null
                                  select new OpenSupplementFact(pending.Id, pending.ReasonCode, pending.Message)).SingleOrDefaultAsync(ct);
-            return await PublishedProgressAsync(reportId, request, ct);
+            var progress = await PublishedProgressAsync(reportId, request, ct);
+            return progress with { ReportCode = await DisplayCodes.GetAsync(db, "REPORT", reportId, ct) };
         }, ct);
 
     private async Task<OwnReportProgressFact> PublishedProgressAsync(Guid reportId, OpenSupplementFact? request, CancellationToken ct)

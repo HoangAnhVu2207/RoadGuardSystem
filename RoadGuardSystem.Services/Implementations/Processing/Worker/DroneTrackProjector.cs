@@ -21,7 +21,15 @@ public static class DroneTrackProjector
     public static IReadOnlyList<DroneInterval> Project(IReadOnlyList<DroneRouteVertex> route,
         IReadOnlyList<DroneTrackSample> track, DroneProjectionLimits limits)
     {
+        var (_, spans) = ResolveTrack(route, track, limits);
+        return DroneCoverage.Union(spans);
+    }
+
+    internal static (decimal?[] Measures, List<DroneInterval> Spans) ResolveTrack(IReadOnlyList<DroneRouteVertex> route,
+        IReadOnlyList<DroneTrackSample> track, DroneProjectionLimits limits)
+    {
         ValidateLimits(limits);
+        var measures = new decimal?[track.Count];
         var edges = BuildRoute(route);
         var edgeIndex = new STRtree<int>();
         for (var index = 0; index < edges.Length; index++)
@@ -38,9 +46,10 @@ public static class DroneTrackProjector
             var current = Resolve(candidates, index, route, limits);
             if (previous is { } first && current is { } second && Connected(first, second, route, limits))
                 spans.Add(new(Math.Min(first.MeasureM, second.MeasureM), Math.Max(first.MeasureM, second.MeasureM)));
+            measures[index] = current?.MeasureM;
             previous = current;
         }
-        return DroneCoverage.Union(spans);
+        return (measures, spans);
     }
 
     private static void ValidateLimits(DroneProjectionLimits limits)

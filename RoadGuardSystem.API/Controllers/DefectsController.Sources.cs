@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using RoadGuardSystem.API.Authentication;
+using RoadGuardSystem.API.Files;
 using RoadGuardSystem.DTOs.Defects;
 using RoadGuardSystem.Services.Defects;
 
@@ -71,9 +72,10 @@ public sealed partial class DefectsController
 
     [HttpGet(EvidencePath + "/content", Name = "ProjectEvidenceContent")]
     [WebCookieEligible, AuthenticationChallengeCode("unauthenticated")]
-    [ProducesResponseType(typeof(FileStreamResult), 200, "image/jpeg", "image/png")]
+    [ProducesResponseType(typeof(FileStreamResult), 200, "image/jpeg", "image/png", "image/webp")]
     public async Task<IActionResult> EvidenceContent(Guid projectId, Guid fileId, [FromQuery] Guid sourceId,
-        [FromQuery] string? proof, [FromServices] IDataProtectionProvider provider, CancellationToken token)
+        [FromQuery] string? proof, [FromServices] IDataProtectionProvider provider,
+        [FromServices] FrameThumbnailStore thumbnails, CancellationToken token, [FromQuery] bool thumbnail = false)
     {
         Response.Headers.CacheControl = "private, no-store";
         if (!Actor(out var actor, out var role)) return Error(401, "unauthenticated");
@@ -86,10 +88,30 @@ public sealed partial class DefectsController
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException) { return Error(404, "not_found"); }
         if (grant is null) return Error(404, "not_found");
-        var result = await service.EvidenceAsync(actor, role, projectId, sourceId, fileId, grant, token);
-        if (result.Stream is null) return Error(result.Status, result.Code!);
         Response.Headers.XContentTypeOptions = "nosniff";
-        return File(result.Stream, result.MediaType!);
+        Task<ProjectEvidenceRead> Read(CancellationToken ct, bool metadataOnly = false) =>
+            service.EvidenceAsync(actor, role, projectId, sourceId, fileId, grant, ct, metadataOnly);
+
+        var result = await Read(token, metadataOnly: thumbnail);
+        if (!thumbnail)
+            return result.Stream is null ? Error(result.Status, result.Code!) : File(result.Stream, result.MediaType!);
+        if (result.Metadata is null) return Error(result.Status, result.Code!);
+
+        var preview = await thumbnails.OpenAsync(result.Metadata, async ct => (await Read(ct)).Stream, token);
+        try
+        {
+            // Recheck the grant, source version and current project authority even on cache hits.
+            var fresh = await Read(token, metadataOnly: true);
+            if (fresh.Metadata is null) return Error(fresh.Status, fresh.Code!);
+            if (preview is null) return Error(503, "thumbnail_unavailable");
+            var response = File(preview, "image/webp");
+            preview = null;
+            return response;
+        }
+        finally
+        {
+            if (preview is not null) await preview.DisposeAsync();
+        }
     }
 
     private static IDataProtector Protector(IDataProtectionProvider provider, Guid actor, Guid project, Guid source, Guid file)

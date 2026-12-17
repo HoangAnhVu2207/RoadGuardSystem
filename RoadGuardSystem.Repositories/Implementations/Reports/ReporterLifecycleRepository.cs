@@ -23,26 +23,39 @@ public sealed partial class ReporterLifecycleRepository(RoadGuardDbContext db, I
     public Task<OwnReportFact> ReadAsync(Guid actorId, Guid reportId, CancellationToken ct)
         => InReadTransactionAsync(async () => { await GuardAsync(actorId, reportId, [], ct); return await ProjectAsync(reportId, ct); }, ct);
 
-    public Task<OwnReportPageFact> ListAsync(Guid actorId, int pageSize, string? cursor, CancellationToken ct)
+    public Task<OwnReportPageFact> ListAsync(Guid actorId, int pageSize, string? cursor, CancellationToken ct, string? search = null)
         => InReadTransactionAsync(async () =>
         {
             await intake.EnsureCurrentReceiptAccessAsync(actorId, [], ct);
             var query = db.Reports.AsNoTracking().Where(r => r.ReporterUserId == actorId);
+            search = string.IsNullOrWhiteSpace(search) ? null : search.Trim().ToUpperInvariant();
+            if (search is not null)
+            {
+                if (search.Length > 80) throw new ReporterLifecycleException(400, "validation_error");
+                if (Guid.TryParse(search, out var exact)) query = query.Where(r => r.Id == exact);
+                else if (await DisplayCodes.InstalledAsync(db, ct))
+                {
+                    var matches = DisplayCodes.Query(db, "REPORT").Where(row => row.Code == search);
+                    query = query.Where(r => matches.Any(code => code.ObjectId == r.Id));
+                }
+                else query = query.Where(r => false);
+            }
             if (cursor is not null)
             {
                 PageCursor value;
                 try { value = JsonSerializer.Deserialize<PageCursor>(Convert.FromBase64String(cursor))!; }
                 catch (Exception e) when (e is FormatException or JsonException) { throw new ReporterLifecycleException(400, "validation_error"); }
-                if (value is null || value.ActorId != actorId || value.Id == Guid.Empty) throw new ReporterLifecycleException(400, "validation_error");
+                if (value is null || value.ActorId != actorId || value.Search != search || value.Id == Guid.Empty) throw new ReporterLifecycleException(400, "validation_error");
                 query = query.Where(r => r.ReceivedAt < value.CreatedAt || r.ReceivedAt == value.CreatedAt && r.Id.CompareTo(value.Id) < 0);
             }
             var rows = await query.OrderByDescending(r => r.ReceivedAt).ThenByDescending(r => r.Id).Take(pageSize + 1)
                 .Select(r => new { r.Id, r.ReceivedAt }).ToArrayAsync(ct);
             var items = new List<OwnReportFact>();
-            foreach (var row in rows.Take(pageSize)) items.Add(await ProjectAsync(row.Id, ct));
+            var codes = await DisplayCodes.MapAsync(db, "REPORT", rows.Take(pageSize).Select(row => row.Id), ct);
+            foreach (var row in rows.Take(pageSize)) items.Add(await ProjectAsync(row.Id, ct, codes));
             var last = rows.Take(pageSize).LastOrDefault();
             return new OwnReportPageFact(items, rows.Length > pageSize && last is not null
-                ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new PageCursor(actorId, last.ReceivedAt, last.Id))) : null);
+                ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new PageCursor(actorId, last.ReceivedAt, last.Id, search))) : null);
         }, ct);
 
     public async Task GuardAsync(Guid actorId, Guid reportId, IReadOnlyList<VerifiedEvidenceReference> evidence, CancellationToken ct)
@@ -127,7 +140,7 @@ public sealed partial class ReporterLifecycleRepository(RoadGuardDbContext db, I
             return (photo.FileId, (Guid?)null, (string?)null, true);
         }, ct);
 
-    private async Task<OwnReportFact> ProjectAsync(Guid reportId, CancellationToken ct)
+    private async Task<OwnReportFact> ProjectAsync(Guid reportId, CancellationToken ct, Dictionary<Guid, string>? codes = null)
     {
         var report = await db.Reports.AsNoTracking().Include(r => r.Supplements).ThenInclude(s => s.Evidence).SingleAsync(r => r.Id == reportId, ct);
         var version = await db.Reports.Where(r => r.Id == reportId).Select(r => EF.Property<byte[]>(r, "RowVersion")).SingleAsync(ct);
@@ -162,7 +175,8 @@ public sealed partial class ReporterLifecycleRepository(RoadGuardDbContext db, I
             routing.ProjectId is null ? "UNASSIGNED" : "ASSIGNED",
             updates.Select(row => new OwnReportUpdateFact(row.Publication.Id, row.Publication.Summary, row.Publication.PublishedAt, row.Publication.EvidenceIds)).ToArray(),
              report.Supplements.OrderBy(s => s.ReceivedAt).ThenBy(s => s.Id).Select(s => new OwnReportSupplementFact(s.Id, s.Description, s.ReceivedAt)).ToArray(),
-             progress, publicStatus, afterPhotoIds);
+             progress, publicStatus, afterPhotoIds, codes is null ? await DisplayCodes.GetAsync(db, "REPORT", reportId, ct)
+                 : codes.GetValueOrDefault(reportId));
     }
 
     private async Task<string> ResolvePublicStatusAsync(Guid caseId, Guid? project, bool complete, CancellationToken ct)
@@ -179,5 +193,5 @@ public sealed partial class ReporterLifecycleRepository(RoadGuardDbContext db, I
             await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
             var result = await action(); await transaction.CommitAsync(ct); return result;
         });
-    private sealed record PageCursor(Guid ActorId, DateTimeOffset CreatedAt, Guid Id);
+    private sealed record PageCursor(Guid ActorId, DateTimeOffset CreatedAt, Guid Id, string? Search = null);
 }

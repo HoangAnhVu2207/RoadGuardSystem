@@ -14,6 +14,7 @@ public sealed class DefectConfiguration : IEntityTypeConfiguration<Defect>
     {
         builder.ToTable("Defects", table =>
         {
+            table.UseSqlOutputClause(false);
             table.HasCheckConstraint("CK_Defects_Severity", "[Severity] IS NULL OR [Severity] IN (0, 1, 2, 3, 4)");
             table.HasCheckConstraint("CK_Defects_Status", "[Status] IS NULL OR [Status] IN (0, 1, 2, 3, 4, 5)");
         });

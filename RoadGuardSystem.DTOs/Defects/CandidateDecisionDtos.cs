@@ -30,7 +30,7 @@ public sealed record AiDecisionRequestDto(string? Decision, [property: JsonRequi
     string? Reason, AiDecisionClassificationDto? Classification = null);
 
 public sealed record AiCandidatePointDto(decimal Latitude, decimal Longitude, decimal AccuracyMeters);
-public sealed record AiCandidateItemDto(Guid CandidateId, string Code, Guid FrameFileId, AiCandidatePointDto Point,
+public sealed record AiCandidateItemDto(Guid CandidateId, string Code, Guid FrameFileId, AiCandidatePointDto? Point,
     string Version, Guid SourceId)
 {
     public AiCandidateTraceDto? Trace { get; init; }

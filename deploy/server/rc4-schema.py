@@ -53,7 +53,8 @@ BEGIN TRANSACTION;"""]
     catalog = read(revision, repository, "RC4-BE-B0.catalog.sql")
     scripts.append(f"IF NOT EXISTS (SELECT 1 FROM dbo.DefectTypes) BEGIN\n{catalog}\nEND;")
     names = (*GUARDED, "RC4-BE-B4.schema.sql", GUARDED_AFTER_B4, "RC4-BE-B6.schema.sql",
-             "RC4-WEB-PM-06.schema.sql", "RC4-ROUTE-SETUP.schema.sql", "RC4-PM11.schema.sql")
+             "RC4-WEB-PM-06.schema.sql", "RC4-ROUTE-SETUP.schema.sql", "RC4-PM11.schema.sql",
+             "RC4-PM13-AI.sql", "RC4-PM13-Codes.sql")
     for name in names:
         script = read(revision, repository, name)
         scripts.append(guard(script, name) if name in (*GUARDED, GUARDED_AFTER_B4) else script)

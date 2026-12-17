@@ -48,7 +48,7 @@ public sealed partial class FieldInspectionWorkflowRepository
                     scope, normalRound, normalEvidence, ct) : null;
                 return new(200, Value: new
                 {
-                    Task = CrewTaskView(task, command.Role),
+                    Task = CrewTaskView(task, command.Role, await DisplayCodes.GetAsync(db, "TASK", task.Id, ct)),
                     Route = new
                     {
                         route.RouteId,
@@ -118,7 +118,7 @@ public sealed partial class FieldInspectionWorkflowRepository
                     file.SizeBytes, file.IsFrame));
 
             case CrewTaskAction.Get:
-                var view = CrewTaskView(task, command.Role);
+                var view = CrewTaskView(task, command.Role, await DisplayCodes.GetAsync(db, "TASK", task.Id, ct));
                 view["defects"] = scope.Defects;
                 if (command.Role == UserRoleCode.ProjectManager && task.Kind == "FIELD")
                 {
@@ -134,6 +134,7 @@ public sealed partial class FieldInspectionWorkflowRepository
                     var holder = await CrewRouteHolderAsync(task.ProjectId, task.RouteId, ct);
                     AddCrewTaskProgress(view, task, now, holder);
                     view["heldByTaskId"] = holder;
+                    view["heldByTaskCode"] = holder is Guid id ? await DisplayCodes.GetAsync(db, "TASK", id, ct) : null;
                     var rows = task.AssignmentId.HasValue && task.AcceptedAt.HasValue && await HasCrewResultSchemaAsync(ct)
                         ? await CrewResults(task, task.Round).ToArrayAsync(ct)
                         : [];
@@ -193,12 +194,16 @@ public sealed partial class FieldInspectionWorkflowRepository
             Deny(400, "validation_error");
 
         // Preserve the raw task-ID cursor for existing unfiltered readers and the mobile inbox.
+        var search = input.Search?.Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(search)) search = null;
+        if (search?.Length > 255) Deny(400, "validation_error");
         string? scope = null;
         var position = input.Cursor;
-        if (input.CrewId.HasValue)
+        if (input.CrewId.HasValue || search is not null)
         {
             if (crewCursors is null) Deny(503, "service_unavailable");
             scope = $"W17:v1:{command.ActorId:D}:{command.Role}:{command.ProjectId:D}:{input.RouteId:D}:{input.CrewId:D}:{input.Limit}:";
+            if (search is not null) scope += $"code:{search}:";
             if (position is not null)
             {
                 try { position = crewCursors.Unprotect(position); }
@@ -235,11 +240,23 @@ public sealed partial class FieldInspectionWorkflowRepository
                 """);
             if (input.CrewId is Guid crewId) query = query.Where(task => task.CrewId == crewId);
         }
+        if (search is not null)
+        {
+            if (Guid.TryParse(search, out var exact)) query = query.Where(task => task.Id == exact);
+            else if (search.Length == 5 && await DisplayCodes.InstalledAsync(db, ct))
+            {
+                var matching = DisplayCodes.Query(db, "TASK").Where(code => code.Code == search);
+                query = query.Where(task => matching.Any(code => code.ProjectId == task.ProjectId && code.ObjectId == task.Id));
+            }
+            else query = query.Where(task => false);
+        }
         if (input.Cursor is not null) query = query.Where(task => task.Id.CompareTo(after) > 0);
         var rows = await query.OrderBy(task => task.Id).Take(input.Limit + 1).ToArrayAsync(ct);
+        var ids = rows.Take(input.Limit).Select(task => task.Id);
+        var codes = await DisplayCodes.MapAsync(db, "TASK", holder.HasValue ? ids.Append(holder.Value) : ids, ct);
         var items = rows.Take(input.Limit).Select(task =>
         {
-            var view = CrewTaskView(task, command.Role);
+            var view = CrewTaskView(task, command.Role, codes.GetValueOrDefault(task.Id));
             if (!inbox) AddCrewTaskProgress(view, task, now, holder);
             return view;
         }).ToArray();
@@ -247,7 +264,13 @@ public sealed partial class FieldInspectionWorkflowRepository
         var cursor = rows.Length > input.Limit ? rows[input.Limit - 1].Id.ToString("D") : null;
         if (cursor is not null && scope is not null) cursor = crewCursors!.Protect(scope + cursor);
         return new(200, Value: inbox ? new { Items = items, NextCursor = cursor } :
-            (object)new { Items = items, HeldByTaskId = holder, NextCursor = cursor });
+            (object)new
+            {
+                Items = items,
+                HeldByTaskId = holder,
+                HeldByTaskCode = holder is Guid id ? codes.GetValueOrDefault(id) : null,
+                NextCursor = cursor
+            });
     }
 
     private sealed record RoundCounts(Guid TaskId, int Repairs, int Verifications);

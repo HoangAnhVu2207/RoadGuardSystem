@@ -12,7 +12,7 @@ public sealed class CaseReportDetailsRepository(RoadGuardDbContext db, ICaseWork
     IUploadRepository files) : ICaseReportDetailsRepository
 {
     public Task<CaseReportRows> ReadAsync(Guid actor, UserRoleCode role, Guid caseId, DateTimeOffset? beforeReceivedAt,
-        Guid? beforeReportId, int take, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token)
+        Guid? beforeReportId, int take, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token, string? search = null)
         => InReadAsync(async () =>
         {
             await cases.GuardAsync(actor, role, [caseId], null, projectAccess, token);
@@ -20,6 +20,16 @@ public sealed class CaseReportDetailsRepository(RoadGuardDbContext db, ICaseWork
                         join report in db.Reports.AsNoTracking() on link.ReportId equals report.Id
                         where link.CaseId == caseId && link.EndedAt == null
                         select report;
+            if (search is not null)
+            {
+                if (Guid.TryParse(search, out var exact)) query = query.Where(r => r.Id == exact);
+                else if (await DisplayCodes.InstalledAsync(db, token))
+                {
+                    var matches = DisplayCodes.Query(db, "REPORT").Where(row => row.Code == search);
+                    query = query.Where(r => matches.Any(code => code.ObjectId == r.Id));
+                }
+                else query = query.Where(r => false);
+            }
             if (beforeReceivedAt is DateTimeOffset received && beforeReportId is Guid id)
                 query = query.Where(r => r.ReceivedAt < received || r.ReceivedAt == received && r.Id.CompareTo(id) < 0);
             var heads = await query.OrderByDescending(r => r.ReceivedAt).ThenByDescending(r => r.Id)
@@ -32,6 +42,9 @@ public sealed class CaseReportDetailsRepository(RoadGuardDbContext db, ICaseWork
             var owners = await db.Users.AsNoTracking().Where(u => ownerIds.Contains(u.Id))
                 .Select(u => new { u.Id, u.DisplayName, u.PhoneNumber, u.PhoneNumberConfirmed })
                 .ToDictionaryAsync(u => u.Id, token);
+            var caseCode = await DisplayCodes.GetAsync(db, "CASE", caseId, token);
+            var reportCodes = await DisplayCodes.MapAsync(db, "REPORT", ids, token);
+            var progress = await ReadProgressAsync(caseId, ids, token);
             var rows = heads.Select(h =>
             {
                 var r = reports[h.Id];
@@ -42,10 +55,33 @@ public sealed class CaseReportDetailsRepository(RoadGuardDbContext db, ICaseWork
                     r.OriginalEvidence.OrderBy(e => e.Id).Select(Evidence).ToArray(),
                     r.Supplements.OrderBy(s => s.ReceivedAt).ThenBy(s => s.Id)
                         .Select(s => new CaseSupplementRow(s.Id, s.Description, s.ReceivedAt,
-                            s.Evidence.OrderBy(e => e.Id).Select(Evidence).ToArray())).ToArray());
+                            s.Evidence.OrderBy(e => e.Id).Select(Evidence).ToArray())).ToArray(), progress[r.Id], caseCode, reportCodes.GetValueOrDefault(r.Id));
             }).ToArray();
             return new CaseReportRows(rows, rows.Length == take);
         }, token);
+
+    private async Task<Dictionary<Guid, CaseProgressRow>> ReadProgressAsync(Guid caseId, Guid[] ids, CancellationToken token)
+    {
+        if (ids.Length == 0) return [];
+        var assigned = await db.IncidentCases.AnyAsync(c => c.Id == caseId && c.ProjectId != null, token);
+        var rejected = await ReporterRepairProgress.HasNoDefectConclusionAsync(db, caseId, token);
+        var status = rejected ? "REJECTED" : assigned ? "ACCEPTED" : "PROCESSING";
+        var rows = ids.ToDictionary(id => id, _ => new CaseProgressRow(status, 0, 0));
+        if (rejected || !assigned) return rows;
+
+        var published = await db.Set<HuyPublicationRecipient>()
+            .Where(r => ids.Contains(r.ReportId) && r.RepairProgressStatus != null)
+            .Select(r => r.ReportId).Distinct().ToArrayAsync(token);
+        foreach (var id in published)
+        {
+            // Use M13's current recipient, lineage and acceptance checks after a merge or split.
+            var current = await ReporterRepairProgress.PublishedAsync(db, id, token);
+            if (current is null) continue;
+            rows[id] = new(current.Status == "ACCEPTED" ? "REPAIRED" : status,
+                current.ItemStatuses.Count(s => s == "COMPLETED"), current.ItemStatuses.Length);
+        }
+        return rows;
+    }
 
     public Task<CasePreviewFile> PreviewAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId, Guid fileId,
         Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token)

@@ -72,10 +72,14 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         Assert.Equal(first, row.GetProperty("taskId").GetGuid());
         Assert.Equal(crewId, row.GetProperty("crewId").GetGuid());
         Assert.Equal(holder, page.GetProperty("heldByTaskId").GetGuid());
+        Assert.Matches("^[A-HJ-NP-Z2-9]{5}$", page.GetProperty("heldByTaskCode").GetString()!);
         var cursor = Uri.EscapeDataString(page.GetProperty("nextCursor").GetString()!);
         var next = await pm.GetFromJsonAsync<JsonElement>($"{filtered}&cursor={cursor}");
         Assert.Equal(last, Assert.Single(next.GetProperty("items").EnumerateArray()).GetProperty("taskId").GetGuid());
         Assert.Equal(JsonValueKind.Null, next.GetProperty("nextCursor").ValueKind);
+        var lastCode = next.GetProperty("items")[0].GetProperty("taskCode").GetString()!;
+        var byCode = await pm.GetFromJsonAsync<JsonElement>($"{all}&search=%20{lastCode.ToLowerInvariant()}%20");
+        Assert.Equal(last, Assert.Single(byCode.GetProperty("items").EnumerateArray()).GetProperty("taskId").GetGuid());
         foreach (var wrongId in new[] { member.GetProperty("membershipId").GetGuid(), row.GetProperty("assignmentId").GetGuid() })
             Assert.Empty((await pm.GetFromJsonAsync<JsonElement>($"{all}&crewId={wrongId}")).GetProperty("items").EnumerateArray());
 
@@ -157,6 +161,11 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         var offer = await Body(offered, HttpStatusCode.OK);
         Assert.Equal(revisionId, offer.GetProperty("revisionId").GetGuid());
         var assignmentId = offer.GetProperty("assignmentId").GetGuid();
+        var taskCode = offer.GetProperty("taskCode").GetString()!;
+        Assert.Matches("^[A-HJ-NP-Z2-9]{5}$", taskCode);
+        var pmDetail = await pm.GetFromJsonAsync<JsonElement>(task);
+        Assert.Equal(taskCode, pmDetail.GetProperty("taskCode").GetString());
+        Assert.Equal(taskCode, pmDetail.GetProperty("heldByTaskCode").GetString());
         Assert.Equal(draft.Id, await Holder(db, seeded.ProjectId, seeded.RouteId));
         Assert.Equal(1, await db.Database.SqlQuery<int>($"""
             SELECT COUNT(*) AS [Value] FROM dbo.ProjectFastTrackPolicyPins
@@ -166,6 +175,7 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         var inbox = await crew.GetFromJsonAsync<JsonElement>("/api/v1/me/crew-tasks");
         var entry = Assert.Single(inbox.GetProperty("items").EnumerateArray());
         Assert.Equal(draft.Id, entry.GetProperty("taskId").GetGuid());
+        Assert.Equal(taskCode, entry.GetProperty("taskCode").GetString());
         Assert.Equal(JsonValueKind.Null, entry.GetProperty("defectCount").ValueKind);
         Assert.Equal(seeded.ProjectId, entry.GetProperty("projectId").GetGuid());
         Assert.Equal(assignmentId, entry.GetProperty("assignmentId").GetGuid());
@@ -173,7 +183,11 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         var otherInbox = await otherCrew.GetFromJsonAsync<JsonElement>("/api/v1/me/crew-tasks");
         Assert.Empty(otherInbox.GetProperty("items").EnumerateArray());
 
+        var mobileSearch = $"/api/v1/me/crew-tasks?search={taskCode.ToLowerInvariant()}";
+        Assert.Single((await crew.GetFromJsonAsync<JsonElement>(mobileSearch)).GetProperty("items").EnumerateArray());
+        Assert.Empty((await otherCrew.GetFromJsonAsync<JsonElement>(mobileSearch)).GetProperty("items").EnumerateArray());
         var beforeAccept = await crew.GetFromJsonAsync<JsonElement>(task);
+        Assert.Equal(taskCode, beforeAccept.GetProperty("taskCode").GetString());
         Assert.Contains(beforeAccept.GetProperty("actions").EnumerateArray(), entry => entry.GetString() == "ACCEPT");
         var bundleUrl = task + $"/bundle?assignmentId={assignmentId}";
         using var blockedBundle = await crew.GetAsync(bundleUrl);
@@ -288,6 +302,7 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         var oldAssignment = offered.GetProperty("assignmentId").GetGuid();
         var conflict = await AssertProblem(loser, HttpStatusCode.Conflict, "route_busy");
         Assert.Equal(winnerId, conflict.GetProperty("heldByTaskId").GetGuid());
+        Assert.Equal(offered.GetProperty("taskCode").GetString(), conflict.GetProperty("heldByTaskCode").GetString());
         Assert.Equal(winnerId, await Holder(db, seeded.ProjectId, seeded.RouteId));
         using var otherOffer = await Post(pm, seeded.Tasks + $"/{another.Id}/assign", offerRequest, another.Tag);
         await Body(otherOffer, HttpStatusCode.OK);
@@ -301,6 +316,7 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         using var transferred = await Post(pm, task + "/reassign", new CrewTaskReassignInput(seeded.CrewB.Id, true), Tag(declined));
         var replacement = await Body(transferred, HttpStatusCode.OK);
         Assert.Equal(seeded.CrewB.Id, replacement.GetProperty("crewId").GetGuid());
+        Assert.Equal(offered.GetProperty("taskCode").GetString(), replacement.GetProperty("taskCode").GetString());
         Assert.Equal(1, replacement.GetProperty("transferCount").GetInt32());
         Assert.Equal(revisionId, replacement.GetProperty("revisionId").GetGuid());
         var replacementAssignment = replacement.GetProperty("assignmentId").GetGuid();
@@ -581,6 +597,7 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
             await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(CrewTaskRouteTestData.SchemaPath("RC4-BE-B3.schema.sql")));
             await transaction.CommitAsync();
         }
+        await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(CrewTaskRouteTestData.SchemaPath("RC4-PM13-Codes.sql")));
         await FixedDefectCatalogFixture.SeedAsync(db);
 
         var pm = await User(UserRoleCode.ProjectManager);

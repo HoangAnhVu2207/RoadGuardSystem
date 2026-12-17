@@ -69,27 +69,40 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
     }
 
     public Task<CasePageFact> ListAsync(Guid actor, UserRoleCode role, Guid? project, IncidentCaseStatus? status,
-        int pageSize, string? cursor, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken ct)
+        int pageSize, string? cursor, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken ct, string? search = null)
         => InReadAsync(async () =>
         {
             if (project is null && role != UserRoleCode.Supervisor) Fail(403, "access_forbidden");
             await GuardAsync(actor, role, [], project, projectAccess, ct);
             var query = db.IncidentCases.Where(c => c.ProjectId == project);
             if (status is not null) query = query.Where(c => c.Status == status);
+            search = string.IsNullOrWhiteSpace(search) ? null : search.Trim().ToUpperInvariant();
+            if (search is not null)
+            {
+                if (search.Length > 80) throw new CaseWorkflowException(400, "validation_error");
+                if (Guid.TryParse(search, out var exact)) query = query.Where(c => c.Id == exact);
+                else if (await DisplayCodes.InstalledAsync(db, ct))
+                {
+                    var matches = DisplayCodes.Query(db, "CASE").Where(row => row.Code == search);
+                    query = query.Where(c => matches.Any(code => code.ObjectId == c.Id));
+                }
+                else query = query.Where(c => false);
+            }
             if (cursor is not null)
             {
                 PageCursor value;
                 try { value = JsonSerializer.Deserialize<PageCursor>(Convert.FromBase64String(cursor))!; }
                 catch (Exception e) when (e is FormatException or JsonException) { throw new CaseWorkflowException(400, "validation_error"); }
-                if (value is null || value.Actor != actor || value.Project != project || value.Status != status || value.Id == Guid.Empty) Fail(400, "validation_error");
+                if (value is null || value.Actor != actor || value.Project != project || value.Status != status || value.Search != search || value.Id == Guid.Empty) Fail(400, "validation_error");
                 query = query.Where(c => c.CreatedAt < value!.CreatedAt || c.CreatedAt == value.CreatedAt && c.Id.CompareTo(value.Id) < 0);
             }
             var rows = await query.AsNoTracking().OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id)
                 .Select(c => new { c.Id, c.CreatedAt }).Take(pageSize + 1).ToArrayAsync(ct);
             var items = new List<InternalCaseFact>();
-            foreach (var row in rows.Take(pageSize)) items.Add(await ProjectAsync(await LoadAsync(row.Id, ct), role, ct));
+            var codes = await DisplayCodes.MapAsync(db, "CASE", rows.Take(pageSize).Select(row => row.Id), ct);
+            foreach (var row in rows.Take(pageSize)) items.Add(await ProjectAsync(await LoadAsync(row.Id, ct), role, ct, codes));
             var last = rows.Take(pageSize).LastOrDefault();
-            return new CasePageFact(items, rows.Length > pageSize && last is not null ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new PageCursor(actor, project, status, last.CreatedAt, last.Id))) : null);
+            return new CasePageFact(items, rows.Length > pageSize && last is not null ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new PageCursor(actor, project, status, last.CreatedAt, last.Id, search))) : null);
         }, ct);
 
     public async Task<CaseWriteResult> ApplyAsync(Guid actor, UserRoleCode role, CaseCommand command,
@@ -369,11 +382,17 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
             incident.Conclusions.SelectMany(c => c.DefectIds).Distinct().ToArray(), WireMethod(incident.VerificationMethod), "UNKNOWN",
             conclusion is null ? null : new(conclusion.Id, WireOutcome(conclusion.Outcome), conclusion.Reason, conclusion.ConcludedAt, conclusion.DefectIds, conclusion.EvidenceIds), incident.CreatedAt);
     }
-    private async Task<InternalCaseFact> ProjectAsync(IncidentCase incident, UserRoleCode role, CancellationToken token)
+    private async Task<InternalCaseFact> ProjectAsync(IncidentCase incident, UserRoleCode role, CancellationToken token,
+        Dictionary<Guid, string>? codes = null)
     {
         var result = Project(incident);
         var state = await routing.ReadAsync(incident.Id, token);
-        return result with { RoutingDisposition = role == UserRoleCode.Supervisor ? state.Disposition : null, RoutingSource = state.Source };
+        return result with
+        {
+            CaseCode = codes is null ? await DisplayCodes.GetAsync(db, "CASE", incident.Id, token) : codes.GetValueOrDefault(incident.Id),
+            RoutingDisposition = role == UserRoleCode.Supervisor ? state.Disposition : null,
+            RoutingSource = state.Source
+        };
     }
     public static string WireStatus(IncidentCaseStatus status) => status == IncidentCaseStatus.AwaitingEvidence ? "AWAITING_EVIDENCE" : status.ToString().ToUpperInvariant();
     public static string? WireMethod(CaseVerificationMethod? method) => method == CaseVerificationMethod.ExistingEvidence ? "EXISTING_EVIDENCE" : method?.ToString().ToUpperInvariant();
@@ -382,5 +401,5 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
     private Task<T> InReadAsync<T>(Func<Task<T>> action, CancellationToken ct) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
     { db.ChangeTracker.Clear(); await using var tx = await db.Database.BeginTransactionAsync(ct); var value = await action(); await tx.CommitAsync(ct); return value; });
     private static void Fail(int status, string code) => throw new CaseWorkflowException(status, code);
-    private sealed record PageCursor(Guid Actor, Guid? Project, IncidentCaseStatus? Status, DateTimeOffset CreatedAt, Guid Id);
+    private sealed record PageCursor(Guid Actor, Guid? Project, IncidentCaseStatus? Status, DateTimeOffset CreatedAt, Guid Id, string? Search = null);
 }

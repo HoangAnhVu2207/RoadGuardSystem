@@ -109,7 +109,7 @@ public sealed partial class DefectWorkflowService
     }
 
     public async Task<ProjectEvidenceRead> EvidenceAsync(Guid actor, UserRoleCode role, Guid project, Guid source, Guid file,
-        ProjectPreviewGrant? grant, CancellationToken token)
+        ProjectPreviewGrant? grant, CancellationToken token, bool metadataOnly = false)
     {
         if (source == Guid.Empty || file == Guid.Empty) return new(400, "bad_request");
         async Task<bool> CheckAi(Guid candidateId, Guid section, string version, CancellationToken ct)
@@ -128,6 +128,8 @@ public sealed partial class DefectWorkflowService
             if (grant is null) return new(200, Version: current.Version, MediaType: current.MediaType);
             if (grant.Version != current.Version || grant.ExpiresAt <= (clock ?? TimeProvider.System).GetUtcNow())
                 return new(404, "not_found");
+            if (metadataOnly)
+                return new(200, Metadata: new(file, "VERIFIED", current.Checksum, current.MediaType, current.SizeBytes, current.Version));
             if (files is null) return new(503, "service_unavailable");
             var stream = await files.OpenFileAsync(current.ObjectKey, token);
             return new(200, MediaType: current.MediaType, Stream: stream);

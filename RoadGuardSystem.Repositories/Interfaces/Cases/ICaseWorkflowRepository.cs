@@ -27,7 +27,7 @@ public interface ICaseWorkflowRepository
         Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken ct);
     Task<InternalCaseFact> ReadAsync(Guid actor, UserRoleCode role, Guid caseId, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken ct);
     Task<CasePageFact> ListAsync(Guid actor, UserRoleCode role, Guid? project, IncidentCaseStatus? status,
-        int pageSize, string? cursor, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken ct);
+        int pageSize, string? cursor, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken ct, string? search = null);
     Task<CaseWriteResult> ApplyAsync(Guid actor, UserRoleCode role, CaseCommand command,
         Func<Guid, CancellationToken, Task<bool>> projectAccess,
         Func<CancellationToken, Task>? geometryCheck, Guid? correlation, CancellationToken ct);

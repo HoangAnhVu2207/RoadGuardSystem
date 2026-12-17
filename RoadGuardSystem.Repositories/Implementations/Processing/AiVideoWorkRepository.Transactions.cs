@@ -38,12 +38,14 @@ public sealed partial class AiVideoWorkRepository
             }
 
             await using var transaction = await attempt.Database.BeginTransactionAsync(isolation, ct);
-            result = await body(new AiVideoWorkRepository(attempt));
+            var repository = new AiVideoWorkRepository(attempt);
+            result = await body(repository);
             attempt.ChangeTracker.DetectChanges();
             var changed = attempt.ChangeTracker.Entries().Where(e => e.State is EntityState.Added or EntityState.Modified).ToArray();
             var before = changed.Select(e => e.State == EntityState.Added ? null : e.OriginalValues.Properties
                 .ToDictionary(p => p.Name, p => CopyValue(e.OriginalValues[p.Name]))).ToArray();
             await attempt.SaveChangesAsync(acceptAllChangesOnSuccess: false, cancellationToken: ct);
+            await repository.PublishFramesAsync(ct);
             var pendingReceipt = new List<WriteReceipt>();
             for (var i = 0; i < changed.Length; i++)
             {

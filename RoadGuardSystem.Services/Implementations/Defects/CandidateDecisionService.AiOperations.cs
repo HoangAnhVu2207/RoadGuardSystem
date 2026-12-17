@@ -56,7 +56,7 @@ public sealed partial class CandidateDecisionService
                     var canDecide = status == "READY" && current == "UNDECIDED" && proof?.Disposition is null;
                     items.Add(new(frame.CandidateId, frame.MissionId, frame.SourceId, proof?.TypeCode,
                         status, current, canDecide, canDecide ? FrameVersion(frame, proof!) : null,
-                        proof is null ? null : new(frame.Latitude, frame.Longitude, frame.AccuracyMeters), trace));
+                        proof is null ? null : MeasuredPoint(frame), trace));
                 }
                 if (frames.Length < batch) return new(items, null);
             }

@@ -33,17 +33,19 @@ public sealed partial class OperationsRepository
             "NormalRepairRounds", "NormalRepairRoundItems", "CrewTasks", "CrewTaskResults", "PointDefectLinks",
             "CrewTaskRoutes", "CrewTaskRouteSections", "ProjectRouteRevisionSections", "IncidentCases",
             "CaseConclusions", "CaseConclusionDefects", "DefectSourceLinks", "CaseReportLinks");
-        var (page, next) = await PageAsync(PackageRows(scope, query), scope, query.Limit, after, token);
+        var displayId = await DisplayCodes.FindAsync(db, "PACKAGE", scope.ProjectIds[0], query.Search, token);
+        var (page, next) = await PageAsync(PackageRows(scope, query, displayId), scope, query.Limit, after, token);
+        var codes = await DisplayCodes.MapAsync(db, "PACKAGE", page.Select(row => row.Id), token);
         return new(page.Select(row => new OperationsPackage(row.Id, row.ProjectId, row.RouteId, row.PlanRevisionId,
             row.Revision, row.SubmittedAt, row.TaskId, row.Round, row.Kind, row.State, row.WaitingFor,
             ReadJson<LinkedId>(row.DefectsJson).Select(value => value.Id).ToArray(),
             ReadJson<LinkedId>(row.CasesJson).Select(value => value.Id).ToArray(),
-            ReadJson<OperationsPackageSection>(row.SectionsJson))).ToArray(), next);
+            ReadJson<OperationsPackageSection>(row.SectionsJson), codes.GetValueOrDefault(row.Id))).ToArray(), next);
     }
 
     private static T[] ReadJson<T>(string data) => JsonSerializer.Deserialize<T[]>(data) ?? [];
 
-    private IQueryable<PackageRow> PackageRows(OperationsScope scope, OperationsPackagesQuery query)
+    private IQueryable<PackageRow> PackageRows(OperationsScope scope, OperationsPackagesQuery query, Guid? displayId = null)
     {
         var projects = JsonSerializer.Serialize(scope.ProjectIds);
         var pattern = SearchPattern(query.Search);
@@ -181,7 +183,7 @@ public sealed partial class OperationsRepository
                 AND ({exactId} IS NULL OR p.Id={exactId} OR p.RouteId={exactId} OR rev.Id={exactId} OR p.TaskId={exactId}
                     OR EXISTS (SELECT 1 FROM OPENJSON(cases.CasesJson) WITH (Id uniqueidentifier '$.Id') linked WHERE linked.Id={exactId})
                     OR EXISTS (SELECT 1 FROM OPENJSON(defects.DefectsJson) WITH (Id uniqueidentifier '$.Id') linked WHERE linked.Id={exactId}))
-                AND ({exactId} IS NOT NULL OR {pattern} IS NULL
+                AND ({exactId} IS NOT NULL OR {pattern} IS NULL OR p.Id={displayId}
                     OR CONVERT(nvarchar(36),p.Id) COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
                     OR EXISTS (
                         SELECT 1 FROM OPENJSON(cases.CasesJson) WITH (Id nvarchar(36) '$.Id') linked

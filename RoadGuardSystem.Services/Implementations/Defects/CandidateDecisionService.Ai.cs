@@ -44,7 +44,7 @@ public sealed partial class CandidateDecisionService
                     if (proof is null || proof.Disposition is not null) continue;
                     if (items.Count == limit) return new(items, $"{project:N}.{mission:N}.{items[^1].CandidateId:N}");
                     items.Add(new(frame.CandidateId, proof.TypeCode, frame.FrameFileId,
-                        new(frame.Latitude, frame.Longitude, frame.AccuracyMeters), FrameVersion(frame, proof), frame.SourceId)
+                        MeasuredPoint(frame), FrameVersion(frame, proof), frame.SourceId)
                     {
                         Trace = await ReadAiTraceAsync(frame, proof, token)
                     });
@@ -72,6 +72,10 @@ public sealed partial class CandidateDecisionService
             return null;
         return proof;
     }
+
+    private static AiCandidatePointDto? MeasuredPoint(AiMissionFrame frame) =>
+        frame is { Latitude: decimal lat, Longitude: decimal lon, AccuracyMeters: decimal accuracy }
+            ? new(lat, lon, accuracy) : null;
 
     private static string FrameVersion(AiMissionFrame frame, AiCandidateFactsV1 proof)
         => Convert.ToBase64String(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
@@ -112,6 +116,9 @@ public sealed partial class CandidateDecisionService
             await repository.LockAiSourceAsync(candidate, token);
             var proof = await ResolveFrameAsync(actor, role, project, frame, token)
                 ?? throw new CaseWorkflowException(409, "source_not_ready");
+            // A B6 frame without ground measurements must still be pinned to a current, verifiable clip.
+            if (MeasuredPoint(frame) is null && (await ReadAiTraceAsync(frame, proof, token)).SourceStatus != "READY")
+                throw new CaseWorkflowException(409, "source_not_ready");
             return (frame, proof);
         }
 

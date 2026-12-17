@@ -76,6 +76,12 @@ public sealed class ValidationRunBoundaryAcceptanceTests(AuthenticationSqlServer
         Correlation(created);
         await using (var db = sql.CreateDbContext())
             Assert.Equal(Convert.ToBase64String((await db.ValidationRuns.SingleAsync(x => x.Id == runId)).RowVersion), receipt.GetProperty("version").GetString());
+        var options = await web.GetFromJsonAsync<JsonElement>(path);
+        Assert.Equal(runId, Assert.Single(options.GetProperty("runs").EnumerateArray()).GetProperty("runId").GetGuid());
+        var eligible = Assert.Single(options.GetProperty("pairs").EnumerateArray());
+        Assert.Equal(truth.Id, eligible.GetProperty("groundTruthId").GetGuid());
+        Assert.Equal(derived.Id, eligible.GetProperty("derivedMeasurementId").GetGuid());
+        Assert.Equal("DEPRESSION_DEPTH", eligible.GetProperty("measurementType").GetString());
         var replay = await Command(client, path, Input(split), key);
         Assert.Equal(HttpStatusCode.Accepted, replay.StatusCode);
         Assert.Equal(receipt.GetRawText(), (await Body(replay)).GetRawText());

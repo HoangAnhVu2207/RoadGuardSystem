@@ -73,6 +73,7 @@ public sealed partial class DroneMissionRepository
                 return new(200, new
                 {
                     missionId = row.Id,
+                    missionCode = await DisplayCodes.GetAsync(db, "MISSION", row.Id, token),
                     row.RouteId,
                     row.State,
                     version,
@@ -86,7 +87,7 @@ public sealed partial class DroneMissionRepository
                     isLate,
                     legs = data.Snapshot.Legs,
                     data.Snapshot.PlanMode,
-                    route = OperatorRoute(data.Snapshot.Route),
+                    route = SnapshotRoute(data.Snapshot.Route),
                     missingLegIds,
                     clips = data.OperatorClips(),
                     uploadTargetId = row.Id,
@@ -110,6 +111,7 @@ public sealed partial class DroneMissionRepository
             return new(200, new
             {
                 missionId = row.Id,
+                missionCode = await DisplayCodes.GetAsync(db, "MISSION", row.Id, token),
                 row.RouteId,
                 row.State,
                 version,
@@ -122,6 +124,7 @@ public sealed partial class DroneMissionRepository
                 row.AcceptedAt,
                 row.FirstSubmittedAt,
                 isLate,
+                route = SnapshotRoute(data.Snapshot.Route),
                 legs = data.Snapshot.Legs,
                 data.Snapshot.PlanMode,
                 missingLegIds,
@@ -137,7 +140,7 @@ public sealed partial class DroneMissionRepository
                     qualityState = QualityState(clip)
                 }).ToArray(),
                 missingIntervals = data.Missing(),
-                aiState = "NOT_CONNECTED",
+                aiState = await AiState(project, mission, data.Snapshot.Legs.Length, token),
                 data.Coverage.RoadCoveredM,
                 data.Coverage.RoadWidthCoveredM,
                 pendingStripReviews = data.Reviews(),
@@ -145,7 +148,27 @@ public sealed partial class DroneMissionRepository
             }, version);
         }, ct);
 
-    private static object OperatorRoute(Inspections.CrewTaskRouteSnapshot route) => new
+    private async Task<string> AiState(Guid project, Guid mission, int expected, CancellationToken ct)
+    {
+        if (!await db.Database.SqlQueryRaw<bool>("""
+            SELECT CAST(CASE WHEN OBJECT_ID(N'dbo.DroneAiSources',N'U') IS NULL THEN 0 ELSE 1 END AS bit) AS [Value]
+            """).SingleAsync(ct)) return "NOT_CONNECTED";
+
+        var states = await db.Database.SqlQuery<int>($"""
+            SELECT CAST(COALESCE(w.State,0) AS int) AS [Value]
+            FROM dbo.DroneMissionClips c
+            JOIN dbo.DroneAiSources s ON s.ClipId=c.Id AND s.MissionId=c.MissionId
+            LEFT JOIN dbo.AiVideoWorkItems w ON w.DatasetId=s.DatasetId AND w.ProjectId=s.ProjectId
+                AND w.SourceVideoFileId=c.VideoFileId
+            WHERE s.ProjectId={project} AND s.MissionId={mission} AND c.IsCurrent=1 AND c.State='PASSED'
+            """).ToArrayAsync(ct);
+        if (states.Any(s => s is 7 or 8)) return "FAILED";
+        if (states.Any(s => s == 6)) return "RETRYING";
+        if (states.Any(s => s != 5)) return "PROCESSING";
+        return states.Length == expected && expected > 0 ? "COMPLETED" : "WAITING_FOR_CLIPS";
+    }
+
+    private static object SnapshotRoute(Inspections.CrewTaskRouteSnapshot route) => new
     {
         route.RouteId,
         route.GeometryVersion,
@@ -248,6 +271,11 @@ public sealed partial class DroneMissionRepository
             WHERE c.MissionId={row.Id} AND c.IsCurrent=1 AND c.State=N'PASSED'
             """).ToArrayAsync(token);
 
+        return Measure(snapshot, clips, requests, proof);
+    }
+
+    private static MissionCoverage Measure(Snapshot snapshot, Clip[] clips, Supplement[] requests, WidthConfirmation[] proof)
+    {
         var cells = snapshot.Cells.ToLookup(cell => (cell.SectionId, cell.SegmentId, cell.StripId));
         var proofByClip = proof.ToLookup(confirm => confirm.ClipId);
         var evidence = clips.Where(clip => clip is { IsCurrent: true, State: "PASSED", Flown: not null })

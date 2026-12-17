@@ -31,6 +31,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         return new(200, Value: new
         {
             TaskId = task.Id,
+            TaskCode = await DisplayCodes.GetAsync(db, "TASK", task.Id, ct),
             ReceivedIds = rows.Select(row => row.Id).Concat(concluded.Select(row => row.Id)).ToArray(),
             PendingDefectIds = pending is null ? MissingCrewDefects(scope, rows, concluded) :
                 pending.Where(item => item.Kind == "NORMAL").Select(item => item.DefectId).ToArray(),

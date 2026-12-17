@@ -11,7 +11,7 @@ public interface IReporterLifecycleRepository
     Task<ReporterSupplementRequestedFact> RequestAsync(Guid actorId, Guid caseId, Guid reportId, string expectedVersion,
         string reasonCode, string message, Guid? correlationId, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken ct);
     Task<OwnReportFact> ReadAsync(Guid actorId, Guid reportId, CancellationToken ct);
-    Task<OwnReportPageFact> ListAsync(Guid actorId, int pageSize, string? cursor, CancellationToken ct);
+    Task<OwnReportPageFact> ListAsync(Guid actorId, int pageSize, string? cursor, CancellationToken ct, string? search = null);
     Task GuardAsync(Guid actorId, Guid reportId, IReadOnlyList<VerifiedEvidenceReference> evidence, CancellationToken ct);
     Task<OwnReportFact> SupplementAsync(Guid actorId, Guid reportId, string expectedVersion, string description,
         IReadOnlyList<VerifiedEvidenceReference> evidence, Guid? correlationId, CancellationToken ct);

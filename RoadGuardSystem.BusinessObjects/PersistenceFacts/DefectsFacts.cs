@@ -11,4 +11,4 @@ public sealed record DefectPageFact(IReadOnlyList<DefectViewFact> Items, string?
 
 public sealed record DefectViewFact(Guid Id, Guid ProjectId, Guid? RoadSectionVersionId,
     Guid? SegmentId, string DefectTypeCode, string? CauseCategoryCode, string Severity,
-    string Status, DefectGeometryFact? Geometry, string Version);
+    string Status, DefectGeometryFact? Geometry, string Version, string? DefectCode = null);

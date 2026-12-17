@@ -76,8 +76,12 @@ public sealed partial class RoutingMapRepository
             if (history == "HISTORICAL") query = query.Where(row => row.historical);
             if (caseStatus is { } selectedStatus) query = query.Where(row => row.Status == selectedStatus);
             if (search is not null)
-                query = query.Where(row => EF.Functions.Collate(row.point.CaseId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(search) ||
+            {
+                var codes = await MatchingCodesAsync(search, ct);
+                query = query.Where(row => row.point.CaseId == codes.Case || row.point.ReportId == codes.Report ||
+                    EF.Functions.Collate(row.point.CaseId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(search) ||
                     EF.Functions.Collate(row.point.ReportId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(search));
+            }
             if (input.From is { } from) query = query.Where(row => row.point.CreatedAt >= from);
             if (input.To is { } to) query = query.Where(row => row.point.CreatedAt < to);
             if (input.RouteId is { } route)
@@ -102,6 +106,8 @@ public sealed partial class RoutingMapRepository
             var routes = mappings is null ? [] :
                 await mappings.Where(s => sectionIds.Contains(s.RoadSectionVersionId)).ToArrayAsync(ct);
             var routesBySection = routes.ToLookup(s => s.RoadSectionVersionId, s => s.RouteId);
+            var caseCodes = await DisplayCodes.MapAsync(db, "CASE", page.Select(row => row.point.CaseId), ct);
+            var reportCodes = await DisplayCodes.MapAsync(db, "REPORT", page.Select(row => row.point.ReportId), ct);
             var items = page.Select(row =>
             {
                 var point = row.point;
@@ -116,7 +122,8 @@ public sealed partial class RoutingMapRepository
                 return new VerificationOperationsItem(point.Id, point.CaseId, point.ReportId, projectId, routeId,
                     new(point.Latitude, point.Longitude, point.AccuracyMeters), result?.Version, result?.Ready ?? false,
                     row.historical ? "historical" : result?.Reports[0].Points[0].MissingReason,
-                    point.RoadSectionVersionId, possible, state, row.historical, point.CreatedAt);
+                    point.RoadSectionVersionId, possible, state, row.historical, point.CreatedAt,
+                    caseCodes.GetValueOrDefault(point.CaseId), reportCodes.GetValueOrDefault(point.ReportId));
             }).ToArray();
             var last = page[^1];
             return new(items, rows.Length > input.Limit ? RoutingOperationsCursor.Encode(codec, actor, purpose, binding,
@@ -150,8 +157,12 @@ public sealed partial class RoutingMapRepository
                 query = query.Where(row => !db.Set<ReporterSupplementRequest>().Any(request =>
                     request.ReportId == row.ReportId && request.FulfilledAt == null));
             if (search is not null)
-                query = query.Where(row => EF.Functions.Collate(row.CaseId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(search) ||
+            {
+                var codes = await MatchingCodesAsync(search, ct);
+                query = query.Where(row => row.CaseId == codes.Case || row.ReportId == codes.Report ||
+                    EF.Functions.Collate(row.CaseId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(search) ||
                     EF.Functions.Collate(row.ReportId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(search));
+            }
             if (after is { At: { } at, Id: var id })
                 query = query.Where(row => row.StartedAt > at || row.StartedAt == at && row.Id.CompareTo(id) > 0);
 
@@ -160,23 +171,37 @@ public sealed partial class RoutingMapRepository
             if (page.Length == 0) return new([], null);
 
             var ids = page.Select(row => row.ReportId).ToArray();
+            var caseCodes = await DisplayCodes.MapAsync(db, "CASE", page.Select(row => row.CaseId), ct);
+            var reportCodes = await DisplayCodes.MapAsync(db, "REPORT", page.Select(row => row.ReportId), ct);
             var reports = await ReporterEvidenceQuery().Where(report => ids.Contains(report.Id)).ToDictionaryAsync(r => r.Id, ct);
             var items = page.Select(row =>
             {
                 var evidence = SelectReporterEvidence(OrderedReporterEvidence(reports[row.ReportId]))?.CaptureMetadata;
                 return new RoutingOperationsItem(row.ReportId, row.CaseId,
                     new(evidence?.Latitude, evidence?.Longitude, evidence?.AccuracyMeters),
-                    Convert.ToBase64String(row.Version), "AWAITING_ROUTING", row.StartedAt);
+                    Convert.ToBase64String(row.Version), "AWAITING_ROUTING", row.StartedAt,
+                    caseCodes.GetValueOrDefault(row.CaseId), reportCodes.GetValueOrDefault(row.ReportId));
             }).ToArray();
             return new(items, rows.Length > limit ? RoutingOperationsCursor.Encode(codec, actor, purpose, binding,
                 new(page[^1].Id, page[^1].StartedAt)) : null);
         }, ct);
+
+    private async Task<(Guid? Case, Guid? Report)> MatchingCodesAsync(string search, CancellationToken ct)
+    {
+        if (search.Length != 5 || !await DisplayCodes.InstalledAsync(db, ct)) return default;
+        var code = search.ToUpperInvariant();
+        Task<Guid?> Match(string kind) => DisplayCodes.Query(db, kind)
+            .Where(row => row.Code == code).Select(row => (Guid?)row.ObjectId).SingleOrDefaultAsync(ct);
+        return (await Match("CASE"), await Match("REPORT"));
+    }
 
     private static string? NormalizeIdSearch(string? value)
     {
         var text = value?.Trim();
         if (string.IsNullOrEmpty(text)) return null;
         if (text.Length > 80) throw new CaseWorkflowException(400, "validation_error");
+        if (text.Length == 5 && text.ToUpperInvariant().All("ABCDEFGHJKLMNPQRSTUVWXYZ23456789".Contains))
+            return text.ToLowerInvariant();
         var key = text.Replace("-", "").ToLowerInvariant();
         if (key.Length == 0 || key.Any(c => !Uri.IsHexDigit(c)))
             throw new CaseWorkflowException(400, "validation_error");

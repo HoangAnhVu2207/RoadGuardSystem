@@ -31,6 +31,7 @@ public sealed partial class OperationsRepository
         await RequireTablesAsync(token, "Defects", "CrewTaskRouteSections", "DefectSourceLinks", "SourceDecisions");
         var project = scope.ProjectIds[0];
         var pattern = SearchPattern(query.Search);
+        var displayId = await DisplayCodes.FindAsync(db, "DEFECT", project, query.Search, token);
         var exactId = SearchId(query.Search);
         var rows = db.Database.SqlQuery<DefectRow>($"""
             SELECT d.Id, d.ProjectId, road.Id AS RoadSectionId, d.RoadSectionVersionId,
@@ -47,7 +48,7 @@ public sealed partial class OperationsRepository
                         AND s.RoadSectionVersionId=d.RoadSectionVersionId AND s.RouteId={query.RouteId}
                 ))
                 AND ({exactId} IS NULL OR d.Id={exactId})
-                AND ({exactId} IS NOT NULL OR {pattern} IS NULL
+                AND ({exactId} IS NOT NULL OR {pattern} IS NULL OR d.Id={displayId}
                     OR CONVERT(nvarchar(36),d.Id) COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
                     OR REPLACE(REPLACE(d.DefectTypeCode COLLATE Latin1_General_100_BIN2,N'Đ',N'D'),N'đ',N'd') COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
                     OR REPLACE(REPLACE(types.Name COLLATE Latin1_General_100_BIN2,N'Đ',N'D'),N'đ',N'd') COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
@@ -81,6 +82,7 @@ public sealed partial class OperationsRepository
             rows = rows.Where(row => row.ReportedAt < to);
 
         var (page, next) = await PageAsync(rows, scope, query.Limit, after, token);
+        var codes = await DisplayCodes.MapAsync(db, "DEFECT", page.Select(row => row.Id), token);
         if (page.Length == 0)
             return Empty<OperationsDefect>();
 
@@ -104,7 +106,7 @@ public sealed partial class OperationsRepository
             return new OperationsDefect(row.Id, row.ProjectId, row.RoadSectionId, row.RoadSectionVersionId,
                 row.RoadSectionVersionId is Guid version ? byVersion[version].Select(route => route.RouteId).ToArray() : [],
                 byDefect[row.Id].ToArray(), row.TypeCode, row.TypeName, ((DefectSeverity)row.Severity).ToString().ToUpperInvariant(),
-                ((DefectStatus)row.Status).ToString().ToUpperInvariant(), row.ReportedAt, coordinates);
+                ((DefectStatus)row.Status).ToString().ToUpperInvariant(), row.ReportedAt, coordinates, codes.GetValueOrDefault(row.Id));
         }).ToArray(), next);
     }
 
@@ -191,15 +193,19 @@ public sealed partial class OperationsRepository
             """).OrderBy(row => row.RoadSectionId).ToArrayAsync(token);
         var sectionsByRoute = sections.ToLookup(row => row.RouteId);
         var overlapByPair = overlaps.ToLookup(row => (row.RouteId, row.HoldingRouteId));
+        var holdsByRoute = page.ToDictionary(row => row.Id, row => ReadJson<HoldRow>(row.HoldsJson));
+        var taskCodes = await DisplayCodes.MapAsync(db, "TASK", holdsByRoute.Values.SelectMany(holds => holds)
+            .Select(hold => hold.TaskId), token);
         return new(page.Select(row =>
         {
-            var holds = (JsonSerializer.Deserialize<HoldRow[]>(row.HoldsJson) ?? []).Select(hold =>
+            var holds = holdsByRoute[row.Id].Select(hold =>
                 new OperationsRouteHold(hold.TaskId, hold.HoldingRouteId,
-                    overlapByPair[(row.Id, hold.HoldingRouteId)].Select(overlap => overlap.RoadSectionId).ToArray())).ToArray();
+                    overlapByPair[(row.Id, hold.HoldingRouteId)].Select(overlap => overlap.RoadSectionId).ToArray(),
+                    taskCodes.GetValueOrDefault(hold.TaskId))).ToArray();
             return new OperationsRoute(row.Id, row.ProjectId, row.GeometryVersion, row.WarrantyEndsAt, holds.Length > 0,
                 holds.FirstOrDefault()?.TaskId, sectionsByRoute[row.Id].Select(section => new OperationsRouteSection(
                     section.Ordinal, section.RoadSectionId, section.RoadSectionVersionId, section.Code, section.Name,
-                    section.FromM, section.ToM)).ToArray(), holds);
+                    section.FromM, section.ToM)).ToArray(), holds, holds.FirstOrDefault()?.TaskCode);
         }).ToArray(), next);
     }
 }

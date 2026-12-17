@@ -1,5 +1,6 @@
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.DTOs.Defects;
+using RoadGuardSystem.DTOs.Files;
 
 namespace RoadGuardSystem.Services.Defects;
 
@@ -12,7 +13,7 @@ public interface IDefectWorkflowService
     Task<RouteRead<PointDecisionResultDto>> DecideSourcesAsync(Guid actor, UserRoleCode role, Guid project, Guid route,
         PointSourceDecisionDto request, string key, string etag, Guid? correlation, CancellationToken token);
     Task<ProjectEvidenceRead> EvidenceAsync(Guid actor, UserRoleCode role, Guid project, Guid source, Guid file,
-        ProjectPreviewGrant? grant, CancellationToken token);
+        ProjectPreviewGrant? grant, CancellationToken token, bool metadataOnly = false);
     Task<DefectTypeOptionDto[]> ListActiveTypesAsync(CancellationToken token);
     Task<DefectWorkflowResult> ReadAsync(Guid actor, UserRoleCode role, Guid project,
         Guid defect, CancellationToken token);
@@ -30,4 +31,4 @@ public interface IDefectWorkflowService
 public sealed record RouteRead<T>(int Status, string? Code = null, T? Value = default);
 public sealed record ProjectPreviewGrant(string Version, DateTimeOffset ExpiresAt);
 public sealed record ProjectEvidenceRead(int Status, string? Code = null, string? Version = null,
-    string? MediaType = null, Stream? Stream = null);
+    string? MediaType = null, Stream? Stream = null, FileMetadataResponseDto? Metadata = null);

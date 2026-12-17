@@ -15,7 +15,7 @@ namespace RoadGuardSystem.API.Controllers;
 [ApiController]
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}")]
-public sealed class ProcessingV2Controller : ControllerBase
+public sealed partial class ProcessingV2Controller : ControllerBase
 {
     private readonly IProcessingV2Service _service;
 

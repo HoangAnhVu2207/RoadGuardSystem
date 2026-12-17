@@ -66,6 +66,12 @@ public sealed class B4ReporterProgressHttpTests(AuthenticationSqlServerFixture s
         async Task CheckProgress(bool complete)
         {
             var progress = await owner.GetFromJsonAsync<JsonElement>($"/api/v1/me/reports/{report.Id}/progress");
+            var reports = await pm.GetFromJsonAsync<JsonElement>(casePath + "/reports");
+            var web = Assert.Single(reports.GetProperty("items").EnumerateArray()).GetProperty("progress");
+            Assert.Equal(complete ? "REPAIRED" : "ACCEPTED", web.GetProperty("publicStatus").GetString());
+            Assert.Equal(complete ? 1 : 0, web.GetProperty("total").GetInt32());
+            Assert.Equal(complete ? 1 : 0, web.GetProperty("completed").GetInt32());
+            Assert.Equal(complete, web.GetProperty("complete").GetBoolean());
             Assert.Equal(complete ? 1 : 0, progress.GetProperty("total").GetInt32());
             Assert.Equal(complete ? 1 : 0, progress.GetProperty("completed").GetInt32());
             Assert.Equal(complete, progress.GetProperty("complete").GetBoolean());
@@ -182,6 +188,12 @@ public sealed class B4ReporterProgressHttpTests(AuthenticationSqlServerFixture s
         {
             var body = await client.GetFromJsonAsync<JsonElement>(Progress(report));
             Assert.Equal(report, body.GetProperty("reportId").GetGuid());
+            var page = await pm.GetFromJsonAsync<JsonElement>($"/api/v1/cases/{incident.Id}/reports");
+            var web = Assert.Single(page.GetProperty("items").EnumerateArray(),
+                row => row.GetProperty("reportId").GetGuid() == report).GetProperty("progress");
+            Assert.Equal(total, web.GetProperty("total").GetInt32());
+            Assert.Equal(completed, web.GetProperty("completed").GetInt32());
+            Assert.Equal(total > 0 && completed == total, web.GetProperty("complete").GetBoolean());
             Assert.Equal(total, body.GetProperty("total").GetInt32());
             Assert.Equal(completed, body.GetProperty("completed").GetInt32());
             Assert.Equal(total > 0 && completed == total, body.GetProperty("complete").GetBoolean());

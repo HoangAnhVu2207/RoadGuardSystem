@@ -23,5 +23,5 @@ public sealed record CrewPreparation(Guid AssignmentId, Guid DeviceId, Guid Regi
 
 public sealed record CrewTaskResponse(int Status, string? Code = null, object? Value = null, string? Version = null,
     Guid? ResourceId = null, bool Replayed = false, Guid? HeldByTaskId = null, CrewPreparation? Preparation = null,
-    CrewTaskIssue[]? Issues = null);
+    CrewTaskIssue[]? Issues = null, string? HeldByTaskCode = null);
 public sealed record CrewTaskEvidenceContent(string StorageUri, string MediaType, string ChecksumSha256, long SizeBytes, bool IsFrame);

@@ -58,8 +58,8 @@ public sealed class DroneMissionsController(RoadGuardDbContext db, TimeProvider 
         => Execute(Pm, (repo, actor) => repo.ConfirmStripsAsync(actor, Id(projectId), Id(missionId), input.ToCommand(), Command(true), ct));
 
     [HttpGet("me/drone-missions", Name = "M15")]
-    public Task<IActionResult> OwnMissions(string? cursor, string? limit, CancellationToken ct)
-        => Execute(Operator, (repo, actor) => repo.ListAsync(actor, null, After(cursor), Limit(limit), ct));
+    public Task<IActionResult> OwnMissions(string? cursor, string? limit, CancellationToken ct, [FromQuery] string? search = null)
+        => Execute(Operator, (repo, actor) => repo.ListAsync(actor, null, After(cursor), Limit(limit), ct, search));
 
     [HttpPost(Detail + "/response", Name = "M17")]
     public Task<IActionResult> Respond(string projectId, string missionId, DroneMissionResponse input, CancellationToken ct)

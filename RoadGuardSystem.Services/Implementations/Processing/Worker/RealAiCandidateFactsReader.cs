@@ -69,6 +69,18 @@ public sealed class RealAiCandidateFactsReader(IRealAiCandidateRepository reposi
             m.GetProperty("maxFrames").GetInt32() == a.MaxFrames);
         if (m.GetProperty("geometry").ValueKind != JsonValueKind.Null) Unique(m.GetProperty("geometry"));
         var g = m.GetProperty("geometry").Deserialize<AiVideoGeometrySnapshot>(SnapshotJson);
+        Guid? segmentId = null;
+        if (f.Source.Drone is { } pin)
+        {
+            var drone = m.GetProperty("drone");
+            Require(drone.GetProperty("MissionId").GetGuid() == pin.MissionId && drone.GetProperty("ClipId").GetGuid() == pin.ClipId &&
+                drone.GetProperty("LegId").GetGuid() == pin.LegId && drone.GetProperty("Generation").GetInt32() == pin.Generation);
+            var section = p.GetProperty("droneSectionVersionId").GetGuid();
+            segmentId = p.GetProperty("droneSegmentId").GetGuid();
+            g = drone.GetProperty("geometries").EnumerateArray()
+                .Select(element => element.Deserialize<AiVideoGeometrySnapshot>(SnapshotJson))
+                .Single(item => item?.RouteVersionId == section && item.SegmentIds.Contains(segmentId.Value));
+        }
         Require(g is not null && g.RouteVersionId != Guid.Empty && g.SegmentSetId != Guid.Empty && !string.IsNullOrWhiteSpace(g.GeometryVersion) &&
             g.SegmentIds is { Length: > 0 } && !g.SegmentIds.Contains(Guid.Empty) && g.SegmentIds.Distinct().Count() == g.SegmentIds.Length);
         Require(p.GetProperty("workItemId").GetGuid() == f.Work.Id && p.GetProperty("attemptId").GetGuid() == a.AttemptId &&
@@ -105,7 +117,7 @@ public sealed class RealAiCandidateFactsReader(IRealAiCandidateRepository reposi
             resultId, a.ManifestHash, raw.Proof.Sha256, a.ContractVersion, "REAL", a.SourceVideoFileId, f.Source.SourceVideoVersion!,
             frameId, frame.File.Checksum, frame.File.Checksum, frame.File.SizeBytes, frame.File.MimeType, timestamp,
             f.Detection.DefectTypeCode!, f.Detection.Confidence, new(box[0], box[1], box[2], box[3]),
-            g!.RouteVersionId, g.SegmentSetId, null, g.GeometryVersion, "UNKNOWN", sourceVersion, f.Disposition, f.DispositionVersion)
+            g!.RouteVersionId, g.SegmentSetId, segmentId, g.GeometryVersion, "UNKNOWN", sourceVersion, f.Disposition, f.DispositionVersion)
         { TelemetryReview = telemetry, FrameWidth = frame.Proof.Width, FrameHeight = frame.Proof.Height };
     }
     private static AiTelemetryReviewSnapshotV1 CaptureTelemetry(RealAiCandidateReadFacts f)

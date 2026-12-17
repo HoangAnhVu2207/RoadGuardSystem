@@ -39,12 +39,15 @@ public sealed partial class RoutingMapRepository
             var reportIds = page.Select(row => row.ReportId).ToArray();
             var reports = await ReporterEvidenceQuery().Where(report => reportIds.Contains(report.Id))
                 .ToDictionaryAsync(report => report.Id, token);
+            var caseCodes = await DisplayCodes.MapAsync(db, "CASE", page.Select(row => row.CaseId), token);
+            var reportCodes = await DisplayCodes.MapAsync(db, "REPORT", page.Select(row => row.ReportId), token);
             var items = page.Select(row =>
             {
                 var evidence = SelectReporterEvidence(OrderedReporterEvidence(reports[row.ReportId]))?.CaptureMetadata;
                 return new ReporterRoutingInboxItem(row.ReportId, row.CaseId,
                     new ReporterRoutingPoint(evidence?.Latitude, evidence?.Longitude, evidence?.AccuracyMeters),
-                    Convert.ToBase64String(row.Version), "AWAITING_ROUTING");
+                    Convert.ToBase64String(row.Version), "AWAITING_ROUTING",
+                    caseCodes.GetValueOrDefault(row.CaseId), reportCodes.GetValueOrDefault(row.ReportId));
             }).ToArray();
             return new(items, rows.Length > limit ? EncodeCursor(actor, cursorScope, filter, cursorScope, page[^1].Id) : null);
         }, token);
@@ -83,7 +86,8 @@ public sealed partial class RoutingMapRepository
             var evaluation = ReporterEvaluation(source, await RegistryVersionAsync(token));
             return new(source.ReportId, caseId, new(source.Latitude, source.Longitude, source.AccuracyMeters),
                 source.CaseVersion, photoIds, candidates.OrderBy(r => r.CenterlineDistanceM ?? double.MaxValue).ThenBy(r => r.RouteId).ToArray(),
-                source.EvidenceId, evaluation);
+                source.EvidenceId, evaluation, await DisplayCodes.GetAsync(db, "CASE", caseId, token),
+                await DisplayCodes.GetAsync(db, "REPORT", reportId, token));
         }, token);
 
     public async Task<ReporterRoutingAssigned> AssignReporterAsync(Guid actor, UserRoleCode role, Guid caseId, string expectedVersion,

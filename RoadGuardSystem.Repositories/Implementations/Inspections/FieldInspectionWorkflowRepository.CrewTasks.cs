@@ -61,9 +61,10 @@ public sealed partial class FieldInspectionWorkflowRepository
     {
         public CrewTaskResponse Result { get; } = new(status, code, Issues: issues);
     }
-    private sealed class CrewRouteBusy(Guid heldByTaskId) : Exception
+    private sealed class CrewRouteBusy(Guid heldByTaskId, string? code) : Exception
     {
         public Guid HeldByTaskId { get; } = heldByTaskId;
+        public string? HeldByTaskCode { get; } = code;
     }
     private sealed record CrewTaskPayload(int Status, JsonElement Value, string? Version);
     private sealed class CrewEventRow
@@ -132,7 +133,9 @@ public sealed partial class FieldInspectionWorkflowRepository
                         }, token, receiptAccessGuard: Guard);
                     if (receipt.Status == IdempotencyOperationStatus.Conflict) return new(409, "idempotency_conflict");
                     var stored = Decode<CrewTaskPayload>(receipt.OutcomeJson);
-                    return new(stored.Status, Value: stored.Value, Version: stored.Version,
+                    // Enrich the authorized response on both first execution and replay, including older receipts.
+                    var payload = await AddDisplayCodesAsync(stored.Value, token);
+                    return new(stored.Status, Value: payload, Version: stored.Version,
                         ResourceId: receipt.OperationId, Replayed: receipt.Status == IdempotencyOperationStatus.Replayed);
                 }
                 catch (ExistingReceipt) when (attempt == 0) { db.ChangeTracker.Clear(); }
@@ -151,9 +154,23 @@ public sealed partial class FieldInspectionWorkflowRepository
         catch (CrewRouteBusy exception)
         {
             db.ChangeTracker.Clear();
-            return new(409, "route_busy", HeldByTaskId: exception.HeldByTaskId,
+            return new(409, "route_busy", HeldByTaskId: exception.HeldByTaskId, HeldByTaskCode: exception.HeldByTaskCode,
                 Issues: command.Action == CrewTaskAction.Assign ? [new("route", "routeId", "route_busy")] : null);
         }
+    }
+
+    private async Task<object> AddDisplayCodesAsync(JsonElement value, CancellationToken ct)
+    {
+        if (value.ValueKind != JsonValueKind.Object) return value;
+        Dictionary<string, JsonElement>? fields = null;
+        foreach (var (key, kind) in new[] { ("task", "TASK"), ("package", "PACKAGE"), ("result", "RESULT"), ("defect", "DEFECT") })
+        {
+            if (!value.TryGetProperty(key + "Id", out var id) || id.ValueKind != JsonValueKind.String ||
+                !id.TryGetGuid(out var guid) || await DisplayCodes.GetAsync(db, kind, guid, ct) is not { } code) continue;
+            fields ??= value.EnumerateObject().ToDictionary(field => field.Name, field => field.Value);
+            fields[key + "Code"] = JsonSerializer.SerializeToElement(code);
+        }
+        return fields is null ? value : fields;
     }
 
     private async Task<CrewTaskRow?> GuardCrewTaskAsync(CrewTaskCommand command, bool readOnly, CancellationToken ct)
@@ -310,9 +327,10 @@ public sealed partial class FieldInspectionWorkflowRepository
         _ => []
     };
 
-    private static Dictionary<string, object?> CrewTaskView(CrewTaskRow task, UserRoleCode role) => new()
+    private static Dictionary<string, object?> CrewTaskView(CrewTaskRow task, UserRoleCode role, string? taskCode = null) => new()
     {
         ["taskId"] = task.Id,
+        ["taskCode"] = taskCode,
         ["projectId"] = task.ProjectId,
         ["routeId"] = task.RouteId,
         ["kind"] = task.Kind,

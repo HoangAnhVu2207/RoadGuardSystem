@@ -16,9 +16,9 @@ public sealed class CaseWorkflowService(ICaseWorkflowRepository repository, IPro
 {
     public Task<CaseWorkflowResult> ReadAsync(Guid actor, UserRoleCode role, Guid id, CancellationToken ct)
         => Run(async () => new(200, Case: await repository.ReadAsync(actor, role, id, async (p, token) => await scope.AuthorizeAsync(actor, role, p, token) is not null, ct)));
-    public Task<CaseWorkflowResult> ListAsync(Guid actor, UserRoleCode role, Guid? project, IncidentCaseStatus? status, int pageSize, string? cursor, CancellationToken ct)
+    public Task<CaseWorkflowResult> ListAsync(Guid actor, UserRoleCode role, Guid? project, IncidentCaseStatus? status, int pageSize, string? cursor, CancellationToken ct, string? search = null)
         => Run(async () => pageSize is < 1 or > 100 ? Invalid("pageSize") : new(200,
-            Page: await repository.ListAsync(actor, role, project, status, pageSize, cursor, async (p, token) => await scope.AuthorizeAsync(actor, role, p, token) is not null, ct)));
+            Page: await repository.ListAsync(actor, role, project, status, pageSize, cursor, async (p, token) => await scope.AuthorizeAsync(actor, role, p, token) is not null, ct, search)));
 
     public Task<CaseWorkflowResult> CommandAsync(Guid actor, UserRoleCode role, CaseCommand command, string key, Guid? correlation, CancellationToken ct)
         => Run(async () =>

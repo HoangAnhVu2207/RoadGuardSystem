@@ -16,7 +16,7 @@ public interface ICaseReportDetailsService
     Task<CasePreviewResult> PreviewAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId, Guid fileId,
         CasePreviewGrant? grant, CancellationToken token);
     Task<CaseReportDetailResult> ReadAsync(Guid actor, UserRoleCode role, Guid caseId, int limit, string? cursor,
-        CancellationToken token);
+        CancellationToken token, string? search = null);
     Task<CaseReportDetailResult> DownloadAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId,
         Guid evidenceId, CancellationToken token);
 }

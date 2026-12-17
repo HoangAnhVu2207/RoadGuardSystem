@@ -119,7 +119,7 @@ public sealed class DroneClipSource(RoadGuardDbContext db)
                 SELECT Id AS [Value] FROM dbo.DroneMissions WITH (UPDLOCK,HOLDLOCK)
                 WHERE Id={work.MissionId} AND ProjectId={work.ProjectId} AND State=N'ACCEPTED'
                 """).SingleOrDefaultAsync(ct);
-            if (locked == Guid.Empty || await SourceAsync(work, now, ct) is null) return false;
+            if (locked == Guid.Empty || await SourceAsync(work, now, ct) is not { } source) return false;
 
             var state = result.State == "SYSTEM_RETRY" && work.Attempts >= MaxAttempts ? "SYSTEM_ERROR" : result.State;
             DateTimeOffset? nextAttempt = state == "SYSTEM_RETRY" ? now.AddSeconds(30) : null;
@@ -133,6 +133,8 @@ public sealed class DroneClipSource(RoadGuardDbContext db)
                     AND IsCurrent=1 AND LeaseId={work.LeaseId} AND LeaseExpiresAt>{now} AND Attempts={work.Attempts}
                 """, ct);
             if (affected != 1) return false;
+            if (state == "PASSED" && work.TelemetryFileId is null)
+                await DroneAiSource.EnqueueAsync(db, work, source, now, ct);
 
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE dbo.DroneMissions SET State=State WHERE Id={work.MissionId}

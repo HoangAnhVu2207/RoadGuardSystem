@@ -4,7 +4,8 @@ namespace RoadGuardSystem.Repositories.Processing;
 
 public sealed record AiVideoSource(Guid DatasetId, Guid ProjectId, Guid FileId, Guid OwnerId,
     string ObjectKey, string Sha256, long Bytes, string? ScopeManifest = null, string? SourceVideoVersion = null,
-    int GpsCheckAttempt = 0, bool ExplicitGpsRecheck = false);
+    int GpsCheckAttempt = 0, bool ExplicitGpsRecheck = false, DroneAiPin? Drone = null);
+public sealed record DroneAiPin(Guid MissionId, Guid ClipId, Guid LegId, int Generation, string Snapshot, string Flown);
 public readonly record struct AiVideoSourceIdentity(Guid DatasetId, Guid FileId);
 public static class AiVideoGpsRecheckIdentity
 {

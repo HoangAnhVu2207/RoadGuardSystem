@@ -21,6 +21,44 @@ namespace RoadGuardSystem.ApiTests.Surveys;
 
 public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) : IClassFixture<AuthenticationSqlServerFixture>
 {
+    [Fact]
+    public async Task ConcurrentCodeAllocationRetriesCollisionAndKeepsProjectScope()
+    {
+        await using var db = sql.CreateDbContext();
+        var schema = await File.ReadAllTextAsync(SchemaPath("RC4-PM13-Codes.sql"));
+        var forced = schema.Replace("CONVERT(int,CRYPT_GEN_RANDOM(4)) & 33554431",
+            "CASE WHEN @attempt=1 THEN 0 ELSE CONVERT(int,CRYPT_GEN_RANDOM(4)) & 33554431 END");
+        Assert.NotEqual(schema, forced);
+        await db.Database.ExecuteSqlRawAsync(forced);
+        try
+        {
+            var project = Guid.NewGuid();
+            var other = Guid.NewGuid();
+            async Task<string?> Assign(Guid id, Guid scope)
+            {
+                await using var connection = sql.CreateDbContext();
+                await using var tx = await connection.Database.BeginTransactionAsync();
+                await connection.Database.ExecuteSqlInterpolatedAsync($"EXEC dbo.AssignDisplayCode 'TASK',{id},{scope}");
+                await tx.CommitAsync();
+                return await DisplayCodes.GetAsync(connection, "TASK", id, default);
+            }
+            var first = Guid.NewGuid();
+            var second = Guid.NewGuid();
+            var both = await Task.WhenAll(Assign(first, project), Assign(second, project));
+            Assert.Contains("AAAAA", both);
+            Assert.NotEqual(both[0], both[1]);
+            Assert.Equal(both[0], await Assign(first, project));
+            var foreign = Guid.NewGuid();
+            Assert.Equal("AAAAA", await Assign(foreign, other));
+            Assert.Equal(foreign, await DisplayCodes.FindAsync(db, "TASK", other, " aaaaa ", default));
+            Assert.Null(await DisplayCodes.FindAsync(db, "TASK", Guid.NewGuid(), "AAAAA", default));
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync(schema);
+        }
+    }
+
     [Theory]
     [InlineData("valid", HttpStatusCode.Created)]
     [InlineData("gap", HttpStatusCode.UnprocessableEntity)]
@@ -62,6 +100,8 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
             WHERE ProjectId={project.Id} AND RouteId={routeId}
             """);
         await InstallB6Async(db, project.Id, routeId, sections, [0, 3000, 4000]);
+        var codesSql = await File.ReadAllTextAsync(SchemaPath("RC4-PM13-Codes.sql"));
+        await db.Database.ExecuteSqlRawAsync(codesSql);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             DELETE dbo.DroneRouteStrips WHERE ProjectId={project.Id} AND RouteId={routeId}
             """);
@@ -148,6 +188,14 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         Assert.Equal(otherMission, Assert.Single(last.GetProperty("items").EnumerateArray()).GetProperty("missionId").GetGuid());
         Assert.Equal(drone.Id, urgent.GetProperty("droneId").GetGuid());
         Assert.Equal(detail.GetProperty("droneName").GetString(), urgent.GetProperty("droneName").GetString());
+        var code = body.GetProperty("missionCode").GetString()!;
+        Assert.Matches("^[A-HJ-NP-Z2-9]{5}$", code);
+        Assert.Equal(code, detail.GetProperty("missionCode").GetString());
+        await db.Database.ExecuteSqlRawAsync(codesSql);
+        var inbox = await mobile.GetFromJsonAsync<JsonElement>($"/api/v1/me/drone-missions?search={code.ToLowerInvariant()}&limit=1");
+        Assert.Equal(code, Assert.Single(inbox.GetProperty("items").EnumerateArray()).GetProperty("missionCode").GetString());
+        var byCode = await web.GetFromJsonAsync<JsonElement>($"{operations}?search=%20{code.ToLowerInvariant()}%20&limit=1");
+        Assert.Equal(code, Assert.Single(byCode.GetProperty("items").EnumerateArray()).GetProperty("missionCode").GetString());
         var legacy = await web.GetFromJsonAsync<JsonElement>($"{collection}/{otherMission}");
         foreach (var field in new[] { "assignedAt", "dueAt", "acceptedAt", "firstSubmittedAt", "isLate" })
             Assert.Equal(JsonValueKind.Null, legacy.GetProperty(field).ValueKind);
@@ -241,6 +289,9 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         using var web = await WebCookieTestClient.Login(factory, seed.Manager.Email!);
         using var dashboard = await web.GetAsync(seed.Detail);
         var summary = await dashboard.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("g1", summary.GetProperty("route").GetProperty("geometryVersion").GetString());
+        Assert.Equal(2, summary.GetProperty("route").GetProperty("centerline").GetArrayLength());
+        Assert.Equal(3, summary.GetProperty("route").GetProperty("sections").GetArrayLength());
         Assert.Equal(submitted.GetProperty("firstSubmittedAt").GetDateTimeOffset(), summary.GetProperty("firstSubmittedAt").GetDateTimeOffset());
         Assert.Equal(9000m, summary.GetProperty("roadCoveredM").GetDecimal());
         Assert.False(summary.GetProperty("complete").GetBoolean());
@@ -361,7 +412,7 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.DroneMissionClips SET State=N'GPS_GAP' WHERE MissionId={seed.Mission} AND IsCurrent=1");
     }
 
-    private sealed record MissionSeed(Guid Project, Guid Mission, string Detail, ApplicationUser Manager,
+    internal sealed record MissionSeed(Guid Project, Guid Mission, string Detail, ApplicationUser Manager,
         ApplicationUser Operator, Guid Drone, Guid Leg);
 
     [Fact]
@@ -442,7 +493,7 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         finally { root.Delete(true); }
     }
 
-    private async Task<MissionSeed> OfferNineKm(RoadGuardDbContext db, AuthenticationWebApplicationFactory factory)
+    internal async Task<MissionSeed> OfferNineKm(RoadGuardDbContext db, AuthenticationWebApplicationFactory factory)
     {
         var pm = await sql.CreateUserAsync($"b6pm-{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
         var op = await sql.CreateUserAsync($"b6op-{Guid.NewGuid():N}", "Current1!", UserRoleCode.DroneOperator);
@@ -490,7 +541,7 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         return new(project.Id, id, $"{collection}/{id}", pm, op, drone.Id, legs[0].legId);
     }
 
-    private static async Task Accept(HttpClient mobile, string detail, Guid droneId)
+    internal static async Task Accept(HttpClient mobile, string detail, Guid droneId)
     {
         using var initial = await mobile.GetAsync(detail);
         using var accepted = await Post(mobile, detail + "/response", new { decision = "ACCEPT", droneId, reason = (string?)null },
@@ -742,7 +793,7 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
             VALUES({project},{route},N'g1',10,100,120,1);
             """);
 
-    private static async Task<Guid> SeedVideo(RoadGuardDbContext db, Guid project, Guid mission, Guid actor, string marker)
+    internal static async Task<Guid> SeedVideo(RoadGuardDbContext db, Guid project, Guid mission, Guid actor, string marker)
     {
         var id = Guid.NewGuid();
         var key = $"uploads/{id:N}";
@@ -757,7 +808,7 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         return id;
     }
 
-    private static async Task<HttpClient> Bearer(AuthenticationWebApplicationFactory factory, string email)
+    internal static async Task<HttpClient> Bearer(AuthenticationWebApplicationFactory factory, string email)
     {
         var client = factory.CreateClient();
         using var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { email, password = "Current1!" });
@@ -767,7 +818,7 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         return client;
     }
 
-    private static Task<HttpResponseMessage> Post(HttpClient client, string path, object payload, Guid key,
+    internal static Task<HttpResponseMessage> Post(HttpClient client, string path, object payload, Guid key,
         string? etag = null, bool csrf = false)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(payload) };

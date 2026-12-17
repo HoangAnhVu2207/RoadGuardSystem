@@ -10,6 +10,6 @@ public sealed record CaseWorkflowResult(int Status, string? Code = null, CaseWri
 public interface ICaseWorkflowService
 {
     Task<CaseWorkflowResult> ReadAsync(Guid actor, UserRoleCode role, Guid id, CancellationToken ct);
-    Task<CaseWorkflowResult> ListAsync(Guid actor, UserRoleCode role, Guid? project, IncidentCaseStatus? status, int pageSize, string? cursor, CancellationToken ct);
+    Task<CaseWorkflowResult> ListAsync(Guid actor, UserRoleCode role, Guid? project, IncidentCaseStatus? status, int pageSize, string? cursor, CancellationToken ct, string? search = null);
     Task<CaseWorkflowResult> CommandAsync(Guid actor, UserRoleCode role, CaseCommand command, string key, Guid? correlation, CancellationToken ct);
 }

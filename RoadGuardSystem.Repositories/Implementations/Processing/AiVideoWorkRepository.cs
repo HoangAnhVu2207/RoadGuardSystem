@@ -191,7 +191,8 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
     }
 
     public async Task<AiVideoSource> ReadSourceAsync(AiVideoWorkItem work, CancellationToken ct)
-        => await SourceAsync(work.DatasetId, work.ProjectId, work.SourceVideoFileId, ct) ?? throw new InvalidOperationException("Source is no longer verified.");
+        => await SourceAsync(work.DatasetId, work.ProjectId, work.SourceVideoFileId, ct, work.State == AiVideoWorkState.Ingested)
+            ?? throw new InvalidOperationException("Source is no longer verified.");
 
     public Task<AiPairedTelemetryFile?> ReadPairedGpsSourceAsync(AiVideoSource source, CancellationToken ct)
         => new AiVideoTelemetryRepository(db, TimeProvider.System)
@@ -291,6 +292,20 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
             payload["workItemId"] = work.Id;
             payload["attemptId"] = attemptId;
             payload["groundLocationStatus"] = "NOT_MEASURED";
+            if (source.Drone is { } pin && payload["droneSectionVersionId"] is { } route &&
+                payload["droneSegmentId"] is { } segment)
+            {
+                using var scopes = JsonDocument.Parse(source.ScopeManifest!);
+                var section = route.GetValue<Guid>();
+                var segmentId = segment.GetValue<Guid>();
+                var origin = manifest.RootElement.GetProperty("drone");
+                if (origin.GetProperty("MissionId").GetGuid() != pin.MissionId || origin.GetProperty("ClipId").GetGuid() != pin.ClipId ||
+                    origin.GetProperty("LegId").GetGuid() != pin.LegId || origin.GetProperty("Generation").GetInt32() != pin.Generation ||
+                    !scopes.RootElement.EnumerateArray().Any(s => s.GetProperty("routeVersionId").GetGuid() == section &&
+                        s.GetProperty("segmentIds").EnumerateArray().Any(i => i.GetGuid() == segmentId)))
+                    throw new InvalidDataException("DRONE_FRAME_SCOPE_INVALID");
+                _frames.Add(new(source.ProjectId, pin.MissionId, d.Id, section, fileIds[d.FrameArtifactId], frames[d.FrameArtifactId].Sha256));
+            }
             db.AIDetections.Add(AIDetection.Create(d.Id, job.Id, job.ModelVersionId, null, null, d.TypeCode, d.Confidence, null, null, payload.ToJsonString()));
         }
         job.Complete(now); work.Transition(owner, attemptId, AiVideoWorkState.Ingested, now);
@@ -298,7 +313,23 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
             AiVideoWorkState.Ingested, null, Hash(work.AdmissionJson), now));
     }
 
-    internal async Task<AiVideoSource?> SourceAsync(Guid datasetId, Guid projectId, Guid fileId, CancellationToken ct)
+    private sealed record MissionFrame(Guid ProjectId, Guid MissionId, Guid CandidateId, Guid RouteVersionId, Guid FrameFileId, string FrameFileVersion);
+    private readonly List<MissionFrame> _frames = [];
+
+    private async Task PublishFramesAsync(CancellationToken ct)
+    {
+        if (_frames.Count == 0) return;
+        var rows = JsonSerializer.Serialize(_frames);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT dbo.AiMissionFrames(ProjectId,MissionId,CandidateId,SourceId,RouteVersionId,FrameFileId,EvidenceId,FrameFileVersion)
+            SELECT ProjectId,MissionId,CandidateId,NEWID(),RouteVersionId,FrameFileId,NEWID(),FrameFileVersion
+            FROM OPENJSON({rows}) WITH (
+                ProjectId uniqueidentifier, MissionId uniqueidentifier, CandidateId uniqueidentifier,
+                RouteVersionId uniqueidentifier, FrameFileId uniqueidentifier, FrameFileVersion nvarchar(128))
+            """, ct);
+    }
+
+    internal async Task<AiVideoSource?> SourceAsync(Guid datasetId, Guid projectId, Guid fileId, CancellationToken ct, bool historical = false)
     {
         var row = await (from data in db.SurveyDataVersions.AsNoTracking()
                          join survey in db.Surveys.AsNoTracking() on data.SurveyId equals survey.Id
@@ -311,7 +342,7 @@ public sealed partial class AiVideoWorkRepository(RoadGuardDbContext db) : IAiVi
                              upload.ExpectedChecksumSha256 == file.Checksum && upload.ExpectedSizeBytes == file.SizeBytes && upload.MediaType == file.MimeType &&
                              upload.ObjectKey == file.StorageUri
                          select new { data.SourceManifest, data.ScopeManifest, File = file, scope.OwnerUserId, upload.RowVersion }).SingleOrDefaultAsync(ct);
-        if (row is null) return null;
+        if (row is null) return await DroneAiSource.ReadAsync(db, datasetId, projectId, fileId, ct, historical);
         if (!ManifestMatches(row.SourceManifest, fileId, row.File.Checksum, row.File.SizeBytes)) return null;
         return new(datasetId, projectId, fileId, row.OwnerUserId, row.File.StorageUri, row.File.Checksum, row.File.SizeBytes, row.ScopeManifest, Convert.ToBase64String(row.RowVersion));
     }

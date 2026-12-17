@@ -8,11 +8,11 @@ public sealed record CandidateTargetMatchFact(Guid DefectId, Guid ProjectId, Gui
 
 // A measured ground point and its frame identity come from the mission producer, never drone GPS.
 public sealed record AiMissionFrame(Guid ProjectId, Guid MissionId, Guid CandidateId, Guid SourceId,
-    Guid RouteVersionId, Guid FrameFileId, Guid EvidenceId, string FrameFileVersion, decimal Latitude, decimal Longitude,
-    decimal AccuracyMeters, byte[] RowVersion);
+    Guid RouteVersionId, Guid FrameFileId, Guid EvidenceId, string FrameFileVersion, decimal? Latitude, decimal? Longitude,
+    decimal? AccuracyMeters, byte[] RowVersion);
 public sealed record AiMissionClipPin(Guid ClipId, Guid LegId, int Generation, bool IsCurrent, string? MissionGeometryVersion);
 public sealed record AcceptedAiFrame(Guid DefectId, Guid CandidateId, Guid SourceId, Guid FrameFileId,
-    string FrameFileVersion, decimal Latitude, decimal Longitude, decimal AccuracyMeters, byte[] RowVersion, bool IsOrigin);
+    string FrameFileVersion, decimal? Latitude, decimal? Longitude, decimal? AccuracyMeters, byte[] RowVersion, bool IsOrigin);
 public sealed record AiLinkTarget(string Version, RoadGuardSystem.aBusinessObjects.Commons.DefectSeverity Severity);
 
 public interface ICandidateDecisionRepository

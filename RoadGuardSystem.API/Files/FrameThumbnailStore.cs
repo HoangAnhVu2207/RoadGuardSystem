@@ -14,7 +14,8 @@ public sealed class FrameThumbnailStore(string rootPath) : IDisposable
     public async Task<FileStream?> OpenAsync(FileMetadataResponseDto frame, Func<CancellationToken, Task<Stream?>> openSource,
         CancellationToken token)
     {
-        if (frame.SizeBytes is <= 0 or > MaximumInputBytes || frame.ChecksumSha256.Length != 64 ||
+        if (frame.MediaType is not ("image/jpeg" or "image/png") ||
+            frame.SizeBytes is <= 0 or > MaximumInputBytes || frame.ChecksumSha256.Length != 64 ||
             !frame.ChecksumSha256.All(char.IsAsciiHexDigit))
             return null;
 
@@ -54,14 +55,15 @@ public sealed class FrameThumbnailStore(string rootPath) : IDisposable
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         var temporary = destination + "." + Guid.NewGuid().ToString("N");
-        var jpeg = temporary + ".jpg";
+        var png = frame.MediaType == "image/png";
+        var image = temporary + (png ? ".png" : ".jpg");
         var webp = temporary + ".webp";
         try
         {
             await using (var input = await openSource(token))
             {
                 if (input is null) return false;
-                await using var staged = File.Create(jpeg);
+                await using var staged = File.Create(image);
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 var buffer = new byte[65536];
                 int count;
@@ -78,8 +80,8 @@ public sealed class FrameThumbnailStore(string rootPath) : IDisposable
 
             // Generated REAL frames are already oriented for inference. Resize without cropping.
             await MediaTool.RunAsync("ffmpeg",
-                ["-nostdin", "-v", "error", "-protocol_whitelist", "file", "-f", "image2", "-c:v", "mjpeg",
-                    "-threads", "1", "-max_pixels", "40000000", "-noautorotate", "-i", jpeg,
+                ["-nostdin", "-v", "error", "-protocol_whitelist", "file", "-f", "image2", "-c:v", png ? "png" : "mjpeg",
+                    "-threads", "1", "-max_pixels", "40000000", "-noautorotate", "-i", image,
                     "-frames:v", "1", "-filter_threads", "1",
                     "-vf", "scale=w='min(640,iw)':h='min(640,ih)':force_original_aspect_ratio=decrease",
                     "-map_metadata", "-1", "-c:v", "libwebp", "-quality", "80", "-f", "webp", webp], token);
@@ -90,7 +92,7 @@ public sealed class FrameThumbnailStore(string rootPath) : IDisposable
         }
         finally
         {
-            File.Delete(jpeg);
+            File.Delete(image);
             File.Delete(webp);
         }
     }

@@ -119,7 +119,8 @@ public sealed partial class DefectWorkflowRepository
             return anchor is null ? new((decimal)gps[1], (decimal)gps[0], null) :
                 new(anchor.Latitude, anchor.Longitude, anchor.AccuracyMeters);
         }
-        if (frames.FirstOrDefault(f => f.IsOrigin) is { } frame) return new(frame.Latitude, frame.Longitude, frame.AccuracyMeters);
+        if (frames.FirstOrDefault(f => f.IsOrigin) is { Latitude: decimal lat, Longitude: decimal lon } frame)
+            return new(lat, lon, frame.AccuracyMeters);
         if (fields.FirstOrDefault() is { } field) return new(field.Latitude, field.Longitude, field.AccuracyMeters);
         return null;
     }
@@ -375,6 +376,6 @@ public sealed partial class DefectWorkflowRepository
         if (stored is null || stored.MimeType is not ("image/jpeg" or "image/png"))
             throw new CaseWorkflowException(403, "evidence_forbidden");
         return new ProjectEvidenceFile(stored.StorageUri, stored.MimeType,
-            Digest(new { binding, stored.Checksum, stored.MimeType, stored.SizeBytes }));
+            Digest(new { binding, stored.Checksum, stored.MimeType, stored.SizeBytes }), stored.Checksum, stored.SizeBytes);
     }, token);
 }

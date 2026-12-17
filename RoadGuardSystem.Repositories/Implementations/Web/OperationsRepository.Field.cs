@@ -1,4 +1,7 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using RoadGuardSystem.BusinessObjects.Inspections;
+using RoadGuardSystem.BusinessObjects.Repairs;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Web;
 using RoadGuardSystem.Repositories.Web;
@@ -26,6 +29,7 @@ public sealed partial class OperationsRepository
         await RequireTablesAsync(token, "CrewTasks", "CrewTaskRouteSections");
         var project = scope.ProjectIds[0];
         var pattern = SearchPattern(query.Search);
+        var displayId = await DisplayCodes.FindAsync(db, "TASK", project, query.Search, token);
         var exactId = SearchId(query.Search);
         var rows = db.Database.SqlQuery<TaskRow>($"""
             SELECT t.Id, t.ProjectId, t.RouteId, t.CrewId, crew.DisplayName AS CrewName, t.Kind, t.State,
@@ -37,7 +41,7 @@ public sealed partial class OperationsRepository
             LEFT JOIN dbo.Users crew ON crew.Id=t.CrewId
             WHERE t.ProjectId={project}
                 AND ({exactId} IS NULL OR t.Id={exactId} OR t.RouteId={exactId} OR t.CrewId={exactId} OR t.PackageId={exactId})
-                AND ({exactId} IS NOT NULL OR {pattern} IS NULL
+                AND ({exactId} IS NOT NULL OR {pattern} IS NULL OR t.Id={displayId}
                     OR CONVERT(nvarchar(36), t.Id) COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
                     OR REPLACE(REPLACE(crew.DisplayName COLLATE Latin1_General_100_BIN2,N'Đ',N'D'),N'đ',N'd') COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
                     OR EXISTS (
@@ -67,9 +71,10 @@ public sealed partial class OperationsRepository
         }
 
         var (page, next) = await PageAsync(rows, scope, query.Limit, after, token);
+        var codes = await DisplayCodes.MapAsync(db, "TASK", page.Select(row => row.Id), token);
         return new(page.Select(row => new OperationsTask(row.Id, row.ProjectId, row.RouteId, row.CrewId, row.CrewName,
             row.Kind, row.State, row.DueAt, row.Round, row.PackageId,
-            row.SortRank switch { 0 => "OVERDUE", 1 => "DUE", _ => "OTHER" })).ToArray(), next);
+            row.SortRank switch { 0 => "OVERDUE", 1 => "DUE", _ => "OTHER" }, codes.GetValueOrDefault(row.Id))).ToArray(), next);
     }
 
     private sealed class ResultRow : RankedRow
@@ -84,6 +89,8 @@ public sealed partial class OperationsRepository
         public string Kind { get; set; } = "";
         public string State { get; set; } = "";
         public int Round { get; set; }
+        public Guid? RevisionId { get; set; }
+        public string ResultJson { get; set; } = "";
         public bool CanReview { get; set; }
     }
 
@@ -94,9 +101,10 @@ public sealed partial class OperationsRepository
         var project = scope.ProjectIds[0];
         var supervisor = scope.Role == UserRoleCode.Supervisor;
         var pattern = SearchPattern(query.Search);
+        var displayId = await DisplayCodes.FindAsync(db, "RESULT", project, query.Search, token);
         var exactId = SearchId(query.Search);
         var rows = db.Database.SqlQuery<ResultRow>($"""
-            SELECT r.Id, r.ProjectId, r.TaskId, t.RouteId, r.DefectId, crew.Id AS CrewId,
+            SELECT r.Id, r.ProjectId, r.TaskId, t.RouteId, t.RevisionId, r.ResultJson, r.DefectId, crew.Id AS CrewId,
                 crew.DisplayName AS CrewName, JSON_VALUE(r.ResultJson,'$.code') AS Code, r.Kind, r.State, r.Round,
                 CAST(CASE WHEN {supervisor}=0 AND r.State='PENDING_PM' THEN 1 ELSE 0 END AS bit) AS CanReview,
                 CASE WHEN r.State='PENDING_PM' THEN 0 ELSE 1 END AS SortRank, r.ReceivedAt AS SortAt, 0 AS SourceOrder
@@ -113,7 +121,7 @@ public sealed partial class OperationsRepository
                 AND ({supervisor}=0 OR (r.Kind='FAST_TRACK' AND r.State='ACCEPTED'))
                 AND ({exactId} IS NULL OR r.Id={exactId} OR t.Id={exactId} OR r.DefectId={exactId}
                     OR t.RouteId={exactId} OR crew.Id={exactId} OR r.ClientResultId={exactId})
-                AND ({exactId} IS NOT NULL OR {pattern} IS NULL
+                AND ({exactId} IS NOT NULL OR {pattern} IS NULL OR r.Id={displayId}
                     OR CONVERT(nvarchar(36),r.Id) COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
                     OR CONVERT(nvarchar(36),r.TaskId) COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
                     OR CONVERT(nvarchar(36),r.DefectId) COLLATE Latin1_General_100_CI_AI LIKE {pattern} ESCAPE '~'
@@ -145,7 +153,31 @@ public sealed partial class OperationsRepository
             rows = rows.Where(row => row.SortAt < to);
 
         var (page, next) = await PageAsync(rows, scope, query.Limit, after, token);
-        return new(page.Select(row => new OperationsResult(row.Id, row.ProjectId, row.TaskId, row.RouteId, row.DefectId,
-            row.CrewId, row.CrewName, row.Code, row.Kind, row.State, row.Round, row.SortAt, row.CanReview)).ToArray(), next);
+        var codes = await DisplayCodes.MapAsync(db, "RESULT", page.Select(row => row.Id), token);
+        return new(page.Select(row => ResultCard(row) with { ResultCode = codes.GetValueOrDefault(row.Id) }).ToArray(), next);
+    }
+
+    private static readonly JsonSerializerOptions CardJson = new(JsonSerializerDefaults.Web);
+    private sealed record Photo(Guid FileId);
+    private sealed record CardEvidence(ProjectFastTrackMeasurements? Measurements, Photo[]? Before, Photo[]? After,
+        CrewTaskEvidence[]? EvidenceRefs);
+
+    private static OperationsResult ResultCard(ResultRow row)
+    {
+        var evidence = JsonSerializer.Deserialize<CardEvidence>(row.ResultJson, CardJson);
+        // W35 uses the admitted source ID from evidenceRefs, not captureOriginId.
+        var refs = (evidence?.EvidenceRefs ?? []).Where(e => e.FileId != Guid.Empty && e.SourceId != Guid.Empty)
+            .GroupBy(e => e.FileId).Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single());
+        CrewTaskEvidence[] Photos(Photo[]? photos) => (photos ?? []).Where(p => refs.ContainsKey(p.FileId))
+            .Select(p => refs[p.FileId]).ToArray();
+
+        return new OperationsResult(row.Id, row.ProjectId, row.TaskId, row.RouteId, row.DefectId,
+            row.CrewId, row.CrewName, row.Code, row.Kind, row.State, row.Round, row.SortAt, row.CanReview)
+        {
+            RevisionId = row.RevisionId,
+            Measurements = evidence?.Measurements,
+            Before = Photos(evidence?.Before),
+            After = Photos(evidence?.After)
+        };
     }
 }

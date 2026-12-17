@@ -20,7 +20,7 @@ public sealed class CasesController : ControllerBase
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] Guid? projectId = null, [FromQuery] string? status = null,
-        [FromQuery] int pageSize = 20, [FromQuery] string? cursor = null, CancellationToken cancellationToken = default)
+        [FromQuery] int pageSize = 20, [FromQuery] string? cursor = null, [FromQuery] string? search = null, CancellationToken cancellationToken = default)
     {
         if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
         var service = Service;
@@ -36,7 +36,7 @@ public sealed class CasesController : ControllerBase
             _ => (IncidentCaseStatus?)0
         };
         if (status is not null && parsed == 0 || projectId == Guid.Empty) return Error(400, "validation_error", "status");
-        return Map(await service.ListAsync(actor, role, projectId, parsed, pageSize, cursor, cancellationToken));
+        return Map(await service.ListAsync(actor, role, projectId, parsed, pageSize, cursor, cancellationToken, search));
     }
 
     [HttpGet("{caseId:guid}")]

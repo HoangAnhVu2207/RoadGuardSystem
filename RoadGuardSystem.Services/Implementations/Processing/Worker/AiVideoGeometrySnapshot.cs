@@ -24,7 +24,7 @@ public sealed record AiVideoGeometrySnapshot(Guid RouteVersionId, Guid SegmentSe
             if (scopes.Length == 0 || scopes.Any(s => s.Route == Guid.Empty || s.Set == Guid.Empty || s.Segments.Length == 0 || s.Segments.Contains(Guid.Empty)) ||
                 scopes.Select(s => (s.Route, s.Set)).Distinct().Count() != 1) return null;
             var scope = scopes[0];
-            var result = await geometry.ExecuteAsync(new(source.OwnerId, source.ProjectId, "package", null, null, scope.Route, scope.Set, null, null, null, UserRoleCode.DroneOperator),
+            var result = await geometry.ExecuteAsync(new(source.OwnerId, source.ProjectId, "package", null, null, scope.Route, scope.Set, source.Drone is null ? null : source, null, null, UserRoleCode.DroneOperator),
                 (input, srid) => Projects.GeometryEngine.Preview(input, srid),
                 (id, line, origin, definition) => Projects.GeometryEngine.Segments(id, line, origin, definition), ct);
             if (result.Status != 200 || result.Value is not GeometryPackageViewFact p || string.IsNullOrEmpty(result.Version) ||

@@ -75,9 +75,13 @@ public sealed class OperationsService(IOperationsRepository repository, TimeProv
         return PageAsync(actor, role, project is Guid id ? [id] : query.ProjectIds, query, codec, repository.PrioritiesAsync, token);
     }
 
-    public Task<OperationsSummary> SummaryAsync(Guid actor, UserRoleCode role, Guid[] projects, CancellationToken token) =>
-        repository.ReadScopedAsync(actor, role, ProjectIds(projects), clock.GetUtcNow(),
-            scope => repository.SummaryAsync(scope, token), token);
+    public Task<OperationsSummary> SummaryAsync(Guid actor, UserRoleCode role, Guid[] projects,
+        DateTimeOffset? from, DateTimeOffset? to, CancellationToken token)
+    {
+        ValidateRange(from, to);
+        return repository.ReadScopedAsync(actor, role, ProjectIds(projects), clock.GetUtcNow(),
+            scope => repository.SummaryAsync(scope, from, to, token), token);
+    }
 
     private Task<OperationsPage<TItem>> PageAsync<TQuery, TItem>(Guid actor, UserRoleCode role,
         Guid[] projects, TQuery query, OperationsCursorCodec codec,

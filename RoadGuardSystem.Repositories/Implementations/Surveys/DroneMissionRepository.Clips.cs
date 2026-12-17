@@ -36,7 +36,7 @@ public sealed partial class DroneMissionRepository
             if (previous?.VideoSha256 == video)
                 throw new DroneMissionException(409, "stale_clip");
             // Frames can be published between the PM request and the operator's replacement.
-            if (previous is not null && await HasPublishedAiFrames(row.Id, token))
+            if (previous is not null && await HasPublishedAiFrames(row.Id, previous.VideoFileId, token))
                 throw new DroneMissionException(409, "source_conflict");
 
             if (await db.Database.SqlQuery<int>($"""
@@ -143,7 +143,7 @@ public sealed partial class DroneMissionRepository
 
                 // The current B4 reader has mission-level provenance and no revision fence.
                 // Preserve every published frame by preventing replacement once this reader can see the source.
-                if (await HasPublishedAiFrames(row.Id, token)) throw new DroneMissionException(409, "source_conflict");
+                if (await HasPublishedAiFrames(row.Id, clip.VideoFileId, token)) throw new DroneMissionException(409, "source_conflict");
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     UPDATE dbo.DroneMissionClips SET IsCurrent=0,LeaseId=NULL,LeaseExpiresAt=NULL
                     WHERE Id={clip.Id} AND IsCurrent=1
@@ -198,12 +198,23 @@ public sealed partial class DroneMissionRepository
             """, token);
     }
 
-    private async Task<bool> HasPublishedAiFrames(Guid mission, CancellationToken token)
+    private async Task<bool> HasPublishedAiFrames(Guid mission, Guid video, CancellationToken token)
     {
         if (!await db.Database.SqlQueryRaw<bool>("""
             SELECT CAST(CASE WHEN OBJECT_ID(N'dbo.AiMissionFrames',N'U') IS NULL THEN 0 ELSE 1 END AS bit) AS [Value]
             """).SingleAsync(token))
             return false;
+        // Legacy frames without a producer pin must conservatively protect the entire mission.
+        if (await db.Database.SqlQueryRaw<bool>("""
+            SELECT CAST(CASE WHEN OBJECT_ID(N'dbo.DroneAiSources',N'U') IS NULL THEN 0 ELSE 1 END AS bit) AS [Value]
+            """).SingleAsync(token))
+            return await db.Database.SqlQuery<int>($"""
+                SELECT 1 AS [Value] FROM dbo.AiMissionFrames f WITH(UPDLOCK,HOLDLOCK)
+                LEFT JOIN dbo.AIDetections d ON d.Id=f.CandidateId
+                LEFT JOIN dbo.AiVideoWorkItems w ON w.ProcessingJobId=d.ProcessingJobId AND w.ProjectId=f.ProjectId
+                LEFT JOIN dbo.DroneAiSources s ON s.DatasetId=w.DatasetId AND s.MissionId=f.MissionId AND s.ProjectId=f.ProjectId
+                WHERE f.MissionId={mission} AND (s.ClipId IS NULL OR w.SourceVideoFileId={video})
+                """).AnyAsync(token);
         return await db.Database.SqlQuery<int>($"""
             SELECT 1 AS [Value] FROM dbo.AiMissionFrames WITH(UPDLOCK,HOLDLOCK) WHERE MissionId={mission}
             """).AnyAsync(token);

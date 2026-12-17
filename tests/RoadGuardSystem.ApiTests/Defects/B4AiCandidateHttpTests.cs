@@ -235,6 +235,14 @@ public sealed class B4AiCandidateHttpTestsWithMission(AuthenticationSqlServerFix
         var race = await Task.WhenAll(Post(4, dismiss), Post(4, dismiss));
         Assert.Single(race, r => r.StatusCode == HttpStatusCode.OK);
         Assert.Single(race, r => r.StatusCode == HttpStatusCode.PreconditionFailed);
+        // A real drone detection may have camera telemetry but no measured ground point.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE dbo.AiMissionFrames SET Latitude=NULL, Longitude=NULL, AccuracyMeters=NULL
+            WHERE CandidateId={frames[4].DetectionId}
+            """);
+        var unlocated = Assert.Single((await Read($"{operations}?search={frames[4].DetectionId}"))
+            .GetProperty("items").EnumerateArray());
+        Assert.False(unlocated.TryGetProperty("point", out var measured) && measured.ValueKind != JsonValueKind.Null);
         Assert.Empty((await Read(query)).GetProperty("items").EnumerateArray());
         Assert.Equal(1, await db.Defects.CountAsync(d => d.ProjectId == seed.Project && d.Status == DefectStatus.Verified));
         Assert.Equal(2, await db.Set<HuyDefectSourceLink>().CountAsync(x => x.DefectId == defect && x.EndedAt == null));
@@ -308,8 +316,8 @@ public sealed class B4AiCandidateHttpTestsWithMission(AuthenticationSqlServerFix
                     CandidateId uniqueidentifier PRIMARY KEY REFERENCES dbo.AIDetections(Id), SourceId uniqueidentifier NOT NULL UNIQUE,
                     RouteVersionId uniqueidentifier NOT NULL, FrameFileId uniqueidentifier NOT NULL REFERENCES dbo.Files(Id),
                     EvidenceId uniqueidentifier NOT NULL UNIQUE,
-                    FrameFileVersion nvarchar(128) NOT NULL, Latitude decimal(10,7) NOT NULL, Longitude decimal(10,7) NOT NULL,
-                    AccuracyMeters decimal(10,3) NOT NULL, RowVersion rowversion NOT NULL);
+                    FrameFileVersion nvarchar(128) NOT NULL, Latitude decimal(10,7) NULL, Longitude decimal(10,7) NULL,
+                    AccuracyMeters decimal(10,3) NULL, RowVersion rowversion NOT NULL);
             """);
         await RoadGuardSystem.TestFixtures.FixedDefectCatalogFixture.SeedAsync(db);
         var now = DateTimeOffset.UtcNow;

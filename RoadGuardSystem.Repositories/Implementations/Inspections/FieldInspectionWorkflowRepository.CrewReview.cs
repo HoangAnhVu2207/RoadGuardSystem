@@ -46,13 +46,19 @@ public sealed partial class FieldInspectionWorkflowRepository
         var rows = await query.OrderBy(row => row.Id).Take(input.Limit + 1).ToArrayAsync(ct);
         var page = rows.Take(input.Limit).ToArray();
         var severities = await ReadConfirmedCrewSeveritiesAsync(task.ProjectId, page, ct);
+        var resultCodes = await DisplayCodes.MapAsync(db, "RESULT", page.Select(row => row.Id), ct);
+        var defectCodes = await DisplayCodes.MapAsync(db, "DEFECT", page.Select(row => row.DefectId).OfType<Guid>(), ct);
+        var taskCode = await DisplayCodes.GetAsync(db, "TASK", task.Id, ct);
         var items = page.Select(row =>
         {
             var evidence = Decode<CrewReviewEvidence>(row.ResultJson);
             return new
             {
                 ResultId = row.Id,
+                ResultCode = resultCodes.GetValueOrDefault(row.Id),
                 TaskId = task.Id,
+                TaskCode = taskCode,
+                DefectCode = row.DefectId is Guid id ? defectCodes.GetValueOrDefault(id) : null,
                 row.DefectId,
                 row.PointId,
                 row.Kind,

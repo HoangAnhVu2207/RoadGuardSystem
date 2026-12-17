@@ -21,14 +21,15 @@ public sealed record DefectGeometryDto(int Srid, string Wkt)
 }
 public sealed record DefectViewDto(Guid Id, Guid ProjectId, Guid? RoadSectionVersionId,
     Guid? SegmentId, string DefectTypeCode, string? CauseCategoryCode, string Severity,
-    string Status, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DefectGeometryDto? Geometry, string Version)
+    string Status, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DefectGeometryDto? Geometry, string Version,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DefectCode = null)
 {
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Defects.DefectViewFact?(DefectViewDto? value)
-        => value is null ? null! : new(value.Id, value.ProjectId, value.RoadSectionVersionId, value.SegmentId, value.DefectTypeCode, value.CauseCategoryCode, value.Severity, value.Status, (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Defects.DefectGeometryFact?)value.Geometry, value.Version);
+        => value is null ? null! : new(value.Id, value.ProjectId, value.RoadSectionVersionId, value.SegmentId, value.DefectTypeCode, value.CauseCategoryCode, value.Severity, value.Status, (global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Defects.DefectGeometryFact?)value.Geometry, value.Version, value.DefectCode);
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator DefectViewDto?(global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Defects.DefectViewFact? value)
-        => value is null ? null! : new(value.Id, value.ProjectId, value.RoadSectionVersionId, value.SegmentId, value.DefectTypeCode, value.CauseCategoryCode, value.Severity, value.Status, (global::RoadGuardSystem.DTOs.Defects.DefectGeometryDto?)value.Geometry, value.Version);
+        => value is null ? null! : new(value.Id, value.ProjectId, value.RoadSectionVersionId, value.SegmentId, value.DefectTypeCode, value.CauseCategoryCode, value.Severity, value.Status, (global::RoadGuardSystem.DTOs.Defects.DefectGeometryDto?)value.Geometry, value.Version, value.DefectCode);
 }
 public sealed record DefectPageDto(IReadOnlyList<DefectViewDto> Items, string? NextCursor)
 {

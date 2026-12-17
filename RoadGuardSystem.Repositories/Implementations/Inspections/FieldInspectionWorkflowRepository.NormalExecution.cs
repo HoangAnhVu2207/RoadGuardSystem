@@ -54,11 +54,15 @@ public sealed partial class FieldInspectionWorkflowRepository
         var pm = command.Role == UserRoleCode.ProjectManager;
         var supervisor = command.Role == UserRoleCode.Supervisor;
         var severities = Decode<CrewTaskScope>(task.WorkScope).Defects.ToDictionary(item => item.DefectId, item => item.Severity);
+        var defects = await DisplayCodes.MapAsync(db, "DEFECT", history.Select(item => item.DefectId), ct);
+        var results = await DisplayCodes.MapAsync(db, "RESULT", history.Select(item => item.ResultId).OfType<Guid>(), ct);
         var rows = latest.Select(View).ToArray();
         return new(200, Value: new
         {
             PackageId = package.Id,
+            PackageCode = await DisplayCodes.GetAsync(db, "PACKAGE", package.Id, ct),
             TaskId = task.Id,
+            TaskCode = await DisplayCodes.GetAsync(db, "TASK", task.Id, ct),
             PlanRevisionId = package.CurrentRevisionId,
             package.State,
             task.Round,
@@ -109,7 +113,8 @@ public sealed partial class FieldInspectionWorkflowRepository
                 evidence?.EvidenceRefs ?? [], evidence?.Timing,
                 severities.GetValueOrDefault(item.DefectId),
                 evidence is null || item.Kind != "NORMAL" ? null : warnings.Length == 0 ? "MATCH" : "WARNING",
-                warnings.Length == 0 ? null : warnings.Max(warning => warning.DistanceMeters), warnings);
+                warnings.Length == 0 ? null : warnings.Max(warning => warning.DistanceMeters), warnings,
+                defects.GetValueOrDefault(item.DefectId), item.ResultId is Guid id ? results.GetValueOrDefault(id) : null);
         }
     }
 
@@ -117,7 +122,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         bool Inherited, string State, string? Version, bool CanReview, Guid? SourceResultId, Guid? PointId,
         Guid? PreviousAttemptId, string? Reason, DateTimeOffset? ReviewedAt, Guid? ReviewedBy,
         Guid[] BeforeFileIds, Guid[] AfterFileIds, CrewTaskEvidence[] EvidenceRefs, CrewResultTiming? Timing, string? Severity,
-        string? GpsStatus, double? DistanceM, CrewResultPhotoWarning[] NormalWarnings);
+        string? GpsStatus, double? DistanceM, CrewResultPhotoWarning[] NormalWarnings, string? DefectCode, string? ResultCode);
 
     private async Task<CrewTaskResponse> WriteNormalExecutionAsync(CrewTaskCommand command, DateTimeOffset now,
         CancellationToken ct)

@@ -62,6 +62,23 @@ public sealed class CrewResultReviewHttpTests(AuthenticationSqlServerFixture sql
         Assert.Equal(3, pmPending.GetProperty("before").GetArrayLength());
         Assert.Equal(3, pmPending.GetProperty("after").GetArrayLength());
 
+        var queue = $"/api/v1/projects/{source.Project:D}/operations/results";
+        var cards = (await BodyAsync(await pm.GetAsync(queue))).GetProperty("items").EnumerateArray();
+        var card = Assert.Single(cards, item => item.GetProperty("resultId").GetGuid() == seed.Recheck);
+        Assert.Equal(seed.Revision, card.GetProperty("revisionId").GetGuid());
+        Assert.Equal(20, card.GetProperty("measurements").GetProperty("lengthMm").GetInt32());
+        foreach (var side in new[] { "before", "after" })
+        {
+            var photo = card.GetProperty(side)[0];
+            Assert.Equal(pmPending.GetProperty(side)[0].GetProperty("fileId").GetGuid(), photo.GetProperty("fileId").GetGuid());
+            var proof = Assert.Single(pmPending.GetProperty("evidenceRefs").EnumerateArray(),
+                item => item.GetProperty("fileId").GetGuid() == photo.GetProperty("fileId").GetGuid());
+            Assert.Equal(proof.GetProperty("sourceId").GetGuid(), photo.GetProperty("sourceId").GetGuid());
+        }
+        var supCard = Assert.Single((await BodyAsync(await supervisor.GetAsync(queue))).GetProperty("items").EnumerateArray());
+        Assert.Equal(seed.Accepted, supCard.GetProperty("resultId").GetGuid());
+        Assert.Equal(HttpStatusCode.Forbidden, (await crew.GetAsync(queue)).StatusCode);
+
         var firstPage = await BodyAsync(await pm.GetAsync(path + "&limit=3"));
         var cursor = firstPage.GetProperty("nextCursor").GetString();
         Assert.NotNull(cursor);

@@ -198,7 +198,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         if (isMeasurement)
             await RevalidateMeasurementScopeAsync(task, scope, route, now, ct);
         if (await CrewRouteHolderAsync(task.ProjectId, task.RouteId, ct) is Guid holder)
-            throw new CrewRouteBusy(holder);
+            throw new CrewRouteBusy(holder, await DisplayCodes.GetAsync(db, "TASK", holder, ct));
 
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO dbo.CrewTaskRouteHolds (ProjectId, RouteId, TaskId) VALUES ({task.ProjectId}, {task.RouteId}, {task.Id})

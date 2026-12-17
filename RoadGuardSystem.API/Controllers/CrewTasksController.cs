@@ -20,16 +20,18 @@ namespace RoadGuardSystem.API.Controllers;
 public sealed partial class CrewTasksController(IFieldInspectionWorkflowService service) : ControllerBase
 {
     [HttpGet("~/api/v{version:apiVersion}/me/crew-tasks")]
-    public Task<IActionResult> Inbox(CancellationToken token, [FromQuery] string? cursor = null, [FromQuery] int limit = 50) =>
-        Run(CrewTaskAction.Inbox, null, null, new CrewTaskListQuery(null, cursor, limit), token);
+    public Task<IActionResult> Inbox(CancellationToken token, [FromQuery] string? cursor = null, [FromQuery] int limit = 50,
+        [FromQuery] string? search = null) =>
+        Run(CrewTaskAction.Inbox, null, null, new CrewTaskListQuery(null, cursor, limit, Search: search), token);
 
     [HttpGet]
     public Task<IActionResult> List(Guid projectId, [FromQuery] Guid routeId, CancellationToken token,
-        [FromQuery] string? cursor = null, [FromQuery] int limit = 50, [FromQuery] Guid? crewId = null)
+        [FromQuery] string? cursor = null, [FromQuery] int limit = 50, [FromQuery] Guid? crewId = null,
+        [FromQuery] string? search = null)
     {
         if (Request.Query.TryGetValue("crewId", out var values) && (values.Count != 1 || crewId is null))
             return Task.FromResult<IActionResult>(Error(400, "validation_error"));
-        return Run(CrewTaskAction.List, projectId, null, new CrewTaskListQuery(routeId, cursor, limit, crewId), token);
+        return Run(CrewTaskAction.List, projectId, null, new CrewTaskListQuery(routeId, cursor, limit, crewId, search), token);
     }
 
     [HttpGet("{taskId:guid}")]
@@ -132,7 +134,7 @@ public sealed partial class CrewTasksController(IFieldInspectionWorkflowService 
     private async Task<IActionResult> Run(CrewTaskAction action, Guid? project, Guid? task, object? input, CancellationToken token)
     {
         var result = await Execute(action, project, task, input, token);
-        if (result.Code is not null) return Error(result.Status, result.Code, result.HeldByTaskId, result.Issues);
+        if (result.Code is not null) return Error(result.Status, result.Code, result.HeldByTaskId, result.Issues, result.HeldByTaskCode);
         SetCrewHeaders(result);
         if (action == CrewTaskAction.Create && result.ResourceId is { } id)
             Response.Headers.Location = $"/api/v1/projects/{project:D}/crew-tasks/{id:D}";
@@ -152,12 +154,13 @@ public sealed partial class CrewTasksController(IFieldInspectionWorkflowService 
             Request.Headers["Idempotency-Key"].FirstOrDefault(), Request.Headers.IfMatch.FirstOrDefault(), preparation), token);
     }
 
-    private ObjectResult Error(int status, string code, Guid? heldByTaskId = null, CrewTaskIssue[]? issues = null)
+    private ObjectResult Error(int status, string code, Guid? heldByTaskId = null, CrewTaskIssue[]? issues = null, string? heldByTaskCode = null)
     {
         Response.Headers.CacheControl = "private, no-store";
         var details = new ProblemDetails { Status = status, Title = "Crew task request failed", Instance = Request.Path };
         details.Extensions["code"] = code;
         if (issues is { Length: > 0 }) details.Extensions["issues"] = issues;
+        if (heldByTaskCode is not null) details.Extensions["heldByTaskCode"] = heldByTaskCode;
         if (heldByTaskId.HasValue) details.Extensions["heldByTaskId"] = heldByTaskId.Value;
         details.Extensions["correlationId"] = HttpContext.Items[CorrelationIdMiddleware.CorrelationIdItemKey]?.ToString()
             ?? Guid.NewGuid().ToString();

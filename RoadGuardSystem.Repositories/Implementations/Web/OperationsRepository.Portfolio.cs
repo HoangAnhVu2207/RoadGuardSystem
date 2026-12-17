@@ -4,12 +4,13 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Clocks;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Web;
 using RoadGuardSystem.Repositories.Web;
+using RoadGuardSystem.Repositories.Implementations.Surveys;
 
 namespace RoadGuardSystem.Repositories.Implementations.Web;
 
 public sealed partial class OperationsRepository
 {
-    private sealed class AgendaRow : RankedRow
+    private class AgendaRow : RankedRow
     {
         public Guid ProjectId { get; set; }
         public Guid TargetId { get; set; }
@@ -20,29 +21,11 @@ public sealed partial class OperationsRepository
         public string State { get; set; } = "";
     }
 
-    public async Task<OperationsSummary> SummaryAsync(OperationsScope scope, CancellationToken token)
+    private sealed class ScheduleRow : AgendaRow
     {
-        if (scope.ProjectIds.Length == 0)
-            return new(scope.AsOf, new(0, 0, 0, 0, 0), []);
-
-        await RequireTablesAsync(token, "CrewTaskRoutes", "CrewTaskRouteSections", "CrewTasks", "Defects", "NormalRepairPackages");
-        var projects = JsonSerializer.Serialize(scope.ProjectIds);
-        var totals = await db.Database.SqlQuery<OperationsProjectTotals>($"""
-            SELECT p.Id AS ProjectId,p.ProjectCode,p.Name,
-                (SELECT COUNT_BIG(*) FROM dbo.CrewTaskRoutes r WHERE r.ProjectId=p.Id AND EXISTS (
-                    SELECT 1 FROM dbo.CrewTaskRouteSections s WHERE s.ProjectId=r.ProjectId AND s.RouteId=r.Id AND s.Ordinal=0)) AS Routes,
-                (SELECT COUNT_BIG(*) FROM dbo.CrewTasks t WHERE t.ProjectId=p.Id AND t.State<>'COMPLETED') AS OpenCrewTasks,
-                (SELECT COUNT_BIG(*) FROM dbo.Defects d WHERE d.ProjectId=p.Id AND d.Status IN (1,2)
-                    AND d.DefectTypeCode<>'REPAIR_PATCH') AS OpenDefects,
-                (SELECT COUNT_BIG(*) FROM dbo.NormalRepairPackages package WHERE package.ProjectId=p.Id
-                    AND package.CurrentRevisionId IS NOT NULL AND package.State NOT IN ('CLOSED','WITHDRAWN')) AS OpenPackages
-            FROM OPENJSON({projects}) WITH (Id uniqueidentifier '$') authorized
-            JOIN dbo.Projects p ON p.Id=authorized.Id
-            ORDER BY p.Name COLLATE Vietnamese_100_CI_AI,p.Id
-            OFFSET 0 ROWS
-            """).ToArrayAsync(token);
-        return new(scope.AsOf, new(totals.LongLength, totals.Sum(row => row.Routes), totals.Sum(row => row.OpenCrewTasks),
-            totals.Sum(row => row.OpenDefects), totals.Sum(row => row.OpenPackages)), totals);
+        public Guid? OperatorId { get; set; }
+        public string? OperatorName { get; set; }
+        public Guid? DroneId { get; set; }
     }
 
     public async Task<OperationsSlice<OperationsScheduleItem>> ScheduleAsync(OperationsScope scope,
@@ -51,28 +34,40 @@ public sealed partial class OperationsRepository
         if (scope.ProjectIds.Length == 0)
             return Empty<OperationsScheduleItem>();
 
-        await RequireTablesAsync(token, "CrewTasks", "DeadlineClocks");
+        await RequireTablesAsync(token, "CrewTasks", "DeadlineClocks", "DroneMissions");
         var projects = JsonSerializer.Serialize(scope.ProjectIds);
         var role = (byte)scope.Role;
-        var rows = db.Database.SqlQuery<AgendaRow>($"""
+        var rows = db.Database.SqlQuery<ScheduleRow>($"""
             SELECT entry.Id,entry.ProjectId,entry.TargetId,entry.RouteId,entry.DueAt,entry.SourceKind,entry.Kind,entry.State,
-                0 AS SortRank,entry.DueAt AS SortAt,entry.SourceOrder
+                0 AS SortRank,entry.DueAt AS SortAt,entry.SourceOrder,entry.OperatorId,entry.OperatorName,entry.DroneId
             FROM (
                 SELECT t.Id,t.ProjectId,t.Id AS TargetId,t.RouteId,t.EndsAt AS DueAt,'CREW_TASK' AS SourceKind,
-                    t.Kind,t.State,0 AS SourceOrder
+                    t.Kind,t.State,0 AS SourceOrder,CAST(NULL AS uniqueidentifier) AS OperatorId,
+                    CAST(NULL AS nvarchar(256)) AS OperatorName,CAST(NULL AS uniqueidentifier) AS DroneId
                 FROM dbo.CrewTasks t WHERE t.Timing IS NULL AND t.State IN ('OFFERED','AWAITING_REPLACEMENT','ACCEPTED')
                 UNION ALL
                 SELECT clock.Id,clock.ProjectId,clock.TargetId,CAST(NULL AS uniqueidentifier),clock.CurrentDueAt,'DEADLINE_CLOCK',
-                    CONVERT(varchar(12),clock.Kind),'OPEN',1
+                    CONVERT(varchar(12),clock.Kind),'OPEN',1,NULL,NULL,NULL
                 FROM dbo.DeadlineClocks clock WHERE clock.CompletedAt IS NULL
                     AND clock.AppointedActorId={scope.ActorId} AND clock.AppointedRole={role}
+                UNION ALL
+                SELECT m.Id,m.ProjectId,m.Id,m.RouteId,m.DueAt,'DRONE_MISSION','DRONE_MISSION',m.State,2,
+                    m.OperatorId,u.DisplayName,m.DroneId
+                FROM dbo.DroneMissions m LEFT JOIN dbo.Users u ON u.Id=m.OperatorId
+                WHERE {scope.Role == UserRoleCode.ProjectManager}=1 AND m.State IN ('OFFERED','ACCEPTED')
             ) entry
             JOIN OPENJSON({projects}) WITH (Id uniqueidentifier '$') authorized ON authorized.Id=entry.ProjectId
             WHERE entry.DueAt>={query.From} AND entry.DueAt<{query.To}
             """);
         var (page, next) = await PageAsync(rows, scope, query.Limit, after, token);
+        var names = await new DroneMissionRepository(db, clock).DroneNames(page.Select(row => row.DroneId), token);
+        var tasks = await DisplayCodes.MapAsync(db, "TASK", page.Where(r => r.SourceKind == "CREW_TASK").Select(r => r.Id), token);
+        var missions = await DisplayCodes.MapAsync(db, "MISSION", page.Where(r => r.SourceKind == "DRONE_MISSION").Select(r => r.Id), token);
         return new(page.Select(row => new OperationsScheduleItem(row.Id, row.ProjectId, row.TargetId, row.SourceKind,
-            AgendaKind(row), row.State, row.RouteId, row.DueAt!.Value)).ToArray(), next);
+            AgendaKind(row), row.State, row.RouteId, row.DueAt!.Value, row.SourceKind == "DRONE_MISSION" ? row.Id : null,
+            row.OperatorId, row.OperatorName, row.DroneId, row.DroneId is Guid id ? names.GetValueOrDefault(id) : null,
+            row.SourceKind == "CREW_TASK" ? tasks.GetValueOrDefault(row.Id) : null,
+            row.SourceKind == "DRONE_MISSION" ? missions.GetValueOrDefault(row.Id) : null)).ToArray(), next);
     }
 
     public async Task<OperationsSlice<OperationsPriorityItem>> PrioritiesAsync(OperationsScope scope,

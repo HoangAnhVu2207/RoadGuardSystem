@@ -58,31 +58,31 @@ public sealed record RoutingTriageSourceView(Guid EventId, RoutingTriagePin Sour
 public sealed record RoutingWriteView(RoutingDecisionView Decision, string CaseVersion);
 
 public sealed record ReporterRoutingPoint(decimal? Latitude, decimal? Longitude, decimal? AccuracyMeters);
-public sealed record ReporterRoutingInboxItem(Guid ReportId, Guid CaseId, ReporterRoutingPoint Point, string Version, string State);
+public sealed record ReporterRoutingInboxItem(Guid ReportId, Guid CaseId, ReporterRoutingPoint Point, string Version, string State, string? CaseCode = null, string? ReportCode = null);
 public sealed record VerificationOperationsQuery(string? Search, Guid? RouteId, DateTimeOffset? From,
     DateTimeOffset? To, string? Status, string? History, int Limit, string? Cursor);
 public sealed record VerificationOperationsItem(Guid PointId, Guid CaseId, Guid ReportId, Guid ProjectId, Guid? RouteId,
     ReporterRoutingPoint Point, string? Version, bool Ready, string? MissingReason, Guid RoadSectionVersionId,
-    Guid[] CandidateRouteIds, string Status, bool IsHistorical, DateTimeOffset QueuedAt);
+    Guid[] CandidateRouteIds, string Status, bool IsHistorical, DateTimeOffset QueuedAt, string? CaseCode = null, string? ReportCode = null);
 public sealed record VerificationOperationsPage(IReadOnlyList<VerificationOperationsItem> Items, string? NextCursor);
 public sealed record RoutingOperationsItem(Guid ReportId, Guid CaseId, ReporterRoutingPoint Point, string Version,
-    string State, DateTimeOffset QueuedAt);
+    string State, DateTimeOffset QueuedAt, string? CaseCode = null, string? ReportCode = null);
 public sealed record RoutingOperationsPage(IReadOnlyList<RoutingOperationsItem> Items, string? NextCursor);
 
 public sealed record ReporterRoutingInboxPage(IReadOnlyList<ReporterRoutingInboxItem> Items, string? NextCursor);
 public sealed record ReporterRouteCandidate(Guid ProjectId, Guid RouteId, double? CenterlineDistanceM, bool InsideEnds, bool Eligible);
 public sealed record ReporterRoutingAssessment(Guid ReportId, Guid CaseId, ReporterRoutingPoint Point, string Version,
-    IReadOnlyList<Guid> PhotoFileIds, IReadOnlyList<ReporterRouteCandidate> Candidates, Guid? SourceId, string EvaluationVersion);
+    IReadOnlyList<Guid> PhotoFileIds, IReadOnlyList<ReporterRouteCandidate> Candidates, Guid? SourceId, string EvaluationVersion, string? CaseCode = null, string? ReportCode = null);
 public sealed record ReporterRoutingAssignment(Guid ReportId, Guid ProjectId, Guid RouteId, string EvaluationVersion);
 public sealed record ReporterRoutingAssigned(Guid CaseId, string State, string Version);
 
-public sealed record ReporterVerificationInboxItem(Guid PointId, Guid CaseId, Guid ReportId, Guid ProjectId, Guid? RouteId, ReporterRoutingPoint Point, string Version, bool Ready, string? MissingReason, Guid RoadSectionVersionId, Guid[] CandidateRouteIds);
+public sealed record ReporterVerificationInboxItem(Guid PointId, Guid CaseId, Guid ReportId, Guid ProjectId, Guid? RouteId, ReporterRoutingPoint Point, string Version, bool Ready, string? MissingReason, Guid RoadSectionVersionId, Guid[] CandidateRouteIds, string? CaseCode = null, string? ReportCode = null);
 public sealed record ReporterVerificationInboxPage(IReadOnlyList<ReporterVerificationInboxItem> Items, string? NextCursor);
 
 public sealed record ReporterVerificationView(Guid CaseId, Guid ProjectId, Guid? RouteId, string Version, bool Ready,
     int ReadyPoints, int TotalPoints, string SuggestedOutcome, IReadOnlyList<Guid> DefectIds, IReadOnlyList<Guid> EvidenceIds,
-    IReadOnlyList<ReporterVerificationGroup> Reports);
-public sealed record ReporterVerificationGroup(Guid ReportId, bool Ready, IReadOnlyList<ReporterPointResult> Points);
+    IReadOnlyList<ReporterVerificationGroup> Reports, string? CaseCode = null);
+public sealed record ReporterVerificationGroup(Guid ReportId, bool Ready, IReadOnlyList<ReporterPointResult> Points, string? ReportCode = null);
 public sealed record ReporterPointResult(Guid PointId, ReporterRoutingPoint Point, bool Ready, string? MissingReason,
     Guid? ResultId, Guid? TaskId, string? Outcome, string? Reason, IReadOnlyList<Guid> SourceIds,
     IReadOnlyList<Guid> DefectIds, IReadOnlyList<Guid> EvidenceIds, IReadOnlyList<ReporterFieldPhoto> EvidenceRefs,

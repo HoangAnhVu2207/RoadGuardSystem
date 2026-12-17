@@ -17,6 +17,32 @@ namespace RoadGuardSystem.ApiTests.Processing;
 [Collection(AuthenticationApiFixture.Name)]
 public sealed class ValidationRunInputAcceptanceTests(AuthenticationSqlServerFixture sql)
 {
+    [Fact]
+    public async Task Pm13ValidationCatalogIsScopedAndBounded()
+    {
+        var actor = await sql.CreateUserAsync("validation-input-" + Guid.NewGuid().ToString("N"), "Current1!", UserRoleCode.ProjectManager);
+        var project = Project.Create(Guid.NewGuid(), "VIN-" + Guid.NewGuid().ToString("N"), "Owned validation input", null, 32648, null, null, DateTimeOffset.UtcNow);
+        await using (var db = sql.CreateDbContext())
+        {
+            db.Add(project);
+            db.Add(new ProjectMember { Id = Guid.NewGuid(), ProjectId = project.Id, UserId = actor.Id, RoleCode = UserRoleCode.ProjectManager, Status = ProjectMemberStatus.Active, ValidFrom = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)) });
+            await db.SaveChangesAsync();
+        }
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString, configureTestServices: services => services.RemoveAll<IHostedService>());
+        using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { email = AuthenticationSqlServerFixture.EmailFor(actor.UserName!), password = "Current1!" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString());
+        var path = $"/api/v1/projects/{project.Id}/validation-runs";
+        using var response = await client.GetAsync(path + "?limit=2");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Empty(body.GetProperty("runs").EnumerateArray());
+        Assert.Empty(body.GetProperty("pairs").EnumerateArray());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(path + "?limit=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/v1/projects/{Guid.NewGuid()}/validation-runs")).StatusCode);
+    }
+
     [Theory]
     [InlineData("pairs-missing", 400)]
     [InlineData("pairs-null", 400)]

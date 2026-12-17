@@ -50,9 +50,10 @@ public sealed partial class FieldInspectionWorkflowRepository
             var rows = NormalPackagesQuery(project);
             if (input.Cursor is not null) rows = rows.Where(p => p.Id.CompareTo(after) > 0);
             var page = await rows.OrderBy(p => p.Id).Take(input.Limit + 1).ToArrayAsync(ct);
+            var codes = await DisplayCodes.MapAsync(db, "PACKAGE", page.Take(input.Limit).Select(p => p.Id), ct);
             return new(200, Value: new
             {
-                Items = page.Take(input.Limit).Select(NormalPlanHead).ToArray(),
+                Items = page.Take(input.Limit).Select(p => NormalPlanHead(p, codes.GetValueOrDefault(p.Id))).ToArray(),
                 NextCursor = page.Length > input.Limit ? page[input.Limit - 1].Id.ToString("D") : null
             });
         }
@@ -83,6 +84,7 @@ public sealed partial class FieldInspectionWorkflowRepository
             Items = items.Select(item => item.View),
             FastTrackResultIds = fastTrackIds,
             PackageId = package.Id,
+            PackageCode = await DisplayCodes.GetAsync(db, "PACKAGE", package.Id, ct),
             PlanRevisionId = package.CurrentRevisionId,
             package.State,
             Version = package.Tag,
@@ -402,8 +404,9 @@ public sealed partial class FieldInspectionWorkflowRepository
         };
     }
 
-    private static object NormalPlanHead(NormalPackageRow package) => new
+    private static object NormalPlanHead(NormalPackageRow package, string? packageCode = null) => new
     {
+        PackageCode = packageCode,
         PackageId = package.Id,
         PlanRevisionId = package.CurrentRevisionId,
         package.State,

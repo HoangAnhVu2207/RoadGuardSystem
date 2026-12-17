@@ -88,7 +88,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
             foreach (var target in input.VerificationTargets.OrderBy(t => t.PointId))
                 await BindPoint(project, id, target, route, token);
             var row = await RequiredMission(project, id, token);
-            return new(201, Basic(row, snapshot, null), Version(row));
+            return new(201, Basic(row, snapshot, null, await DisplayCodes.GetAsync(db, "MISSION", row.Id, token)), Version(row));
         }, ct);
 
     public Task<DroneMissionResult> RespondAsync(DroneMissionActor actor, Guid project, Guid mission,
@@ -121,10 +121,10 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
             if (next == "DECLINED")
                 await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.DroneMissionTargets SET IsCurrent=0 WHERE MissionId={mission}", token);
             var saved = await RequiredMission(project, mission, token);
-            return new(200, Basic(saved, ReadSnapshot(saved), await DroneName(saved, token)), Version(saved));
+            return new(200, Basic(saved, ReadSnapshot(saved), await DroneName(saved, token), await DisplayCodes.GetAsync(db, "MISSION", saved.Id, token)), Version(saved));
         }, ct);
 
-    public Task<DroneMissionResult> ListAsync(DroneMissionActor actor, Guid? project, Guid? after, int limit, CancellationToken ct)
+    public Task<DroneMissionResult> ListAsync(DroneMissionActor actor, Guid? project, Guid? after, int limit, CancellationToken ct, string? search = null)
         => Transaction(async token =>
         {
             if (project is Guid id) await GuardProject(actor, id, token);
@@ -139,8 +139,20 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
                      AND p.RoleCode={actor.Role.ToDbCode()} AND p.Status={(byte)ProjectMemberStatus.Active}
                      AND p.ValidFrom<={today} AND (p.ValidTo IS NULL OR p.ValidTo>={today}))
                     """);
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var code = search.Trim().ToUpperInvariant();
+                if (Guid.TryParse(code, out var key)) missions = missions.Where(m => m.Id == key);
+                else if (code.Length == 5 && await DisplayCodes.InstalledAsync(db, token))
+                {
+                    var matches = DisplayCodes.Query(db, "MISSION").Where(c => c.Code == code);
+                    missions = missions.Where(m => matches.Any(c => c.ObjectId == m.Id));
+                }
+                else missions = missions.Where(m => false);
+            }
             if (after is Guid cursor) missions = missions.Where(m => m.Id.CompareTo(cursor) > 0);
             var rows = await missions.OrderBy(m => m.Id).Take(limit + 1).ToArrayAsync(token);
+            var codes = await DisplayCodes.MapAsync(db, "MISSION", rows.Select(m => m.Id), token);
             var names = await DroneNames(rows.Select(m => m.DroneId), token);
             var now = clock.GetUtcNow();
             return Page(rows, limit, row => row.Id, row =>
@@ -149,6 +161,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
                 return new
                 {
                     missionId = row.Id,
+                    missionCode = codes.GetValueOrDefault(row.Id),
                     row.ProjectId,
                     row.RouteId,
                     row.State,
@@ -184,7 +197,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
         return $"{model ?? "Drone"} · {suffix} · {id.ToString("N")[..8]}";
     }
 
-    private async Task<Dictionary<Guid, string>> DroneNames(IEnumerable<Guid?> requested, CancellationToken token)
+    internal async Task<Dictionary<Guid, string>> DroneNames(IEnumerable<Guid?> requested, CancellationToken token)
     {
         var ids = requested.OfType<Guid>().Distinct().ToArray();
         if (ids.Length == 0) return [];
@@ -325,11 +338,11 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
     private sealed record MissionSummary(Guid MissionId, Guid RouteId, Leg[] Legs, string State, string Version,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PlanMode,
         Guid? DroneId, string? DroneName,
-        DateTimeOffset? AssignedAt, DateTimeOffset? DueAt, DateTimeOffset? AcceptedAt, DateTimeOffset? FirstSubmittedAt, bool? IsLate);
-    private MissionSummary Basic(Mission row, Snapshot snapshot, string? name) =>
+        DateTimeOffset? AssignedAt, DateTimeOffset? DueAt, DateTimeOffset? AcceptedAt, DateTimeOffset? FirstSubmittedAt, bool? IsLate, string? MissionCode);
+    private MissionSummary Basic(Mission row, Snapshot snapshot, string? name, string? code) =>
         new(row.Id, row.RouteId, snapshot.Legs, row.State, Version(row), snapshot.PlanMode,
             row.DroneId, name, row.AssignedAt, row.DueAt, row.AcceptedAt, row.FirstSubmittedAt,
-            Late(row.State, row.DueAt, row.FirstSubmittedAt, clock.GetUtcNow()));
+            Late(row.State, row.DueAt, row.FirstSubmittedAt, clock.GetUtcNow()), code);
     private static DroneMissionResult Page<T, TItem>(T[] rows, int limit, Func<T, Guid> id, Func<T, TItem> select) =>
         new(200, new { items = rows.Take(limit).Select(select).ToArray(), nextCursor = rows.Length > limit ? id(rows[limit - 1]).ToString("D") : null });
 }

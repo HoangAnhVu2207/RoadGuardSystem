@@ -14,7 +14,7 @@ public interface IReporterLifecycleService
     Task<ReporterLifecycleResult> RequestAsync(Guid actorId, UserRoleCode role, Guid caseId, RequestReporterSupplementDto request,
         string key, string expectedVersion, Guid? correlationId, CancellationToken ct);
     Task<ReporterLifecycleResult> ReadAsync(Guid actorId, UserRoleCode role, Guid reportId, CancellationToken ct);
-    Task<ReporterLifecycleResult> ListAsync(Guid actorId, UserRoleCode role, int pageSize, string? cursor, CancellationToken ct);
+    Task<ReporterLifecycleResult> ListAsync(Guid actorId, UserRoleCode role, int pageSize, string? cursor, CancellationToken ct, string? search = null);
     Task<ReporterLifecycleResult> SupplementAsync(Guid actorId, UserRoleCode role, Guid reportId,
         CreateReporterReportRequestDto request, string key, string expectedVersion, Guid? correlationId, CancellationToken ct);
     Task<UploadServiceResult> DownloadAsync(Guid actorId, UserRoleCode role, Guid reportId, Guid evidenceId, CancellationToken ct);

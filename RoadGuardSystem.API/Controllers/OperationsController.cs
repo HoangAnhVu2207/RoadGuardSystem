@@ -68,8 +68,9 @@ public sealed class OperationsController(OperationsService operations, IDataProt
 
     [HttpGet("~/api/v{version:apiVersion}/projects/operations/summary", Name = "GetPortfolioOperationsSummary")]
     [ProducesResponseType<OperationsSummary>(200)]
-    public Task<IActionResult> Summary([FromQuery] Guid[] projectIds, CancellationToken token) =>
-        Run((actor, role) => operations.SummaryAsync(actor, role, projectIds, token));
+    public Task<IActionResult> Summary([FromQuery] Guid[] projectIds,
+        [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to, CancellationToken token) =>
+        Run((actor, role) => operations.SummaryAsync(actor, role, projectIds, from, to, token));
 
     private async Task<IActionResult> Run<T>(Func<Guid, UserRoleCode, Task<T>> execute)
     {

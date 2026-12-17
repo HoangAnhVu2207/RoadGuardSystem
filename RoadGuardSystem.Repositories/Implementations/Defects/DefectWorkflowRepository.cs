@@ -63,7 +63,8 @@ public sealed partial class DefectWorkflowRepository(RoadGuardDbContext db, Time
             if (afterId is Guid last) query = query.Where(row => row.Id.CompareTo(last) > 0);
             var rows = await query.OrderBy(row => row.Id).Take(pageSize + 1).ToArrayAsync(token);
             var items = new List<DefectViewFact>();
-            foreach (var row in rows.Take(pageSize)) items.Add(await ProjectAsync(row, token));
+            var codes = await DisplayCodes.MapAsync(db, "DEFECT", rows.Take(pageSize).Select(r => r.Id), token);
+            foreach (var row in rows.Take(pageSize)) items.Add(await ProjectAsync(row, token, codes));
             await transaction.CommitAsync(token);
             return new DefectPageFact(items, rows.Length > pageSize && items.Count > 0
                 ? Convert.ToBase64String(items[^1].Id.ToByteArray()) : null);
@@ -142,7 +143,8 @@ public sealed partial class DefectWorkflowRepository(RoadGuardDbContext db, Time
         return row;
     }
 
-    private async Task<DefectViewFact> ProjectAsync(Defect row, CancellationToken token)
+    private async Task<DefectViewFact> ProjectAsync(Defect row, CancellationToken token,
+        Dictionary<Guid, string>? codes = null)
     {
         var version = db.Entry(row).Property<byte[]>("RowVersion").CurrentValue;
         if (version is null || version.Length == 0)
@@ -158,7 +160,8 @@ public sealed partial class DefectWorkflowRepository(RoadGuardDbContext db, Time
         return new(row.Id, row.ProjectId!.Value, row.RoadSectionVersionId, segment,
             row.DefectTypeCode, row.CauseCategoryCode, row.Severity.ToString().ToUpperInvariant(),
             row.Status.ToString().ToUpperInvariant(), row.Geometry is null ? null : new(row.Geometry.SRID, row.Geometry.AsText()),
-            Convert.ToBase64String(version));
+            Convert.ToBase64String(version), codes is null
+                ? await DisplayCodes.GetAsync(db, "DEFECT", row.Id, token) : codes.GetValueOrDefault(row.Id));
     }
 
     private void Audit(Guid actor, Guid defect, string eventType, string reason, Guid? correlation)

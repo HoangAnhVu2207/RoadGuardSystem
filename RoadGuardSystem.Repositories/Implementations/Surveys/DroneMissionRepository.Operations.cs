@@ -48,7 +48,8 @@ public sealed partial class DroneMissionRepository
         else if (search is not null)
         {
             var key = search.Replace("-", "");
-            rows = rows.Where(row =>
+            var matched = await DisplayCodes.FindAsync(db, "MISSION", project, input.Search, token);
+            rows = rows.Where(row => row.MissionId == matched ||
                 key != "" && (EF.Functions.Collate(row.MissionId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(key) ||
                     EF.Functions.Collate(row.OperatorId.ToString().Replace("-", ""), "Latin1_General_100_CI_AS").Contains(key)) ||
                 row.OperatorName != null &&
@@ -61,13 +62,14 @@ public sealed partial class DroneMissionRepository
 
         var page = await rows.OrderByDescending(row => row.NeedsSupplement).ThenBy(row => row.MissionId)
             .Take(input.Limit + 1).ToArrayAsync(token);
+        var codes = await DisplayCodes.MapAsync(db, "MISSION", page.Select(m => m.MissionId), token);
         var names = await DroneNames(page.Select(m => m.DroneId), token);
         var now = clock.GetUtcNow();
         var items = page.Take(input.Limit).Select(row => new DroneMissionOperationsItem(row.MissionId,
             row.ProjectId, row.RouteId, row.OperatorId, row.OperatorName, row.State, row.NeedsSupplement,
             Convert.ToBase64String(row.RowVersion), row.DroneId, names.GetValueOrDefault(row.DroneId.GetValueOrDefault()),
             row.AssignedAt, row.DueAt, row.AcceptedAt, row.FirstSubmittedAt,
-            Late(row.State, row.DueAt, row.FirstSubmittedAt, now))).ToArray();
+            Late(row.State, row.DueAt, row.FirstSubmittedAt, now), codes.GetValueOrDefault(row.MissionId))).ToArray();
         var next = page.Length > input.Limit ? RoutingOperationsCursor.Encode(codec, actor.Id, purpose, binding,
             new(page[input.Limit - 1].MissionId, Priority: page[input.Limit - 1].NeedsSupplement)) : null;
         return new(200, new DroneMissionOperationsPage(items, next));

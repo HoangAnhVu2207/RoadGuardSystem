@@ -41,4 +41,4 @@ public sealed record SourceFilePair(Guid SourceId, Guid FileId);
 public sealed record PointSourceCommand(Guid Actor, Guid Project, Guid Route, string Expected, string Action,
     Guid[] SourceIds, Guid? Target, string Reason, Guid[] Evidence, string? Type, DefectSeverity Severity, Guid? Correlation);
 public sealed record PointDecisionReceipt(Guid DefectId, Guid[] AffectedReportIds, string Version);
-public sealed record ProjectEvidenceFile(string ObjectKey, string MediaType, string Version);
+public sealed record ProjectEvidenceFile(string ObjectKey, string MediaType, string Version, string Checksum, long SizeBytes);

@@ -16,6 +16,17 @@ internal static class WebCookieConfiguration
     internal const string UserScheme = "RoadGuardUser";
     internal const string CookieName = "__Host-RoadGuardSession";
     internal const string RenewalCookieName = "__Host-RoadGuardRenewal";
+    internal const string CsrfCookieName = "__Host-RoadGuardCsrf";
+
+    internal static void ApplyCrossSitePolicy(HttpContext context, string name, CookieOptions cookie, string[] origins)
+    {
+        if (name is not (CookieName or RenewalCookieName or CsrfCookieName)) return;
+        var requestOrigins = context.Request.Headers.Origin;
+        if (requestOrigins.Count != 1 || !origins.Contains(requestOrigins[0], StringComparer.Ordinal)) return;
+        cookie.SameSite = SameSiteMode.None;
+        cookie.Secure = true;
+    }
+
 
     internal static string SelectScheme(HttpContext context)
     {

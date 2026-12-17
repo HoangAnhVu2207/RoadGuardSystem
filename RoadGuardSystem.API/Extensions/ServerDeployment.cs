@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.API.Authentication;
 using RoadGuardSystem.BusinessObjects.Identity;
 using RoadGuardSystem.Repositories;
 using RoadGuardSystem.Repositories.Options;
@@ -35,6 +36,19 @@ public static class ServerDeployment
                 uri.Host.Contains('*', StringComparison.Ordinal) || uri.AbsolutePath != "/" || uri.UserInfo.Length != 0 ||
                 uri.Query.Length != 0 || uri.Fragment.Length != 0 || origin.EndsWith('/')))
             throw new InvalidOperationException("Server deployment requires Production, persistent keys, explicit HTTPS origins and no mock/sandbox.");
+        var crossSiteWebOrigins = configuration.GetSection("ServerDeployment:CrossSiteWebOrigins").Get<string[]>() ?? [];
+        if (crossSiteWebOrigins.Except(origins, StringComparer.Ordinal).Any())
+            throw new InvalidOperationException("Cross-site Web cookie origins must also be explicit HTTPS CORS origins.");
+        if (crossSiteWebOrigins.Length > 0)
+        {
+            services.Configure<CookiePolicyOptions>(options =>
+            {
+                options.OnAppendCookie = cookie =>
+                    WebCookieConfiguration.ApplyCrossSitePolicy(cookie.Context, cookie.CookieName, cookie.CookieOptions, crossSiteWebOrigins);
+                options.OnDeleteCookie = cookie =>
+                    WebCookieConfiguration.ApplyCrossSitePolicy(cookie.Context, cookie.CookieName, cookie.CookieOptions, crossSiteWebOrigins);
+            });
+        }
         var allowLoopbackTestOrigins = configuration.GetValue("ServerDeployment:AllowLoopbackTestOrigins", false);
         services.AddCors(options => options.AddPolicy(CorsPolicy, policy =>
         {

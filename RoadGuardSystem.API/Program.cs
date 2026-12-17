@@ -122,7 +122,11 @@ if (app.Environment.IsDevelopment())
 if (Environment.GetEnvironmentVariable("ROADGUARD_HANDOFF") != "1") app.UseHttpsRedirection();
 app.UseRouting();
 if (app.Environment.IsDevelopment()) app.UseCors(DevelopmentCors.Policy);
-if (app.Configuration.GetValue("ServerDeployment:Enabled", false)) app.UseCors(ServerDeployment.CorsPolicy);
+if (app.Configuration.GetValue("ServerDeployment:Enabled", false))
+{
+    app.UseCors(ServerDeployment.CorsPolicy);
+    app.UseCookiePolicy();
+}
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

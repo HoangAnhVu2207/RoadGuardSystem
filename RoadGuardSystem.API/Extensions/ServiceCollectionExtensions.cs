@@ -78,7 +78,7 @@ public static class ServiceCollectionExtensions
         services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-CSRF-TOKEN";
-            options.Cookie.Name = "__Host-RoadGuardCsrf";
+            options.Cookie.Name = WebCookieConfiguration.CsrfCookieName;
             options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.Cookie.Path = "/";

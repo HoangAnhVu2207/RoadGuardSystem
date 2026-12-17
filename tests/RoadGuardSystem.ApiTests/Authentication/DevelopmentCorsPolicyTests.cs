@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Cors.Infrastructure;
+using Microsoft.AspNetCore.CookiePolicy;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -70,6 +72,7 @@ public sealed class DevelopmentCorsPolicyTests
                 ["ServerDeployment:KeyPath"] = Path.GetTempPath(),
                 ["ServerDeployment:AllowedOrigins:0"] = "https://roadguard-fe-drone-web.vercel.app",
                 ["ServerDeployment:AllowedOrigins:1"] = "https://fe-drone-web.vercel.app",
+                ["ServerDeployment:CrossSiteWebOrigins:0"] = "https://fe-drone-web.vercel.app",
                 ["ServerDeployment:AllowLoopbackTestOrigins"] = enabled.ToString()
             }).Build();
             var services = new ServiceCollection(); services.AddLogging(); services.AddRoadGuardServerDeployment(config, "Production");
@@ -78,6 +81,29 @@ public sealed class DevelopmentCorsPolicyTests
             Assert.Equal(enabled, policy.IsOriginAllowed("http://localhost:3000")); Assert.Equal(enabled, policy.IsOriginAllowed("https://127.0.0.1:6123"));
             Assert.True(policy.IsOriginAllowed("https://roadguard-fe-drone-web.vercel.app")); Assert.True(policy.IsOriginAllowed("https://fe-drone-web.vercel.app"));
             Assert.False(policy.IsOriginAllowed("https://localhost.evil.com:3000")); Assert.True(policy.SupportsCredentials);
+            var cookies = provider.GetRequiredService<IOptions<CookiePolicyOptions>>().Value;
+            Assert.NotNull(cookies.OnAppendCookie);
+            Assert.NotNull(cookies.OnDeleteCookie);
+            foreach (var name in new[] { "__Host-RoadGuardSession", "__Host-RoadGuardRenewal", "__Host-RoadGuardCsrf", "other" })
+            foreach (var origin in new[] { "https://fe-drone-web.vercel.app", "https://roadguard-fe-drone-web.vercel.app", "https://evil.invalid", "" })
+            {
+                var context = new DefaultHttpContext();
+                if (origin.Length > 0) context.Request.Headers.Origin = origin;
+                var expected = origin == "https://fe-drone-web.vercel.app" && name != "other"
+                    ? SameSiteMode.None : SameSiteMode.Lax;
+                var appended = new CookieOptions { SameSite = SameSiteMode.Lax, Secure = true, HttpOnly = true, Path = "/" };
+                var deleted = new CookieOptions { SameSite = SameSiteMode.Lax, Secure = true, HttpOnly = true, Path = "/" };
+                cookies.OnAppendCookie(new AppendCookieContext(context, appended, name, "value"));
+                cookies.OnDeleteCookie(new DeleteCookieContext(context, deleted, name));
+                foreach (var cookie in new[] { appended, deleted })
+                {
+                    Assert.Equal(expected, cookie.SameSite);
+                    Assert.True(cookie.Secure);
+                    Assert.True(cookie.HttpOnly);
+                    Assert.Equal("/", cookie.Path);
+                }
+            }
+
         }
     }
 

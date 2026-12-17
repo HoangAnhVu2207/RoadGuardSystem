@@ -135,7 +135,7 @@ trong môi trường cách ly. Dùng đúng SHA trong file `RELEASE` để thử
 - Đây là nền BE + DB + storage; chưa chứng minh E2E FE/mobile/AI.
 - Supervisor đầu tiên phải đổi mật khẩu bằng luồng có sẵn. Cần kiểm thử đăng nhập/đổi mật khẩu thực tế sau cài đặt, không coi health xanh là đạt toàn bộ nghiệp vụ.
 - SMTP chưa được cấu hình; mời nhân viên, OTP và khôi phục mật khẩu chưa sử dụng được. Cấu hình `IdentityOnboarding` trong **cả hai** JSON qua editor riêng trên server trước khi dùng; không ghi secret vào command line. Đặt `FrontendBaseUrl` về FE thật sau khi có FE.
-- Khi nối FE, thêm đúng HTTPS origin vào `ServerDeployment:AllowedOrigins` trong cả hai JSON và `MINIO_API_CORS_ALLOW_ORIGIN` trong `storage.env`, rồi restart. Dùng FE cùng site với BE để đáp ứng SameSite cookies. Không bật wildcard hoặc hạ secure cookie.
+- Khi nối FE, thêm đúng HTTPS origin vào `ServerDeployment:AllowedOrigins` trong cả hai JSON và `MINIO_API_CORS_ALLOW_ORIGIN` trong `storage.env`, rồi restart. Dùng FE cùng site với BE để đáp ứng SameSite cookies. Không bật wildcard hoặc hạ secure cookie. V?i Web kh?c site g?i API tr?c ti?p, th?m origin ?? v?o `ServerDeployment:CrossSiteWebOrigins` c?a JSON ?ng d?ng. Origin n?y ph?i n?m trong `AllowedOrigins`. FE d?ng `credentials: include` v? l?y CSRF tr??c khi ??ng nh?p ho?c g?i l?nh ghi. Tr?nh duy?t ch?n cookie b?n th? ba c? th? c?n d?ng Web v? API c?ng site.
 - AI service token đang tắt. Chỉ cấu hình AI thật sau khi đã kiểm tra contract và khóa dịch vụ riêng; không bật mock để tuyên bố AI đã chạy.
 - HTTPS LAN dùng CA riêng; domain công khai, Internet access, chứng chỉ công cộng và pipeline tự động triển khai là bước riêng.
 

@@ -136,6 +136,13 @@ rollback() {
         fi
         test "$(applied_migrations)" = "$before" || return 1
     fi
+    if [ -f "$RG_CODE/deploy/server/rollback-pm13-display-codes.sql" ] &&
+        [ ! -f "$code/deploy/server/rollback-pm13-display-codes.sql" ]; then
+        # Legacy writers may use OUTPUT INSERTED without INTO on these tables.
+        compose stop api || return 1
+        compose exec -T sql /bin/bash -c 'export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; exec /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -N -C -d RoadGuard_Server -b' \
+            < "$RG_CODE/deploy/server/rollback-pm13-display-codes.sql" || return 1
+    fi
     export RG_LOCK_INHERITED=1
     env -u RG_AI_RELEASE bash "$code/deploy/server/manage.sh" start || return 1
     publish_release "$code" "$previous"

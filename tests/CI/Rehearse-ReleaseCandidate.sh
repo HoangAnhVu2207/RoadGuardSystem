@@ -118,3 +118,26 @@ for service in api ai minio sql; do
     expected="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["imageIds"][sys.argv[2]])' "$scratch/baseline.json" "$service")"
     test "$(service_image_id "$service")" = "$expected"
 done
+
+if [ -f "$new/deploy/server/rollback-pm13-display-codes.sql" ] &&
+    [ ! -f "$old/deploy/server/rollback-pm13-display-codes.sql" ]; then
+    # Confirm an old writer can still return the generated row version after rollback.
+    sql() {
+        compose exec -T sql /bin/bash -c 'export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; exec /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -N -C -d RoadGuard_Server -b -I'
+    }
+    sql <<'SQL'
+DECLARE @id uniqueidentifier='73B70C41-289B-437B-B34F-7234AF3E8601';
+DECLARE @type varchar(80)=(SELECT TOP (1) Code FROM dbo.DefectTypes ORDER BY Code);
+INSERT dbo.Defects(Id,DefectTypeCode,Severity,Status)
+ OUTPUT INSERTED.RowVersion VALUES(@id,@type,1,1);
+IF EXISTS(SELECT 1 FROM dbo.DisplayCodes WHERE Kind='DEFECT' AND ObjectId=@id)
+ THROW 51000, 'Legacy write unexpectedly ran the display code trigger', 1;
+SQL
+    sql < planning/development/RC4-PM13-Codes.sql
+    sql <<'SQL'
+IF NOT EXISTS(SELECT 1 FROM dbo.DisplayCodes WHERE Kind='DEFECT' AND ObjectId='73B70C41-289B-437B-B34F-7234AF3E8601')
+ THROW 51000, 'Reapplying PM13 did not backfill the legacy write', 1;
+IF OBJECTPROPERTY(OBJECT_ID(N'dbo.TR_DisplayCode_Defects'),N'ExecIsTriggerDisabled')<>0
+ THROW 51000, 'PM13 did not reenable the display code trigger', 1;
+SQL
+fi

@@ -11,6 +11,10 @@ on:
         description: Exact CI attempt
         required: true
         type: string
+      baseline_sha:
+        description: Exact active server SHA to rehearse rollback to
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -35,6 +39,7 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
           SOURCE_RUN: ${{ inputs.run_id }}
           SOURCE_ATTEMPT: ${{ inputs.run_attempt }}
+          BASELINE_SHA: ${{ inputs.baseline_sha }}
         run: |
           export DOCKER_CONFIG
           DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/roadguard-registry.XXXXXX")"
@@ -44,8 +49,12 @@ jobs:
           ai_sha="$(git rev-parse "HEAD:AI/roadguard-ai-engine")"
           manifest="$RUNNER_TEMP/verified-candidate.json"
           python3 deploy/server/verify_release_candidate.py "$SOURCE_SHA" "$ai_sha" "$SOURCE_RUN" "$SOURCE_ATTEMPT" "$manifest"
-          git fetch --depth=1 origin refs/heads/deploy
+          if [[ -n "$BASELINE_SHA" ]]; then
+            [[ "$BASELINE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          fi
+          git fetch --depth=1 origin "${BASELINE_SHA:-refs/heads/deploy}"
           baseline="$(git rev-parse FETCH_HEAD)"
+          [[ -z "$BASELINE_SHA" || "$baseline" = "$BASELINE_SHA" ]]
           sudo -n env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" DOCKER_CONFIG="$DOCKER_CONFIG" \
             bash tests/CI/Rehearse-ReleaseCandidate.sh "$baseline" "$SOURCE_SHA" "$manifest"
       - name: Publish verified candidate for the Ubuntu pilot

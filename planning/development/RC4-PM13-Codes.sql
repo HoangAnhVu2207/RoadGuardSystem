@@ -61,6 +61,8 @@ BEGIN
   SET @sql=N'CREATE OR ALTER TRIGGER dbo.'+QUOTENAME('TR_DisplayCode_'+@tbl)+' ON dbo.'+QUOTENAME(@tbl)+
    ' AFTER INSERT AS BEGIN SET NOCOUNT ON; '+REPLACE(@body,'#source#','inserted')+' END;';
   EXEC sys.sp_executesql @sql;
+  SET @sql=N'ENABLE TRIGGER dbo.'+QUOTENAME('TR_DisplayCode_'+@tbl)+' ON dbo.'+QUOTENAME(@tbl);
+  EXEC sys.sp_executesql @sql;
   SET @sql=REPLACE(@body,'#source#','dbo.'+QUOTENAME(@tbl));
   EXEC sys.sp_executesql @sql;
  END;

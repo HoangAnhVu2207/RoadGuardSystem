@@ -85,24 +85,24 @@ public sealed class DevelopmentCorsPolicyTests
             Assert.NotNull(cookies.OnAppendCookie);
             Assert.NotNull(cookies.OnDeleteCookie);
             foreach (var name in new[] { "__Host-RoadGuardSession", "__Host-RoadGuardRenewal", "__Host-RoadGuardCsrf", "other" })
-            foreach (var origin in new[] { "https://fe-drone-web.vercel.app", "https://roadguard-fe-drone-web.vercel.app", "https://evil.invalid", "" })
-            {
-                var context = new DefaultHttpContext();
-                if (origin.Length > 0) context.Request.Headers.Origin = origin;
-                var expected = origin == "https://fe-drone-web.vercel.app" && name != "other"
-                    ? SameSiteMode.None : SameSiteMode.Lax;
-                var appended = new CookieOptions { SameSite = SameSiteMode.Lax, Secure = true, HttpOnly = true, Path = "/" };
-                var deleted = new CookieOptions { SameSite = SameSiteMode.Lax, Secure = true, HttpOnly = true, Path = "/" };
-                cookies.OnAppendCookie(new AppendCookieContext(context, appended, name, "value"));
-                cookies.OnDeleteCookie(new DeleteCookieContext(context, deleted, name));
-                foreach (var cookie in new[] { appended, deleted })
+                foreach (var origin in new[] { "https://fe-drone-web.vercel.app", "https://roadguard-fe-drone-web.vercel.app", "https://evil.invalid", "" })
                 {
-                    Assert.Equal(expected, cookie.SameSite);
-                    Assert.True(cookie.Secure);
-                    Assert.True(cookie.HttpOnly);
-                    Assert.Equal("/", cookie.Path);
+                    var context = new DefaultHttpContext();
+                    if (origin.Length > 0) context.Request.Headers.Origin = origin;
+                    var expected = origin == "https://fe-drone-web.vercel.app" && name != "other"
+                        ? SameSiteMode.None : SameSiteMode.Lax;
+                    var appended = new CookieOptions { SameSite = SameSiteMode.Lax, Secure = true, HttpOnly = true, Path = "/" };
+                    var deleted = new CookieOptions { SameSite = SameSiteMode.Lax, Secure = true, HttpOnly = true, Path = "/" };
+                    cookies.OnAppendCookie(new AppendCookieContext(context, appended, name, "value"));
+                    cookies.OnDeleteCookie(new DeleteCookieContext(context, deleted, name));
+                    foreach (var cookie in new[] { appended, deleted })
+                    {
+                        Assert.Equal(expected, cookie.SameSite);
+                        Assert.True(cookie.Secure);
+                        Assert.True(cookie.HttpOnly);
+                        Assert.Equal("/", cookie.Path);
+                    }
                 }
-            }
 
         }
     }

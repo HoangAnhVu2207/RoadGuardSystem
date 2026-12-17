@@ -345,7 +345,7 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
         var decoded = RoadGuardSystem.Repositories.Mobile.MobileTaskListFilter.Decode(cursor, binding);
         var cursorRequestedAt = decoded.At;
         var cursorId = decoded.Id ?? Guid.Empty;
-        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+        var today = VietnamBusinessDate.From(DateTimeOffset.UtcNow);
         var query =
             from task in _context.SurveyRequests.AsNoTracking()
             join assignment in _context.SurveyAssignments.AsNoTracking() on task.Id equals assignment.SurveyRequestId
@@ -634,7 +634,7 @@ public sealed partial class SurveyV2PersistenceService : ISurveyV2Repository
     private static string Version(SurveyPlan plan) => Convert.ToBase64String(plan.RowVersion);
     private Task<bool> HasMembershipAsync(Guid actor, Guid project, CancellationToken token)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = VietnamBusinessDate.From(DateTimeOffset.UtcNow);
         return _context.ProjectMembers.AsNoTracking().AnyAsync(m => m.ProjectId == project && m.UserId == actor && m.RoleCode == UserRoleCode.DroneOperator &&
             m.Status == ProjectMemberStatus.Active && m.ValidFrom <= today && (m.ValidTo == null || m.ValidTo >= today), token);
     }

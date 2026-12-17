@@ -23,6 +23,7 @@ using RoadGuardSystem.Repositories.Implementations.Defects;
 using RoadGuardSystem.Repositories.Models.Huy01;
 using RoadGuardSystem.Repositories.Projects;
 using RoadGuardSystem.Services.Projects;
+using RoadGuardSystem.Services.Staff;
 using Xunit;
 
 namespace RoadGuardSystem.ApiTests.Projects;
@@ -434,7 +435,7 @@ public sealed class ProjectListTests(AuthenticationSqlServerFixture sql)
     }
 
     [Fact]
-    public async Task MembershipDateBoundaryUsesTimeProviderUtcAndBusinessRowsRemainUnchanged()
+    public async Task MembershipDateBoundaryUsesVietnamMidnightAndBusinessRowsRemainUnchanged()
     {
         var pm = await UserAsync(UserRoleCode.ProjectManager);
         var project = await ProjectAsync();
@@ -445,7 +446,7 @@ public sealed class ProjectListTests(AuthenticationSqlServerFixture sql)
         await db.SaveChangesAsync();
         var originalMemberVersion = member.RowVersion.ToArray();
         var originalProjectVersion = (await db.Projects.SingleAsync(x => x.Id == project.Id)).RowVersion.ToArray();
-        var midnight = new DateTimeOffset(Today.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var midnight = new DateTimeOffset(Today.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime();
         var clock = new MutableClock(midnight.AddMinutes(-1));
         var service = new ProjectListService(new ProjectListReadModel(db), clock);
         Assert.Single((await service.ListAsync(pm.Id, pm.RoleCode, project.ProjectCode, null, null, 20)).Page!.Items);
@@ -521,7 +522,60 @@ public sealed class ProjectListTests(AuthenticationSqlServerFixture sql)
         Assert.Empty(await ItemsAsync(client, project.ProjectCode));
     }
 
-    private static DateOnly Today => DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+    [Fact]
+    public async Task PmMembershipUsesVietnamMidnightForBothListsAndDirectory()
+    {
+        var actor = await UserAsync(UserRoleCode.ProjectManager);
+        var project = await ProjectAsync();
+        var day = new DateOnly(2026, 12, 17);
+        await using (var db = sql.CreateDbContext())
+        {
+            db.Add(new ProjectMember
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = project.Id,
+                UserId = actor.Id,
+                RoleCode = actor.RoleCode,
+                IsPrimary = true,
+                Status = ProjectMemberStatus.Active,
+                ValidFrom = day,
+                ValidTo = day
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var clock = new MutableClock(DateTimeOffset.UtcNow);
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString,
+            configureTestServices: services => services.AddSingleton<TimeProvider>(clock));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var projects = scope.ServiceProvider.GetRequiredService<IProjectListService>();
+        var staff = scope.ServiceProvider.GetRequiredService<IStaffReadService>();
+        var start = new DateTimeOffset(2026, 12, 16, 17, 0, 0, TimeSpan.Zero);
+        await CheckAsync(start.AddTicks(-1), false);
+        await CheckAsync(start, true);
+        await CheckAsync(start.AddDays(1).AddTicks(-1), true);
+        await CheckAsync(start.AddDays(1), false);
+
+        async Task CheckAsync(DateTimeOffset timestamp, bool active)
+        {
+            clock.Now = timestamp;
+            var byDate = await projects.ListAsync(actor.Id, actor.RoleCode, project.ProjectCode, null, null, 10);
+            var byName = await projects.ListByNameAsync(actor.Id, actor.RoleCode, project.ProjectCode, null, null, 10, default);
+            var members = await staff.MembersAsync(actor.Id, actor.RoleCode, project.Id, null, null, null, false, 10, null, default);
+            foreach (var result in new[] { byDate, byName })
+            {
+                Assert.Equal(ProjectListStatus.Success, result.Status);
+                Assert.Equal(timestamp, result.Page!.AsOf);
+                if (active)
+                    Assert.Equal(actor.Id, Assert.Single(result.Page.Items).PrimaryProjectManagerUserId);
+                else
+                    Assert.Empty(result.Page.Items);
+            }
+            Assert.Equal(active ? StaffReadStatus.Success : StaffReadStatus.Forbidden, members.Status);
+        }
+    }
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
 
     private Task<ApplicationUser> UserAsync(UserRoleCode role) =>
         sql.CreateUserAsync($"list_{Guid.NewGuid():N}", "Current1!", role);

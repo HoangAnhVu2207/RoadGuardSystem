@@ -16,7 +16,7 @@ public sealed partial class SurveyV2PersistenceService
         async Task Authority(CancellationToken ct)
         {
             await Anh02ReceiptAuthority.LockAsync(_context, command.ActorId, command.ProjectId, ct);
-            var day = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+            var day = VietnamBusinessDate.From(DateTimeOffset.UtcNow);
             if (!await new AnhHuyFactsRepository(_context).IsCurrentActorAsync(command.ActorId, UserRoleCode.ProjectManager, ct) ||
                 !await _context.ProjectMembers.AnyAsync(x => x.ProjectId == command.ProjectId && x.UserId == command.ActorId && x.RoleCode == UserRoleCode.ProjectManager &&
                     x.Status == ProjectMemberStatus.Active && x.ValidFrom <= day && (x.ValidTo == null || x.ValidTo >= day), ct))

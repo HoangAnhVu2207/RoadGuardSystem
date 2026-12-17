@@ -24,7 +24,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         if (command.Admission.CallerRole != UserRoleCode.RepairCrew || task.RepairItemId is null || mode is null)
             return null;
         var actor = command.Admission.CallerId;
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(clock.GetUtcNow());
         var source = await (from item in db.Set<RepairItem>().AsNoTracking()
                             join binding in db.Set<RepairFieldTaskBinding>().AsNoTracking() on item.CurrentBindingId equals (Guid?)binding.Id
                             join obligation in db.Set<RepairObligation>().AsNoTracking() on item.ObligationId equals obligation.Id

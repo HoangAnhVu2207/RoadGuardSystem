@@ -110,7 +110,7 @@ public sealed partial class H6ProtectedNotificationRepository
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1); ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100);
         return ReadAsync(actorId, async (role, token) =>
         {
-            var now = clock.GetUtcNow().ToUniversalTime(); var day = DateOnly.FromDateTime(now.UtcDateTime);
+            var now = clock.GetUtcNow().ToUniversalTime(); var day = VietnamBusinessDate.From(now);
             if (role is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor) ||
                 !await db.Projects.AsNoTracking().AnyAsync(project => project.Id == projectId, token) ||
                 (role != UserRoleCode.Supervisor && !await db.ProjectMembers.AnyAsync(member => member.ProjectId == projectId && member.UserId == actorId && member.RoleCode == role &&

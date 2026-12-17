@@ -28,7 +28,7 @@ public sealed class Anh02AiRepository(RoadGuardDbContext db, IdempotencyOperatio
         if (!await db.Projects.AsNoTracking().AnyAsync(p => p.Id == projectId, ct)) throw new AiRequestException(404, "not_found");
         if (role == UserRoleCode.Supervisor) return;
         var member = await membership.FindByUserAndProjectAsync(actorId, projectId, ct);
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(clock.GetUtcNow());
         if (member is null || member.Status != ProjectMemberStatus.Active || member.RoleCode != role
             || member.ValidFrom > today || (member.ValidTo is { } end && end < today))
             throw new AiRequestException(403, "access_forbidden");

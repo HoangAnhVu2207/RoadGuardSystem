@@ -25,7 +25,7 @@ public sealed class BusinessDutyRepository(RoadGuardDbContext db, IdempotencyOpe
         Guid actor, UserRoleCode role, Guid project, CancellationToken token, bool readOnly = false)
     {
         await Anh02ReceiptAuthority.LockAsync(db, actor, project, token, readOnly);
-        var day = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var day = VietnamBusinessDate.From(time.GetUtcNow());
         return await new AnhHuyFactsRepository(db).IsCurrentActorAsync(actor, role, token) &&
             await db.Projects.AsNoTracking().AnyAsync(x => x.Id == project, token) &&
             (role == UserRoleCode.Supervisor || await db.ProjectMembers.AnyAsync(x => x.ProjectId == project && x.UserId == actor && x.RoleCode == role &&

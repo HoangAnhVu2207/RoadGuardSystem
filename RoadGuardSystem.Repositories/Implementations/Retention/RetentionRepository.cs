@@ -32,7 +32,7 @@ public sealed class RetentionRepository(RoadGuardDbContext context, IdempotencyO
             return;
         }
         if (user.RoleCode != UserRoleCode.ProjectManager || project is null) Reject(403, "access_forbidden");
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(clock.GetUtcNow());
         var membership = await new RoadGuardSystem.Repositories.Projects.ProjectMembershipReadModel(context).FindByUserAndProjectAsync(actor, project!.Value, token);
         if (membership is null || membership.RoleCode != user.RoleCode || membership.Status != ProjectMemberStatus.Active || membership.ValidFrom > today || membership.ValidTo < today) Reject(403, "access_forbidden");
     }

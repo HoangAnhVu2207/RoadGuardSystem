@@ -19,7 +19,7 @@ public sealed class CurrentRepairFactsRepository(RoadGuardDbContext db, TimeProv
     private async Task<CurrentRepairInventory> CaptureCore(Guid actor, Guid project, CurrentRepairFactsQuery filters, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(filters);
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(clock.GetUtcNow());
         var role = await db.Users.AsNoTracking().Where(user => user.Id == actor && user.Status == UserStatus.Active && !user.MustChangePassword &&
             (user.RoleCode == UserRoleCode.ProjectManager || user.RoleCode == UserRoleCode.Supervisor) &&
             db.Roles.Any(value => value.Code == user.RoleCode && value.IsActive)).Select(user => (UserRoleCode?)user.RoleCode).SingleOrDefaultAsync(token);

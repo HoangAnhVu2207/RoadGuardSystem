@@ -15,7 +15,9 @@ public sealed class H6WeeklyReviewSourceAdapter(RoadGuardDbContext db, TimeProvi
     public bool Supports(string sourceKind) => sourceKind is "ReviewObligation" or "ReviewDigest";
 
     public IQueryable<H6SourceScope> ScopeQuery()
-        => db.Set<DeadlineClock>().Where(row => row.Kind == DeadlineClockKind.ProjectManagerReview ||
+    {
+        var day = VietnamBusinessDate.From(clock.GetUtcNow());
+        return db.Set<DeadlineClock>().Where(row => row.Kind == DeadlineClockKind.ProjectManagerReview ||
             row.Kind == DeadlineClockKind.SupervisorInitialApproval || row.Kind == DeadlineClockKind.SupervisorFinalConfirmation)
             .Select(row => new H6SourceScope
             {
@@ -46,13 +48,14 @@ public sealed class H6WeeklyReviewSourceAdapter(RoadGuardDbContext db, TimeProvi
                     (d.RecipientRole == UserRoleCode.Supervisor && member.RoleCode == UserRoleCode.Supervisor ||
                      d.RecipientRole == UserRoleCode.ProjectManager && member.RoleCode == UserRoleCode.ProjectManager) &&
                     member.Status == ProjectMemberStatus.Active &&
-                    member.ValidFrom <= DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime) &&
-                    (member.ValidTo == null || member.ValidTo >= DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime)) &&
+                    member.ValidFrom <= day &&
+                    (member.ValidTo == null || member.ValidTo >= day) &&
                     member.ProjectId == ((from owner in db.Set<ObligationResponsibility>()
                                           where owner.OriginProjectId == d.ProjectId && db.RepairItems.Any(item => item.ObligationId == owner.ObligationId &&
                                               (item.Id == duty.TargetId || db.Set<RepairFieldTaskBinding>().Any(binding => binding.ItemId == item.Id && binding.TaskId == duty.TargetId)))
                                           select (Guid?)owner.CurrentProjectId).FirstOrDefault() ?? d.ProjectId))))
             }));
+    }
 
     public async Task<H6SourceResolution> ResolveAsync(H6DispatchPlan plan, CancellationToken cancellationToken)
     {
@@ -152,7 +155,7 @@ public sealed class H6WeeklyReviewSourceAdapter(RoadGuardDbContext db, TimeProvi
             if (proof.ResponsibleUserId is Guid responsible) currentCandidates.Add(responsible);
             if (proof.ResponsibleIsSupervisor)
             {
-                var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+                var day = VietnamBusinessDate.From(clock.GetUtcNow());
                 var supervisors = await db.ProjectMembers.Where(m => m.ProjectId == (proof.ResponsibilityProjectId ?? digest.ProjectId) &&
                     m.RoleCode == UserRoleCode.Supervisor && m.Status == ProjectMemberStatus.Active &&
                     m.ValidFrom <= day && (m.ValidTo == null || m.ValidTo >= day)).Select(m => m.UserId).Distinct().ToArrayAsync(token);

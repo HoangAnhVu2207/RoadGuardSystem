@@ -17,7 +17,7 @@ public sealed partial class H6ProtectedNotificationRepository
     // never an independent permission grant; legacy null/unknown sources do not become non-project.
     private IQueryable<Notification> Visible(Guid actor, UserRoleCode role, IQueryable<Guid>? projectSelection = null)
     {
-        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var day = VietnamBusinessDate.From(clock.GetUtcNow());
         var projects = role == UserRoleCode.Supervisor ? db.Projects.Select(project => project.Id) : db.ProjectMembers.Where(member => member.UserId == actor && member.RoleCode == role &&
             member.Status == ProjectMemberStatus.Active && member.ValidFrom <= day && (!member.ValidTo.HasValue || member.ValidTo >= day))
             .Select(member => member.ProjectId);

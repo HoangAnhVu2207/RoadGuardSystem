@@ -148,6 +148,7 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         var draft = await Draft(pm, seeded.Tasks, input);
         Assert.Equal(0, await CountHolds(db, seeded.ProjectId));
         var task = seeded.Tasks + "/" + draft.Id;
+        Assert.False((await pm.GetFromJsonAsync<JsonElement>(task)).TryGetProperty("verificationTargets", out _));
         using var stale = await Post(pm, task + "/assign", new CrewTaskAssignInput(seeded.CrewA.Id, Guid.NewGuid()), draft.Tag);
         await AssertProblem(stale, HttpStatusCode.Conflict, "stale_policy");
         Assert.Equal(0, await CountHolds(db, seeded.ProjectId));
@@ -358,44 +359,50 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(CrewTaskRouteTestData.SchemaPath("RC4-BE-B3.captures.sql")));
         var owner = await User(UserRoleCode.Reporter);
         var now = DateTimeOffset.UtcNow;
-        var refs = new List<VerifiedEvidenceReference>();
-        for (var i = 0; i < 2; i++)
-        {
-            var fileId = Guid.NewGuid();
-            var key = $"uploads/{fileId:N}";
-            var hash = CrewPreparationTestClient.Hash(fileId.ToByteArray());
-            var upload = UploadSession.Create(Guid.NewGuid(), fileId, owner.Id, key, "REPORT_PHOTO", "image/jpeg", 16, hash, 1024, now.AddHours(1));
-            db.AddRange(StoredFile.Create(fileId, key, "report.jpg", "image/jpeg", 16, hash, owner.Id, now, null),
-                FileScope.CreatePrivate(Guid.NewGuid(), fileId, owner.Id, now), upload);
-            db.Entry(upload).Property(u => u.Status).CurrentValue = UploadSessionStatus.Verified;
-            await db.SaveChangesAsync();
-            refs.Add(VerifiedEvidenceReference.Create(Guid.NewGuid(), fileId, Convert.ToBase64String(upload.RowVersion), owner.Id,
-                EvidenceCaptureMetadata.Create(now, EvidenceLocationSource.Capture, 10.77m, 106.701m, 6)));
-        }
-        var report = Report.Create(Guid.NewGuid(), owner.Id, "Inspect this point", now, refs);
-        var incident = IncidentCase.CreateUnassigned(Guid.NewGuid(), report.Id, now);
-        incident.AssignProject(seeded.ProjectId, "Location checked", now);
-        db.AddRange(report, incident, new HuyCaseReportLink { Id = Guid.NewGuid(), CaseId = incident.Id, ReportId = report.Id, StartedAt = now });
-        db.Entry(report).Property<long>("Revision").CurrentValue = 1;
-        db.Entry(incident).Property<long>("Revision").CurrentValue = 1;
-        await db.SaveChangesAsync();
         var section = await db.RoadSectionVersions.SingleAsync(s => s.RoadSectionId == seeded.SectionIds[0]);
-        var point = new ReporterVerificationPoint
+        async Task<(Report Report, IncidentCase Case, ReporterVerificationPoint Point)> AddPoint()
         {
-            Id = Guid.NewGuid(),
-            CaseId = incident.Id,
-            ReportId = report.Id,
-            ProjectId = seeded.ProjectId,
-            RoadSectionVersionId = section.Id,
-            EvidenceId = refs[0].EvidenceId,
-            CreatedAt = now,
-            ReportVersion = Convert.ToBase64String(db.Entry(report).Property<byte[]>("RowVersion").CurrentValue!),
-            Latitude = 10.77m,
-            Longitude = 106.701m,
-            AccuracyMeters = 6
-        };
-        db.Add(point);
-        await db.SaveChangesAsync();
+            var refs = new List<VerifiedEvidenceReference>();
+            for (var i = 0; i < 2; i++)
+            {
+                var fileId = Guid.NewGuid();
+                var key = $"uploads/{fileId:N}";
+                var hash = CrewPreparationTestClient.Hash(fileId.ToByteArray());
+                var upload = UploadSession.Create(Guid.NewGuid(), fileId, owner.Id, key, "REPORT_PHOTO", "image/jpeg", 16, hash, 1024, now.AddHours(1));
+                db.AddRange(StoredFile.Create(fileId, key, "report.jpg", "image/jpeg", 16, hash, owner.Id, now, null),
+                    FileScope.CreatePrivate(Guid.NewGuid(), fileId, owner.Id, now), upload);
+                db.Entry(upload).Property(u => u.Status).CurrentValue = UploadSessionStatus.Verified;
+                await db.SaveChangesAsync();
+                refs.Add(VerifiedEvidenceReference.Create(Guid.NewGuid(), fileId, Convert.ToBase64String(upload.RowVersion), owner.Id,
+                    EvidenceCaptureMetadata.Create(now, EvidenceLocationSource.Capture, 10.77m, 106.701m, 6)));
+            }
+            var report = Report.Create(Guid.NewGuid(), owner.Id, "Inspect this point", now, refs);
+            var incident = IncidentCase.CreateUnassigned(Guid.NewGuid(), report.Id, now);
+            incident.AssignProject(seeded.ProjectId, "Location checked", now);
+            db.AddRange(report, incident, new HuyCaseReportLink { Id = Guid.NewGuid(), CaseId = incident.Id, ReportId = report.Id, StartedAt = now });
+            db.Entry(report).Property<long>("Revision").CurrentValue = 1;
+            db.Entry(incident).Property<long>("Revision").CurrentValue = 1;
+            await db.SaveChangesAsync();
+            var point = new ReporterVerificationPoint
+            {
+                Id = Guid.NewGuid(),
+                CaseId = incident.Id,
+                ReportId = report.Id,
+                ProjectId = seeded.ProjectId,
+                RoadSectionVersionId = section.Id,
+                EvidenceId = refs[0].EvidenceId,
+                CreatedAt = now,
+                ReportVersion = Convert.ToBase64String(db.Entry(report).Property<byte[]>("RowVersion").CurrentValue!),
+                Latitude = 10.77m,
+                Longitude = 106.701m,
+                AccuracyMeters = 6
+            };
+            db.Add(point);
+            await db.SaveChangesAsync();
+            return (report, incident, point);
+        }
+
+        var (report, incident, point) = await AddPoint();
         await using var factory = new AuthenticationWebApplicationFactory(fixture.ConnectionString,
             configureTestServices: CrewPreparationTestClient.UseStorage);
         using var pm = await WebCookieTestClient.Login(factory, seeded.Manager.Email!);
@@ -407,8 +414,28 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         Assert.Equal(seeded.RouteId, item.GetProperty("routeId").GetGuid());
         Assert.Equal(section.Id, item.GetProperty("roadSectionVersionId").GetGuid());
         var input = new CrewTaskDraftInput("FIELD", seeded.RouteId, [], [new(point.Id, incident.Id, report.Id, null)], now.AddDays(1));
-        using var wrong = await Post(pm, seeded.Tasks, input with { VerificationTargets = [new(refs[0].EvidenceId, incident.Id, report.Id, null)] });
+        using var wrong = await Post(pm, seeded.Tasks, input with { VerificationTargets = [new(point.EvidenceId, incident.Id, report.Id, null)] });
         await AssertProblem(wrong, HttpStatusCode.UnprocessableEntity, "invalid_scope");
+        // Equal route, deadline and target count must not collapse distinct W19 snapshots.
+        foreach (var additional in new[] { await AddPoint(), await AddPoint() })
+        {
+            CrewTaskTargetInput[] expected = [input.VerificationTargets[0],
+                new(additional.Point.Id, additional.Case.Id, additional.Report.Id, null)];
+            var pair = await Draft(pm, seeded.Tasks, input with { VerificationTargets = expected });
+            using var read = await pm.GetAsync(seeded.Tasks + "/" + pair.Id);
+            var snapshot = await Body(read, HttpStatusCode.OK);
+            Assert.Equal(pair.Tag, Tag(read));
+            Assert.Equal("DRAFT", snapshot.GetProperty("state").GetString());
+            var targets = snapshot.GetProperty("verificationTargets").EnumerateArray().ToArray();
+            Assert.Equal(expected.Length, targets.Length);
+            foreach (var source in expected)
+            {
+                var saved = Assert.Single(targets, t => t.GetProperty("pointId").GetGuid() == source.PointId);
+                Assert.Equal(3, saved.EnumerateObject().Count());
+                Assert.Equal(source.CaseId, saved.GetProperty("caseId").GetGuid());
+                Assert.Equal(source.ReportId, saved.GetProperty("reportId").GetGuid());
+            }
+        }
         var draft = await Draft(pm, seeded.Tasks, input);
         var task = seeded.Tasks + "/" + draft.Id;
         using var first = await Post(pm, task + "/assign", new CrewTaskAssignInput(seeded.CrewA.Id, revision), draft.Tag);
@@ -425,6 +452,7 @@ public sealed partial class CrewTaskAssignmentHttpTests(AuthenticationSqlServerF
         var prepared = await CrewPreparationTestClient.Download(crew, task, assignment, device);
         Assert.Equal(2, prepared.Files.Length);
         var card = await crew.GetFromJsonAsync<JsonElement>(task);
+        Assert.False(card.TryGetProperty("verificationTargets", out _));
         Assert.Equal(1, card.GetProperty("verificationTargetCount").GetInt32());
         using var missingHeader = await crew.GetAsync(task + "/evidence/" + prepared.Files[0].FileId);
         await AssertProblem(missingHeader, HttpStatusCode.Conflict, "assignment_revoked");

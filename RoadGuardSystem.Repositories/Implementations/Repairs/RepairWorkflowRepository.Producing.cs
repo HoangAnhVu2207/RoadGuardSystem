@@ -734,7 +734,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
     }
     private async Task<NotificationAssignmentSnapshot> SnapshotNotificationAssignment(RepairItem item, DateTimeOffset at, bool includeManagers, CancellationToken token)
     {
-        var day = DateOnly.FromDateTime(at.UtcDateTime);
+        var day = VietnamBusinessDate.From(at);
         var managers = includeManagers ? await (from member in db.ProjectMembers
                                                 join user in db.Users on member.UserId equals user.Id
                                                 where member.ProjectId == item.ProjectId && member.RoleCode == UserRoleCode.ProjectManager &&
@@ -776,7 +776,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
         if (role != required) Deny(403, "access_forbidden");
         await Anh02ReceiptAuthority.LockAsync(db, actor, project, token);
         if (!await new AnhHuyFactsRepository(db).IsCurrentActorAsync(actor, role, token)) Deny(403, "access_forbidden");
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(clock.GetUtcNow());
         if (role != UserRoleCode.Supervisor && !await db.ProjectMembers.AnyAsync(row => row.ProjectId == project && row.UserId == actor && row.RoleCode == role &&
             row.Status == ProjectMemberStatus.Active && row.ValidFrom <= today && (row.ValidTo == null || row.ValidTo >= today), token))
             Deny(403, "access_forbidden");

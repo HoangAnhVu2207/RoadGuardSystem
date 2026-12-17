@@ -305,7 +305,7 @@ public sealed partial class RepairSafetyRepository(RoadGuardDbContext db, Idempo
         if (role is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor or UserRoleCode.RepairCrew))
             Deny(403, "access_forbidden");
         await Anh02ReceiptAuthority.LockAsync(db, actor, project, ct);
-        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var day = VietnamBusinessDate.From(clock.GetUtcNow());
         if (!await new AnhHuyFactsRepository(db).IsCurrentActorAsync(actor, role, ct) ||
             (role != UserRoleCode.Supervisor && !await db.ProjectMembers.AsNoTracking().AnyAsync(row => row.ProjectId == project && row.UserId == actor &&
                 row.RoleCode == role && row.Status == ProjectMemberStatus.Active && row.ValidFrom <= day &&

@@ -41,7 +41,7 @@ public sealed class FastTrackReviewNotificationSqlTests(IdentitySqlServerFixture
         var state = await ND01OriginalWindowFixture.Prepare(db, new(source.Pm, source.Crew, source.Supervisor, source.Project, source.Road, source.Route, source.Set, source.Defect));
         using var keys = state.Keys;
         var eventClock = new IntakeClock();
-        var intakeDay = DateOnly.FromDateTime(eventClock.GetUtcNow().UtcDateTime).AddDays(1);
+        var intakeDay = DateOnly.FromDateTime(eventClock.GetUtcNow().UtcDateTime.AddHours(7)).AddDays(1);
         var second = Manager();
         db.Users.Add(second); db.ProjectMembers.Add(new ProjectMember
         {

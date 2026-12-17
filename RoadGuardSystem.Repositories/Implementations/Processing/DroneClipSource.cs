@@ -33,7 +33,7 @@ public sealed class DroneClipSource(RoadGuardDbContext db)
             """).SingleAsync(ct))
             return null;
 
-        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var today = VietnamBusinessDate.From(now);
         var pending = await db.Database.SqlQuery<Pending>($"""
             SELECT TOP (16) c.Id AS ClipId, c.MissionId, m.ProjectId, m.OperatorId, c.LegId, c.Generation,
                 c.VideoFileId, c.VideoSha256, c.TelemetryFileId, c.TelemetrySha256, c.Attempts, m.Snapshot

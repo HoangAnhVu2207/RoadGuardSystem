@@ -126,6 +126,21 @@ public sealed class CrewResultReviewHttpTests(AuthenticationSqlServerFixture sql
             Assert.Equal(original.RootElement.GetProperty("evidenceRefs").GetRawText(),
                 workScope.RootElement.GetProperty("evidence").GetRawText());
 
+        // A Reporter-originated follow-up also stores its parent keys for internal linking.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE dbo.CrewTasks
+            SET WorkScope=JSON_MODIFY(JSON_MODIFY(WorkScope,'$.targets[0].caseId',{Guid.NewGuid().ToString("D")}),
+                '$.targets[0].reportId',{Guid.NewGuid().ToString("D")})
+            WHERE ProjectId={source.Project} AND Id={fieldTask}
+            """);
+        var fieldPath = $"/api/v1/projects/{source.Project:D}/crew-tasks/{fieldTask:D}";
+        Assert.False((await supervisor.GetFromJsonAsync<JsonElement>(fieldPath)).TryGetProperty("verificationTargets", out _));
+        var field = await pm.GetFromJsonAsync<JsonElement>(fieldPath);
+        var sourceTarget = Assert.Single(field.GetProperty("verificationTargets").EnumerateArray());
+        Assert.Equal(2, sourceTarget.EnumerateObject().Count());
+        Assert.Equal(seed.Recheck, sourceTarget.GetProperty("sourceResultId").GetGuid());
+        Assert.Equal(seed.Point, sourceTarget.GetProperty("pointId").GetGuid());
+
         var newItem = Assert.Single(all, item => item.GetProperty("resultId").GetGuid() == seed.NewDefect);
         using var missingSeverity = await ReviewAsync(pm, $"{root}/{seed.NewDefect:D}/review",
             new { decision = "ACCEPT", reason = "Confirmed" }, Guid.NewGuid(), Tag(newItem));

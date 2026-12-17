@@ -12,7 +12,7 @@ public sealed class InspectionTaskReadRepository(RoadGuardDbContext context, Tim
     {
         if (assignedToUserId == Guid.Empty || limit is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(limit));
         filter = (filter ?? new()).Normalize(false);
-        var today = DateOnly.FromDateTime((clock ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From((clock ?? TimeProvider.System).GetUtcNow());
         var rejected = filter.Acceptance == "REJECTED";
         var query = from task in context.FieldInspectionTasks.AsNoTracking()
                     join assignment in context.FieldInspectionAssignments.AsNoTracking() on task.Id equals assignment.FieldInspectionTaskId

@@ -17,7 +17,7 @@ public sealed class RepairEligibilityRepository(RoadGuardDbContext db, TimeProvi
         {
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
             await Anh02ReceiptAuthority.LockAsync(db, query.ActorId, query.ProjectId, token);
-            var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+            var day = VietnamBusinessDate.From(clock.GetUtcNow());
             if (query.Role is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor or UserRoleCode.RepairCrew) ||
                 !await new AnhHuyFactsRepository(db).IsCurrentActorAsync(query.ActorId, query.Role, token) ||
                 (query.Role != UserRoleCode.Supervisor && !await db.ProjectMembers.AsNoTracking().AnyAsync(row => row.ProjectId == query.ProjectId && row.UserId == query.ActorId &&

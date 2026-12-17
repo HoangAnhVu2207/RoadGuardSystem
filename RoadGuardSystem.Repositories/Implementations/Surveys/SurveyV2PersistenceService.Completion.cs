@@ -20,7 +20,7 @@ public sealed partial class SurveyV2PersistenceService
     private async Task GuardCompletionActorAsync(Guid actor, Guid project, CancellationToken token)
     {
         await RoadGuardSystem.Repositories.Idempotency.Anh02ReceiptAuthority.LockAsync(_context, actor, project, token);
-        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+        var today = VietnamBusinessDate.From(DateTimeOffset.UtcNow);
         if (!await _context.Users.AnyAsync(x => x.Id == actor && x.RoleCode == UserRoleCode.ProjectManager && x.Status == UserStatus.Active && !x.MustChangePassword &&
             _context.Roles.Any(r => r.Code == x.RoleCode && r.IsActive), token) ||
             !await _context.ProjectMembers.AnyAsync(x => x.UserId == actor && x.ProjectId == project && x.RoleCode == UserRoleCode.ProjectManager && x.Status == ProjectMemberStatus.Active && x.ValidFrom <= today && (x.ValidTo == null || x.ValidTo >= today), token))

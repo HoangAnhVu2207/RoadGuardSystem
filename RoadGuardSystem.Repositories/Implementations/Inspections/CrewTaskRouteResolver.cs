@@ -169,7 +169,7 @@ public static class CrewTaskRouteResolver
     public static IQueryable<ApplicationUser> EligibleAssignees(RoadGuardDbContext db, Guid projectId, UserRoleCode role,
         DateTimeOffset now)
     {
-        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var today = VietnamBusinessDate.From(now);
         return db.Users.AsNoTracking().Where(user => user.Status == UserStatus.Active &&
             user.RoleCode == role && !user.MustChangePassword &&
             db.Roles.Any(entry => entry.Code == role && entry.IsActive) &&

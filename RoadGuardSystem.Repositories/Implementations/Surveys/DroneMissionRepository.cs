@@ -129,6 +129,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
         {
             if (project is Guid id) await GuardProject(actor, id, token);
             else await GuardActor(actor, token);
+            var today = VietnamBusinessDate.From(clock.GetUtcNow());
             var missions = project is Guid projectId
                 ? db.Database.SqlQuery<Mission>($"SELECT * FROM dbo.DroneMissions WHERE ProjectId={projectId}")
                 : db.Database.SqlQuery<Mission>($"""
@@ -136,7 +137,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
                     WHERE m.OperatorId={actor.Id} AND EXISTS
                     (SELECT 1 FROM dbo.ProjectMembers p WHERE p.UserId={actor.Id} AND p.ProjectId=m.ProjectId
                      AND p.RoleCode={actor.Role.ToDbCode()} AND p.Status={(byte)ProjectMemberStatus.Active}
-                     AND p.ValidFrom<={Today} AND (p.ValidTo IS NULL OR p.ValidTo>={Today}))
+                     AND p.ValidFrom<={today} AND (p.ValidTo IS NULL OR p.ValidTo>={today}))
                     """);
             if (after is Guid cursor) missions = missions.Where(m => m.Id.CompareTo(cursor) > 0);
             var rows = await missions.OrderBy(m => m.Id).Take(limit + 1).ToArrayAsync(token);
@@ -318,7 +319,6 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
 
     private static Snapshot ReadSnapshot(Mission row) => JsonSerializer.Deserialize<Snapshot>(row.Snapshot, Json)
         ?? throw new DroneMissionException(503, "service_unavailable");
-    private DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
     private static string Version(Mission row) => Convert.ToBase64String(row.RowVersion);
     private static bool ValidRange(decimal from, decimal to) => from >= 0 && to > from &&
         to <= 999_999_999_999_999m && decimal.Round(from, 3) == from && decimal.Round(to, 3) == to;

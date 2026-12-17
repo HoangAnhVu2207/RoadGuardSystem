@@ -94,7 +94,7 @@ public sealed partial class OfflineAdmissionValidator : IOfflineFieldAdmissionVa
         await Anh02ReceiptAuthority.LockAsync(_context, caller.CallerId, projectId, cancellationToken);
         if (!await new AnhHuyFactsRepository(_context).IsCurrentActorAsync(caller.CallerId, caller.CallerRole, cancellationToken))
             throw new OfflineAdmissionRejectedException(403, "access_forbidden");
-        var today = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(_clock.GetUtcNow());
         if (!await _context.ProjectMembers.AsNoTracking().AnyAsync(member => member.ProjectId == projectId &&
             member.UserId == caller.CallerId && member.RoleCode == caller.CallerRole &&
             member.Status == ProjectMemberStatus.Active && member.ValidFrom <= today &&

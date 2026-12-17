@@ -28,7 +28,7 @@ internal static class RepairFtEligibility
         DateTimeOffset? authorizationCheckAt = null, bool conditionalOfflineWindow = false)
     {
         var missing = new List<string>();
-        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var day = VietnamBusinessDate.From(clock.GetUtcNow());
         if (!await new AnhHuyFactsRepository(db).IsCurrentActorAsync(binding.CrewId, UserRoleCode.RepairCrew, token) ||
             !await db.ProjectMembers.AsNoTracking().AnyAsync(row => row.ProjectId == item.ProjectId && row.UserId == binding.CrewId &&
                 row.RoleCode == UserRoleCode.RepairCrew && row.Status == ProjectMemberStatus.Active && row.ValidFrom <= day &&

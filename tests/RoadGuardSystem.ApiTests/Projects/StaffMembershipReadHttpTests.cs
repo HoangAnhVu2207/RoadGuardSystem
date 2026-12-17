@@ -14,7 +14,7 @@ namespace RoadGuardSystem.ApiTests.Projects;
 [Collection(AuthenticationApiFixture.Name)]
 public sealed class StaffMembershipReadHttpTests(AuthenticationSqlServerFixture sql)
 {
-    private static DateOnly Today => DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
 
     [Fact]
     public async Task ProjectManagerAddsExistingOperatorOnceAndCannotReuseKeyForAnotherUser()

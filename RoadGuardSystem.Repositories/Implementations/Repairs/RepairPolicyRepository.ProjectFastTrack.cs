@@ -92,7 +92,7 @@ public sealed partial class RepairPolicyRepository
         if (!await new AnhHuyFactsRepository(db).IsCurrentActorAsync(command.ActorId, command.Role, token))
             throw new ProjectPolicyRejection(403, "access_forbidden");
         // Supervisor has global read scope in ProjectScopeGuard. PM needs current project membership.
-        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var day = VietnamBusinessDate.From(clock.GetUtcNow());
         if (!canReadRevision && !await db.ProjectMembers.AnyAsync(row => row.ProjectId == command.ProjectId &&
             row.UserId == command.ActorId && row.RoleCode == command.Role && row.Status == ProjectMemberStatus.Active &&
             row.ValidFrom <= day && (row.ValidTo == null || row.ValidTo >= day), token))

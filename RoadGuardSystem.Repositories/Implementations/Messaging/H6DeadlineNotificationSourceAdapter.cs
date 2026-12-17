@@ -172,7 +172,7 @@ public sealed class H6DeadlineNotificationSourceAdapter(RoadGuardDbContext db, T
             root.TaskId != task.Id || root.ProjectId != sourceClock.ProjectId || task.ProjectId != sourceClock.ProjectId ||
             root.ServerReceivedAt != sourceClock.OriginAt)
             return new("REJECTED", "notification_source_relation_invalid");
-        var day = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var day = VietnamBusinessDate.From(time.GetUtcNow());
         var managers = await db.ProjectMembers.AsNoTracking().Where(row => row.ProjectId == sourceClock.ProjectId &&
             row.RoleCode == UserRoleCode.ProjectManager && row.IsPrimary && row.Status == ProjectMemberStatus.Active &&
             row.ValidFrom <= day && (!row.ValidTo.HasValue || row.ValidTo >= day)).Select(row => row.UserId).Distinct().Take(2).ToArrayAsync(cancellationToken);

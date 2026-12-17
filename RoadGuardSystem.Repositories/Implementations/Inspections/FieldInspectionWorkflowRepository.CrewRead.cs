@@ -120,6 +120,13 @@ public sealed partial class FieldInspectionWorkflowRepository
             case CrewTaskAction.Get:
                 var view = CrewTaskView(task, command.Role);
                 view["defects"] = scope.Defects;
+                if (command.Role == UserRoleCode.ProjectManager && task.Kind == "FIELD")
+                {
+                    // A follow-up can retain its original report privately. Return only the W19 source keys.
+                    view["verificationTargets"] = scope.Targets.Select(t => t.SourceResultId.HasValue
+                        ? (object)new { t.PointId, t.SourceResultId }
+                        : new { t.PointId, t.CaseId, t.ReportId }).ToArray();
+                }
                 if (command.Role == UserRoleCode.RepairCrew)
                     await AddCrewCardCountsAsync([task], [view], ct);
                 if (command.Role != UserRoleCode.RepairCrew)
@@ -208,7 +215,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         IQueryable<CrewTaskRow> query;
         if (inbox)
         {
-            var today = DateOnly.FromDateTime(now.UtcDateTime);
+            var today = VietnamBusinessDate.From(now);
             query = db.Database.SqlQuery<CrewTaskRow>($"""
                 SELECT t.* FROM dbo.CrewTasks t WHERE t.CrewId={command.ActorId}
                     AND t.State IN ('OFFERED','ACCEPTED','SUBMITTED')

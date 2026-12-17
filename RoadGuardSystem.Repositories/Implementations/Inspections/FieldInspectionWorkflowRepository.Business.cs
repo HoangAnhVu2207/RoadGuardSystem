@@ -117,7 +117,7 @@ public sealed partial class FieldInspectionWorkflowRepository
     private async Task GuardCrewAsync(Guid project, Guid crew, CancellationToken token)
     {
         await Anh02ReceiptAuthority.LockAsync(db, crew, project, token);
-        var date = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var date = VietnamBusinessDate.From(clock.GetUtcNow());
         if (!await new AnhHuyFactsRepository(db).IsCurrentActorAsync(crew, UserRoleCode.RepairCrew, token) ||
             !await db.ProjectMembers.AnyAsync(x => x.ProjectId == project && x.UserId == crew && x.RoleCode == UserRoleCode.RepairCrew &&
                 x.Status == ProjectMemberStatus.Active && x.ValidFrom <= date && (x.ValidTo == null || x.ValidTo >= date), token)) Deny(403, "assignee_not_authorized");

@@ -44,7 +44,7 @@ public sealed class StaffReadService(IStaffReadRepository repository, TimeProvid
         if (!DirectoryCursor.TryDecode<DirectoryNamePosition>(cursors, cursor, scope, out var after))
             return new(StaffReadStatus.InvalidInput);
 
-        var rows = await repository.UsersByNameAsync(project, DateOnly.FromDateTime(asOf.UtcDateTime), search,
+        var rows = await repository.UsersByNameAsync(project, VietnamBusinessDate.From(asOf), search,
             selectedRole, selectedStatus, after, limit + 1, token);
         var items = rows.Take(limit).Select(u => new StaffUserResponseDto(u.UserId, u.DisplayName, u.Email, u.PhoneNumber,
             RoleCode(u.Role), u.Status.ToString().ToUpperInvariant())).ToArray();
@@ -70,7 +70,7 @@ public sealed class StaffReadService(IStaffReadRepository repository, TimeProvid
         if (!DirectoryCursor.TryDecode<DirectoryNamePosition>(cursors, cursor, scope, out var after))
             return new(StaffReadStatus.InvalidInput);
 
-        var rows = await repository.OperationsMembersAsync(actor, role, project, DateOnly.FromDateTime(asOf.UtcDateTime),
+        var rows = await repository.OperationsMembersAsync(actor, role, project, VietnamBusinessDate.From(asOf),
             search, selectedRole, after, limit + 1, token);
         var items = rows.Take(limit).Select(m => new ProjectMemberResponseDto(m.MembershipId, m.UserId, m.DisplayName, RoleCode(m.Role),
             m.IsPrimary, m.Status.ToString().ToUpperInvariant(), m.ValidFrom, m.ValidTo, Convert.ToBase64String(m.RowVersion))).ToArray();
@@ -104,7 +104,7 @@ public sealed class StaffReadService(IStaffReadRepository repository, TimeProvid
         if (!ValidQuery(search, filterRole, limit, cursor, binding, out var selectedRole, out var after) ||
             memberStatus == (ProjectMemberStatus)0 || status is not null && !includeHistory)
             return new(StaffReadStatus.InvalidInput);
-        var rows = await repository.MembersAsync(project, DateOnly.FromDateTime(asOf.UtcDateTime), includeHistory,
+        var rows = await repository.MembersAsync(project, VietnamBusinessDate.From(asOf), includeHistory,
             search, selectedRole, memberStatus, after, limit + 1, token);
         var items = rows.Take(limit).Select(m => new ProjectMemberResponseDto(m.MembershipId, m.UserId, m.DisplayName, RoleCode(m.Role),
             m.IsPrimary, m.Status.ToString().ToUpperInvariant(), m.ValidFrom, m.ValidTo, Convert.ToBase64String(m.RowVersion))).ToArray();
@@ -117,7 +117,7 @@ public sealed class StaffReadService(IStaffReadRepository repository, TimeProvid
         var asOf = clock.GetUtcNow();
         var access = await Access(actor, role, project, asOf, token);
         if (access != StaffReadStatus.Success) return new(access);
-        var m = await repository.PrimaryAsync(project, DateOnly.FromDateTime(asOf.UtcDateTime), token);
+        var m = await repository.PrimaryAsync(project, VietnamBusinessDate.From(asOf), token);
         return new(StaffReadStatus.Success, new(m is null ? null :
             new(m.MembershipId, m.UserId, m.DisplayName, m.ValidFrom, m.ValidTo, Convert.ToBase64String(m.RowVersion))));
     }
@@ -162,7 +162,7 @@ public sealed class StaffReadService(IStaffReadRepository repository, TimeProvid
     }
 
     private async Task<StaffReadStatus> Access(Guid actor, UserRoleCode role, Guid? project, DateTimeOffset asOf, CancellationToken token) =>
-        await repository.CheckAccessAsync(actor, role, project, DateOnly.FromDateTime(asOf.UtcDateTime), token) switch
+        await repository.CheckAccessAsync(actor, role, project, VietnamBusinessDate.From(asOf), token) switch
         {
             StaffReadAccess.Allowed => StaffReadStatus.Success,
             StaffReadAccess.ProjectNotFound => StaffReadStatus.NotFound,

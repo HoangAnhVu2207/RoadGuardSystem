@@ -52,7 +52,7 @@ public sealed partial class H6NotificationDispatchRepository
             pinned.Add(RecipientFor(snapshot.SupervisorId, UserRoleCode.Supervisor, "Supervisor"));
             return pinned.ToArray();
         }
-        var day = DateOnly.FromDateTime(now.UtcDateTime);
+        var day = VietnamBusinessDate.From(now);
         var members = db.ProjectMembers.Where(row => row.ProjectId == (proof.ResponsibilityProjectId ?? envelope.ProjectId) && row.Status == ProjectMemberStatus.Active &&
             row.ValidFrom <= day && (!row.ValidTo.HasValue || row.ValidTo >= day));
         var results = new List<Recipient>();
@@ -177,7 +177,7 @@ public sealed partial class H6NotificationDispatchRepository
         if (user is null || user.Status != UserStatus.Active || user.MustChangePassword) return "notification_user_inactive";
         if (expectedRole.HasValue && user.RoleCode != expectedRole || user.RoleCode == UserRoleCode.Unknown ||
             !await db.Roles.AsNoTracking().AnyAsync(row => row.Code == user.RoleCode && row.IsActive, token)) return "notification_role_inactive";
-        var day = DateOnly.FromDateTime(now.UtcDateTime);
+        var day = VietnamBusinessDate.From(now);
         if (!await db.ProjectMembers.AsNoTracking().AnyAsync(row => row.ProjectId == projectId && row.UserId == actor && row.RoleCode == user.RoleCode &&
             row.Status == ProjectMemberStatus.Active && row.ValidFrom <= day && (!row.ValidTo.HasValue || row.ValidTo >= day), token))
             return "notification_membership_lost";

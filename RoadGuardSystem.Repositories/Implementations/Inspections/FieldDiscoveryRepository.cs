@@ -92,7 +92,7 @@ public sealed partial class FieldDiscoveryRepository(RoadGuardDbContext db, Idem
     private static async Task<bool> HasAuthorityAsync(RoadGuardDbContext context, Guid actor, UserRoleCode role,
         Guid project, DateTimeOffset at, CancellationToken token)
     {
-        var today = DateOnly.FromDateTime(at.UtcDateTime);
+        var today = VietnamBusinessDate.From(at);
         return await new AnhHuyFactsRepository(context).IsCurrentActorAsync(actor, role, token) &&
             await context.ProjectMembers.AsNoTracking().AnyAsync(row => row.ProjectId == project && row.UserId == actor &&
                 row.RoleCode == role && row.Status == ProjectMemberStatus.Active && row.ValidFrom <= today &&

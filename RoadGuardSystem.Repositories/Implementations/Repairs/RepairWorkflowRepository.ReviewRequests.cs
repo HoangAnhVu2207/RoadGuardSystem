@@ -88,7 +88,7 @@ public sealed partial class RepairWorkflowRepository
         if (role is not (UserRoleCode.ProjectManager or UserRoleCode.RepairCrew)) Deny(403, "access_forbidden");
         await Anh02ReceiptAuthority.LockAsync(db, actor, project, token);
         if (!await new AnhHuyFactsRepository(db).IsCurrentActorAsync(actor, role, token)) Deny(403, "access_forbidden");
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(clock.GetUtcNow());
         if (!await db.ProjectMembers.AsNoTracking().AnyAsync(row => row.ProjectId == project && row.UserId == actor &&
             row.RoleCode == role && row.Status == ProjectMemberStatus.Active && row.ValidFrom <= today &&
             (row.ValidTo == null || row.ValidTo >= today), token)) Deny(403, "access_forbidden");

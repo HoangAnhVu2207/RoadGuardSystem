@@ -60,7 +60,7 @@ public sealed partial class OfflineAdmissionValidator
         if (!known) return null;
 
         await MultipartReceiptAuthority.LockAsync(_context, actor, project, token);
-        var today = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(_clock.GetUtcNow());
         if (role != UserRoleCode.RepairCrew || !await new AnhHuyFactsRepository(_context).IsCurrentActorAsync(actor, role, token) ||
             !await _context.ProjectMembers.AnyAsync(m => m.ProjectId == project && m.UserId == actor &&
                 m.RoleCode == role && m.Status == ProjectMemberStatus.Active && m.ValidFrom <= today &&

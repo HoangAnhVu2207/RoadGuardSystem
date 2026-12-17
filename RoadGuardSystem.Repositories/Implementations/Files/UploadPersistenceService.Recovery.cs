@@ -44,7 +44,7 @@ public sealed partial class UploadPersistenceService
         if (user.RoleCode != UserRoleCode.Supervisor)
         {
             var membership = await new RoadGuardSystem.Repositories.Projects.ProjectMembershipReadModel(_context).FindByUserAndProjectAsync(actor, project, token);
-            var today = DateOnly.FromDateTime(_fieldClock.GetUtcNow().UtcDateTime);
+            var today = VietnamBusinessDate.From(_fieldClock.GetUtcNow());
             if (membership is null || membership.Status != ProjectMemberStatus.Active || membership.RoleCode != user.RoleCode || membership.ValidFrom > today || membership.ValidTo < today)
                 throw new UploadNotFoundException();
         }

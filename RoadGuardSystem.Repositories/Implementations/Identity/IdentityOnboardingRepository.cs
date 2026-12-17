@@ -468,7 +468,7 @@ public sealed class IdentityOnboardingRepository : IIdentityOnboardingRepository
             UserId = user.Id,
             RoleCode = user.RoleCode,
             IsPrimary = false,
-            ValidFrom = DateOnly.FromDateTime(now.UtcDateTime),
+            ValidFrom = VietnamBusinessDate.From(now),
             Status = ProjectMemberStatus.Active
         }));
         _context.IdempotencyRecords.Add(IdempotencyRecord.Create(

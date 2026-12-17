@@ -22,7 +22,7 @@ public sealed partial class OperationsRepository(RoadGuardDbContext db, TimeProv
             var projects = db.Projects.AsNoTracking();
             if (role == UserRoleCode.ProjectManager)
             {
-                var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+                var today = VietnamBusinessDate.From(clock.GetUtcNow());
                 projects = projects.Where(project => db.ProjectMembers.Any(member =>
                     member.ProjectId == project.Id && member.UserId == actor && member.RoleCode == role &&
                     member.Status == ProjectMemberStatus.Active && member.ValidFrom <= today &&

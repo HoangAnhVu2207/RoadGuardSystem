@@ -8,7 +8,7 @@ public sealed partial class ExportRepository
 {
     public async Task<bool> HasCurrentProjectMembershipAsync(Guid actorId, Guid projectId, CancellationToken ct)
     {
-        var today = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(_clock.GetUtcNow());
         return await _db.ProjectMembers.AsNoTracking().AnyAsync(member => member.UserId == actorId &&
             member.ProjectId == projectId && member.Status == ProjectMemberStatus.Active &&
             _db.Users.Any(user => user.Id == actorId && user.RoleCode == member.RoleCode) &&
@@ -53,7 +53,7 @@ public sealed partial class ExportRepository
         var privateRepair = repairRefs.Length != 0 || query.HasAvailableRepairMetric;
         // Legacy general reports keep their existing scope; private source inventory is independently protected.
         if (!privateRepair && caseFacts is null) return true;
-        var today = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(_clock.GetUtcNow());
         if (!await _db.Projects.AsNoTracking().AnyAsync(project => project.Id == projectId, ct) ||
             !await _db.Users.AsNoTracking().AnyAsync(user => user.Id == actorId &&
             user.Status == UserStatus.Active && !user.MustChangePassword &&

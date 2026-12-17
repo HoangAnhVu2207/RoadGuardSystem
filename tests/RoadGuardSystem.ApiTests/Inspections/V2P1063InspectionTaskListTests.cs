@@ -153,7 +153,7 @@ public sealed class V2P1063InspectionTaskListTests
         await using (var db = _sql.CreateDbContext())
         {
             var membership = await db.ProjectMembers.SingleAsync(x => x.ProjectId == task.ProjectId && x.UserId == crew.Id);
-            var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+            var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime.AddHours(7));
             if (change == "revoked") membership.Status = ProjectMemberStatus.Ended;
             if (change == "expired") membership.ValidTo = today.AddDays(-1);
             if (change == "future") membership.ValidFrom = today.AddDays(1);

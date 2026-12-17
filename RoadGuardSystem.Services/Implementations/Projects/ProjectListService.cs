@@ -26,7 +26,7 @@ public sealed class ProjectListService(IProjectListRepository repository, TimePr
             return new(ProjectListStatus.InvalidInput);
 
         var asOf = clock.GetUtcNow();
-        var rows = await repository.ListAsync(actorUserId, actorRole, DateOnly.FromDateTime(asOf.UtcDateTime),
+        var rows = await repository.ListAsync(actorUserId, actorRole, VietnamBusinessDate.From(asOf),
             search, projectStatus, afterCreatedAt, afterId, limit + 1, cancellationToken);
         var items = rows.Take(limit).Select(ToItem).ToArray();
         var next = rows.Count > limit
@@ -51,7 +51,7 @@ public sealed class ProjectListService(IProjectListRepository repository, TimePr
             cursors is null || !DirectoryCursor.TryDecode<DirectoryNamePosition>(cursors, cursor, scope, out var after))
             return new(ProjectListStatus.InvalidInput);
 
-        var rows = await repository.ListByNameAsync(actorUserId, actorRole, DateOnly.FromDateTime(asOf.UtcDateTime),
+        var rows = await repository.ListByNameAsync(actorUserId, actorRole, VietnamBusinessDate.From(asOf),
             search, projectStatus, after, limit + 1, cancellationToken);
         var next = rows.Count > limit
             ? DirectoryCursor.Encode(cursors, new DirectoryNamePosition(rows[limit - 1].Name, rows[limit - 1].ProjectId), scope)

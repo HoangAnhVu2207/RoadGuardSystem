@@ -48,7 +48,7 @@ public sealed class PrimaryProjectManagerService : IPrimaryProjectManagerService
         }
 
         var replay = await _repository.HasReplayAsync(actorUserId, projectId, command.OperationId.ToString("N"), cancellationToken);
-        var currentDate = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+        var currentDate = VietnamBusinessDate.From(_timeProvider.GetUtcNow());
         if (!replay && command.EffectiveFrom != currentDate)
         {
             return new(PrimaryProjectManagerReassignmentStatus.InvalidInput);

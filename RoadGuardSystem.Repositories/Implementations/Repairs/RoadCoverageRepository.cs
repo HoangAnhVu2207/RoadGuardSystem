@@ -22,7 +22,7 @@ public sealed class RoadCoverageRepository(RoadGuardDbContext db, TimeProvider c
     private async Task Authority(Guid actor, UserRoleCode role, Guid project, bool write, CancellationToken token)
     {
         await Anh02ReceiptAuthority.LockAsync(db, actor, project, token);
-        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var day = VietnamBusinessDate.From(clock.GetUtcNow());
         if (role is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor) || write && role != UserRoleCode.Supervisor ||
             !await new AnhHuyFactsRepository(db).IsCurrentActorAsync(actor, role, token) ||
             (role != UserRoleCode.Supervisor && !await db.ProjectMembers.AsNoTracking().AnyAsync(row => row.ProjectId == project && row.UserId == actor &&

@@ -52,7 +52,7 @@ public sealed class WebCoordinationRepository(RoadGuardDbContext db, Idempotency
         if (role is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor) ||
             !await new AnhHuyFactsRepository(db).IsCurrentActorAsync(actor, role, token)) return false;
         if (role == UserRoleCode.Supervisor) return true;
-        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var day = VietnamBusinessDate.From(clock.GetUtcNow());
         var allowed = await db.ProjectMembers.AsNoTracking().Where(row => projects.Contains(row.ProjectId) && row.UserId == actor &&
             row.RoleCode == role && row.Status == ProjectMemberStatus.Active && row.ValidFrom <= day &&
             (row.ValidTo == null || row.ValidTo >= day)).Select(row => row.ProjectId).Distinct().ToArrayAsync(token);
@@ -108,7 +108,7 @@ public sealed class WebCoordinationRepository(RoadGuardDbContext db, Idempotency
 
     public async Task<ProjectContact[]> ContactsAsync(Guid project, Guid? after, int take, CancellationToken token)
     {
-        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var day = VietnamBusinessDate.From(clock.GetUtcNow());
         var rows = await (from member in db.ProjectMembers.AsNoTracking()
                           join user in db.Users.AsNoTracking() on member.UserId equals user.Id
                           where member.ProjectId == project && member.Status == ProjectMemberStatus.Active && user.RoleCode == member.RoleCode && user.RoleCode != UserRoleCode.Reporter &&

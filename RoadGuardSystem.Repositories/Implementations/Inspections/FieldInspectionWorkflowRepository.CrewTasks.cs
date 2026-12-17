@@ -164,7 +164,7 @@ public sealed partial class FieldInspectionWorkflowRepository
 
         if (command.ProjectId is Guid project)
         {
-            var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+            var today = VietnamBusinessDate.From(clock.GetUtcNow());
             if (command.Role != UserRoleCode.Supervisor && !await db.ProjectMembers.AnyAsync(x => x.ProjectId == project &&
                 x.UserId == command.ActorId && x.RoleCode == command.Role && x.Status == ProjectMemberStatus.Active &&
                 x.ValidFrom <= today && (x.ValidTo == null || x.ValidTo >= today), ct))

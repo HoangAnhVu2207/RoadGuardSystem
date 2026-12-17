@@ -30,7 +30,7 @@ public static class TrainingLabelPolicy
     }
     public static void Authorize(UserSecurityState actor, EffectiveProjectMembership? membership, Guid project, DateTimeOffset now)
     {
-        var date = DateOnly.FromDateTime(now.UtcDateTime);
+        var date = VietnamBusinessDate.From(now);
         if (actor.Status != UserStatus.Active || actor.RoleCode != UserRoleCode.ProjectManager || actor.MustChangePassword ||
             membership is null || membership.UserId != actor.Id || membership.ProjectId != project || membership.RoleCode != UserRoleCode.ProjectManager ||
             membership.Status != ProjectMemberStatus.Active || membership.ValidFrom > date || membership.ValidTo < date)

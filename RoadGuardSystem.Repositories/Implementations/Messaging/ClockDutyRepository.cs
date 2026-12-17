@@ -78,7 +78,7 @@ public sealed class ClockDutyRepository(RoadGuardDbContext db, IdempotencyOperat
                     Guid? previousActor = previous.ResponsibleUserId;
                     if (previous.ResponsibleIsSupervisor)
                     {
-                        var day = DateOnly.FromDateTime(now.UtcDateTime);
+                        var day = VietnamBusinessDate.From(now);
                         var candidates = await db.ProjectMembers.Where(m => m.ProjectId == c.ProjectId && m.RoleCode == UserRoleCode.Supervisor &&
                             m.Status == ProjectMemberStatus.Active && m.ValidFrom <= day && (m.ValidTo == null || m.ValidTo >= day) &&
                             db.Users.Any(u => u.Id == m.UserId && u.RoleCode == UserRoleCode.Supervisor && u.Status == UserStatus.Active && !u.MustChangePassword))

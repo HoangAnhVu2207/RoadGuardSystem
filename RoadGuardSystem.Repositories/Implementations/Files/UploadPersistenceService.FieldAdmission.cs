@@ -77,7 +77,7 @@ public sealed partial class UploadPersistenceService
         await MultipartReceiptAuthority.LockAsync(_context, actor, project, token);
         var user = await _context.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == actor, token);
         if (user is null || !await new RoadGuardSystem.Repositories.Integration.AnhHuyFactsRepository(_context).IsCurrentActorAsync(actor, user.RoleCode, token)) throw new UploadNotFoundException();
-        var today = DateOnly.FromDateTime(_fieldClock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(_fieldClock.GetUtcNow());
         if (user.RoleCode != UserRoleCode.Supervisor && !await _context.ProjectMembers.AnyAsync(x => x.ProjectId == project && x.UserId == actor && x.RoleCode == user.RoleCode &&
             x.Status == ProjectMemberStatus.Active && x.ValidFrom <= today && (x.ValidTo == null || x.ValidTo >= today), token)) throw new UploadNotFoundException();
         if (task is not Guid id) throw new UploadNotFoundException();

@@ -70,7 +70,7 @@ internal static class FastTrackOfflineReviewSource
                 !FastTrackOfflineAdmissionWindow.Contains(from, to, start.ServerReceivedAt, finish.ServerReceivedAt, start.ClaimedAt, finish.ClaimedAt))
                 return new("fast_track_offline_original_window_conflict");
         }
-        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var day = VietnamBusinessDate.From(clock.GetUtcNow());
         if (!await new AnhHuyFactsRepository(db).IsCurrentActorAsync(binding.CrewId, UserRoleCode.RepairCrew, token) ||
             !await db.ProjectMembers.AsNoTracking().AnyAsync(x => x.ProjectId == item.ProjectId && x.UserId == binding.CrewId &&
                 x.RoleCode == UserRoleCode.RepairCrew && x.Status == ProjectMemberStatus.Active && x.ValidFrom <= day && (x.ValidTo == null || x.ValidTo >= day), token))

@@ -26,7 +26,7 @@ public sealed partial class RepairPolicyRepository(RoadGuardDbContext db, Idempo
             async Task Guard(CancellationToken token)
             {
                 await Anh02ReceiptAuthority.LockAsync(db, command.ActorId, command.ProjectId, token);
-                var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+                var day = VietnamBusinessDate.From(clock.GetUtcNow());
                 if (!await new AnhHuyFactsRepository(db).IsCurrentActorAsync(command.ActorId, command.Role, token) ||
                     !await db.ProjectMembers.AsNoTracking().AnyAsync(row => row.ProjectId == command.ProjectId &&
                         row.UserId == command.ActorId && row.RoleCode == command.Role && row.Status == ProjectMemberStatus.Active &&

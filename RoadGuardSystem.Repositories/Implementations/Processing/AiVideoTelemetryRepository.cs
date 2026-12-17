@@ -137,7 +137,7 @@ public sealed class AiVideoTelemetryRepository(RoadGuardDbContext db, TimeProvid
             !await db.Users.AsNoTracking().AnyAsync(x => x.Id == actorId && x.RoleCode == role && x.Status == UserStatus.Active && !x.MustChangePassword, ct) ||
             !await db.Roles.AsNoTracking().AnyAsync(x => x.Code == role && x.IsActive, ct)) throw new AiRequestException(403, "access_forbidden");
         if (role == UserRoleCode.Supervisor) return;
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(clock.GetUtcNow());
         if (!await db.ProjectMembers.AsNoTracking().AnyAsync(x => x.ProjectId == projectId && x.UserId == actorId && x.RoleCode == role &&
             x.Status == ProjectMemberStatus.Active && x.ValidFrom <= today && (x.ValidTo == null || x.ValidTo >= today), ct)) throw new AiRequestException(403, "access_forbidden");
         if (role == UserRoleCode.ProjectManager) return;

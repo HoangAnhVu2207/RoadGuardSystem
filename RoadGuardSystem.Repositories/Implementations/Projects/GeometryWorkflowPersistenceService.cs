@@ -544,7 +544,7 @@ public sealed class GeometryWorkflowPersistenceService(RoadGuardDbContext db, Id
         if (c.Action is "confirm" or "reject" ? user.RoleCode != UserRoleCode.Supervisor : !read ? user.RoleCode != UserRoleCode.ProjectManager : user.RoleCode is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor or UserRoleCode.DroneOperator)) Reject(403, "access_forbidden");
         if (user.RoleCode != UserRoleCode.Supervisor)
         {
-            var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+            var today = VietnamBusinessDate.From(clock.GetUtcNow());
             if (!await db.ProjectMembers.AsNoTracking().AnyAsync(x => x.ProjectId == c.ProjectId && x.UserId == c.ActorId && x.RoleCode == user.RoleCode && x.Status == ProjectMemberStatus.Active && x.ValidFrom <= today && (x.ValidTo == null || x.ValidTo >= today), ct)) Reject(403, "access_forbidden");
         }
         if (user.RoleCode == UserRoleCode.DroneOperator && (c.Action != "package" || c.RouteVersionId is not Guid route || c.SetId is not Guid set || !await CanReadAssignedGeometryAsync(c.ActorId, c.ProjectId, route, set, ct))) Reject(403, "access_forbidden");

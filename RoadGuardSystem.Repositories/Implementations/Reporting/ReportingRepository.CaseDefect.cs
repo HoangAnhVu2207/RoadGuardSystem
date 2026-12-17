@@ -21,7 +21,7 @@ public sealed partial class ReportingRepository
         ArgumentNullException.ThrowIfNull(filters);
         if (role is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor))
             throw new UnauthorizedAccessException("Only project PM or Supervisor dossier readers are supported.");
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = VietnamBusinessDate.From(DateTimeOffset.UtcNow);
         var authorized = await db.Projects.AsNoTracking().AnyAsync(p => p.Id == projectId, cancellationToken)
             && await db.Users.AsNoTracking().AnyAsync(u =>
             u.Id == actorId && u.Status == UserStatus.Active && u.RoleCode == role && !u.MustChangePassword &&

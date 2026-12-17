@@ -36,7 +36,7 @@ public sealed class ProjectScopeGuard : IProjectScopeGuard
             userId,
             projectId,
             cancellationToken);
-        var today = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(_timeProvider.GetUtcNow());
         return membership is not null && membership.Status == ProjectMemberStatus.Active &&
                membership.RoleCode == authoritativeRole &&
                membership.ValidFrom <= today && (membership.ValidTo is null || membership.ValidTo >= today)

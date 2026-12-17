@@ -95,7 +95,7 @@ public sealed partial class ProjectLifecycleRepository(RoadGuardDbContext db, Ti
 
     private async Task<ProjectLifecycleFacts?> ReadCore(Guid actor, Guid project, CancellationToken token)
     {
-        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var day = VietnamBusinessDate.From(clock.GetUtcNow());
         var role = await db.Users.AsNoTracking().Where(row => row.Id == actor && row.Status == UserStatus.Active && !row.MustChangePassword &&
             (row.RoleCode == UserRoleCode.ProjectManager || row.RoleCode == UserRoleCode.Supervisor) &&
             db.Roles.Any(value => value.Code == row.RoleCode && value.IsActive)).Select(row => (UserRoleCode?)row.RoleCode).SingleOrDefaultAsync(token);

@@ -77,7 +77,7 @@ public sealed partial class H6NotificationDispatchRepository
                         Guid?[] recipients;
                         if (proof.ResponsibleIsSupervisor)
                         {
-                            var day = DateOnly.FromDateTime(now.UtcDateTime);
+                            var day = VietnamBusinessDate.From(now);
                             var supervisors = await db.ProjectMembers.Where(m => m.ProjectId == (proof.ResponsibilityProjectId ?? project.Key) && m.RoleCode == role &&
                                 m.Status == ProjectMemberStatus.Active && m.ValidFrom <= day && (m.ValidTo == null || m.ValidTo >= day))
                                 .Select(m => m.UserId).Distinct().ToArrayAsync(cancellationToken);

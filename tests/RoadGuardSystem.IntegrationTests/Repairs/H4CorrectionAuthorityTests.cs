@@ -221,7 +221,7 @@ public sealed partial class H4CorrectionAuthorityTests : IAsyncLifetime
     {
         await using var db = Db(); var facts = await Seed(db, RepairMode.FastTrack, UserRoleCode.ProjectManager);
         var member = await db.ProjectMembers.SingleAsync(row => row.Id == facts.Membership);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         if (future) member.ValidFrom = today.AddDays(1); else member.ValidTo = today.AddDays(-1);
         await db.SaveChangesAsync(); db.ChangeTracker.Clear();
         Assert.Equal(403, (await Repository(db).CorrectAsync(Command(facts), CancellationToken.None)).Status);

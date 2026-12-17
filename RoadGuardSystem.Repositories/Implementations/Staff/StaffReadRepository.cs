@@ -166,7 +166,7 @@ public sealed class StaffReadRepository(RoadGuardDbContext db, IdempotencyOperat
                     var resource = $"project-member:{project:N}:{user:N}";
                     await db.Database.ExecuteSqlInterpolatedAsync($"DECLARE @result int; EXEC @result = sp_getapplock @Resource={resource}, @LockMode='Exclusive', @LockOwner='Transaction'; IF @result < 0 THROW 51000, 'Membership lock unavailable', 1;", ct);
                     await CheckWriteAccessAsync(actor, project, ct);
-                    var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+                    var day = VietnamBusinessDate.From(clock.GetUtcNow());
                     var target = await db.Users.AsNoTracking().Where(u => u.Id == user)
                         .Select(u => new { u.DisplayName, u.RoleCode, u.Status, u.MustChangePassword }).SingleOrDefaultAsync(ct);
                     if (target is null || target.Status != UserStatus.Active || target.MustChangePassword ||
@@ -207,7 +207,7 @@ public sealed class StaffReadRepository(RoadGuardDbContext db, IdempotencyOperat
 
     private async Task CheckWriteAccessAsync(Guid actor, Guid project, CancellationToken token)
     {
-        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var day = VietnamBusinessDate.From(clock.GetUtcNow());
         if (!await db.Users.AnyAsync(u => u.Id == actor && u.RoleCode == UserRoleCode.ProjectManager &&
             u.Status == UserStatus.Active && !u.MustChangePassword &&
             db.Roles.Any(r => r.Code == u.RoleCode && r.IsActive), token))

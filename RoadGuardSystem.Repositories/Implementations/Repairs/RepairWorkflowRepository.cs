@@ -222,7 +222,7 @@ public sealed partial class RepairWorkflowRepository(RoadGuardDbContext db, Idem
         if (role is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor)) Deny(403, "access_forbidden");
         await Anh02ReceiptAuthority.LockAsync(db, actor, project, token);
         if (!await new AnhHuyFactsRepository(db).IsCurrentActorAsync(actor, role, token)) Deny(403, "access_forbidden");
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var today = VietnamBusinessDate.From(clock.GetUtcNow());
         Guid? member = role == UserRoleCode.Supervisor ? null : await db.ProjectMembers.AsNoTracking().Where(row => row.ProjectId == project && row.UserId == actor &&
             row.RoleCode == role && row.Status == ProjectMemberStatus.Active && row.ValidFrom <= today &&
             (row.ValidTo == null || row.ValidTo >= today)).OrderBy(row => row.Id).Select(row => (Guid?)row.Id).FirstOrDefaultAsync(token);

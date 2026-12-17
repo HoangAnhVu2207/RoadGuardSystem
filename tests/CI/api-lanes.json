@@ -1973,7 +1973,7 @@
         "RoadGuardSystem.ApiTests.Processing.ProcessingJobCommandBoundaryAcceptanceTests.GenuineProcessingJobCommandPreservesWireReplayAndAuthority",
         "RoadGuardSystem.ApiTests.Processing.ProcessingJobReadInputAcceptanceTests.ExactJobReadRejectsUnknownZeroAndMalformedIdentifiersWithoutBusinessWrites",
         "RoadGuardSystem.ApiTests.Processing.ProcessingSchemaBoundaryAcceptanceTests.ExactProcessingSchemasRejectUndeclaredInput",
-        "RoadGuardSystem.ApiTests.Processing.ValidationRunBoundaryAcceptanceTests.Pm13ValidationCatalogIsScopedAndBounded",
+        "RoadGuardSystem.ApiTests.Processing.ValidationRunInputAcceptanceTests.Pm13ValidationCatalogIsScopedAndBounded",
         "RoadGuardSystem.ApiTests.Processing.ValidationRunBoundaryAcceptanceTests.FrozenValidationSchemaRejectsUnknownMembersAndOversizedKey(boundary: \"header\")",
         "RoadGuardSystem.ApiTests.Processing.ValidationRunBoundaryAcceptanceTests.FrozenValidationSchemaRejectsUnknownMembersAndOversizedKey(boundary: \"pair\")",
         "RoadGuardSystem.ApiTests.Processing.ValidationRunBoundaryAcceptanceTests.FrozenValidationSchemaRejectsUnknownMembersAndOversizedKey(boundary: \"root\")",

@@ -2059,6 +2059,7 @@
         "RoadGuardSystem.ApiTests.Inspections.CrewResultReviewHttpTests",
         "RoadGuardSystem.ApiTests.Inspections.CrewTaskAssignmentHttpTests",
         "RoadGuardSystem.ApiTests.Inspections.OperationsHttpTests",
+        "RoadGuardSystem.ApiTests.Inspections.PortfolioMapsHttpTests",
         "RoadGuardSystem.ApiTests.Repairs.B5NormalPlanDispatchHttpTests",
         "RoadGuardSystem.ApiTests.Repairs.ProjectFastTrackPolicyHttpTests"
       ],
@@ -2219,7 +2220,8 @@
         "RoadGuardSystem.ApiTests.Inspections.CrewTaskAssignmentHttpTests.PM11OfferReturnsChangedDefectsAndPreservesDraftWithoutAssignment",
         "RoadGuardSystem.ApiTests.Inspections.CrewTaskAssignmentHttpTests.PM11LegacyMeasurementDraftStaysReadableAndRequiresNewDraftBeforeOffer",
         "RoadGuardSystem.ApiTests.Inspections.CrewTaskAssignmentHttpTests.PM11PendingReviewBlocksDuplicateMeasurementButExplicitReverificationIsEligible",
-        "RoadGuardSystem.ApiTests.Inspections.OperationsHttpTests.WebOperationsSearchPagesAndPortfolioUseAuthorizedStoredFacts"
+        "RoadGuardSystem.ApiTests.Inspections.OperationsHttpTests.WebOperationsSearchPagesAndPortfolioUseAuthorizedStoredFacts",
+        "RoadGuardSystem.ApiTests.Inspections.PortfolioMapsHttpTests.PortfolioMapsFilterBeforePagingKeepCoordinatesAndBindViewport"
       ]
     },
     {

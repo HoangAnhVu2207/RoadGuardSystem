@@ -34,7 +34,8 @@ public sealed record OwnReportDto(Guid Id, string Description, DateTimeOffset Cr
     IReadOnlyList<OwnReportEvidenceDto> Evidence, string RoutingStatus,
     IReadOnlyList<OwnReportUpdateDto> PublicUpdates, IReadOnlyList<OwnReportSupplementDto> Supplements,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] OwnReportRepairProgressDto? RepairProgress = null,
-    string PublicStatus = "PROCESSING", IReadOnlyList<Guid>? AfterPhotoIds = null, string? ReportCode = null)
+    string PublicStatus = "PROCESSING", IReadOnlyList<Guid>? AfterPhotoIds = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReportCode = null)
 {
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
     public static implicit operator global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Reports.OwnReportFact?(OwnReportDto? value)

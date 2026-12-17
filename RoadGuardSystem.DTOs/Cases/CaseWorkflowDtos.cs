@@ -17,7 +17,8 @@ public sealed record CasePublicationDto(IReadOnlyList<Guid>? ReportIds, IReadOnl
     string? RepairProgressStatus = null);
 public sealed record InternalCaseDto(Guid Id, Guid? ProjectId, string Status, string Version,
     IReadOnlyList<Guid> ReportIds, IReadOnlyList<Guid> DefectIds, string? VerificationMethod, string WarrantyRouting,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CaseConclusionViewDto? Conclusion, DateTimeOffset CreatedAt, string? CaseCode = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CaseConclusionViewDto? Conclusion, DateTimeOffset CreatedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CaseCode = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Routing.RoutingDispositionView? RoutingDisposition { get; init; }

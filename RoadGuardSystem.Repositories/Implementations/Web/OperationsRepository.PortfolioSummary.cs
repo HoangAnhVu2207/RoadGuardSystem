@@ -16,7 +16,7 @@ public sealed partial class OperationsRepository
     private sealed record MapRow(Guid ProjectId, Guid RouteId, string GeometryVersion, string StartJson, string SectionIds);
     private sealed record PmRow(Guid ProjectId, long VerifiedDefects, long PendingResults, long AcceptedCrews, long SubmittedCrews);
 
-    public async Task<OperationsSummary> SummaryAsync(OperationsScope scope, DateTimeOffset? from, DateTimeOffset? to,
+    public async Task<OperationsSummary> SummaryAsync(OperationsScope scope, DateTimeOffset? from, DateTimeOffset? until,
         CancellationToken token)
     {
         var pm = scope.Role == UserRoleCode.ProjectManager;
@@ -31,7 +31,7 @@ public sealed partial class OperationsRepository
                     managers.Sum(r => r.AcceptedCrews), managers.Sum(r => r.SubmittedCrews),
                     managers.Sum(r => r.Missions), managers.Sum(r => r.CompleteMissions)) : null,
                 pm ? null : new(supervisors.Sum(r => r.PendingApproval), supervisors.Sum(r => r.NewPlans),
-                    supervisors.Sum(r => r.ResubmittedPlans), supervisors.Sum(r => r.PendingAcceptance))), rows, from, to);
+                    supervisors.Sum(r => r.ResubmittedPlans), supervisors.Sum(r => r.PendingAcceptance))), rows, from, until);
         }
 
         if (scope.ProjectIds.Length == 0) return Summary([]);
@@ -67,7 +67,7 @@ public sealed partial class OperationsRepository
         // Reuse the same current-revision and acceptance predicates as the drill-down.
         var packages = (await PackageRows(scope, new()).Where(r => pm ? r.State == "RETURNED" : r.WaitingFor == "SUPERVISOR")
             .Select(r => new { r.ProjectId, r.State, r.Revision }).ToArrayAsync(token)).ToLookup(r => r.ProjectId);
-        var managerCounts = pm ? await ManagerCountsAsync(scope, from, to, token) : null;
+        var managerCounts = pm ? await ManagerCountsAsync(scope, from, until, token) : null;
         return Summary(totals.Select(row =>
         {
             var id = row.ProjectId;
@@ -82,7 +82,7 @@ public sealed partial class OperationsRepository
     }
 
     private async Task<Dictionary<Guid, OperationsPmCounts>> ManagerCountsAsync(OperationsScope scope,
-        DateTimeOffset? from, DateTimeOffset? to, CancellationToken token)
+        DateTimeOffset? from, DateTimeOffset? until, CancellationToken token)
     {
         await RequireTablesAsync(token, "ReporterVerificationPoints", "DroneMissions", "DroneMissionClips",
             "DroneStripConfirmations", "DroneSupplementRequests");
@@ -109,12 +109,12 @@ public sealed partial class OperationsRepository
                 FROM (
                     SELECT MIN(CASE WHEN t.State IN ('SUBMITTED','COMPLETED') THEN 1 ELSE 0 END) AS Done
                     FROM dbo.CrewTasks t WHERE t.ProjectId=p.Id AND t.AcceptedAt IS NOT NULL
-                        AND ({from} IS NULL OR t.AssignedAt>={from}) AND ({to} IS NULL OR t.AssignedAt<{to})
+                        AND ({from} IS NULL OR t.AssignedAt>={from}) AND ({until} IS NULL OR t.AssignedAt<{until})
                     GROUP BY t.CrewId
                 ) team
             ) progress
             """).ToArrayAsync(token);
-        var missions = await new DroneMissionRepository(db, clock).ProgressAsync(scope.ProjectIds, from, to, token);
+        var missions = await new DroneMissionRepository(db, clock).ProgressAsync(scope.ProjectIds, from, until, token);
         return rows.ToDictionary(r => r.ProjectId, r => new OperationsPmCounts(cases.GetValueOrDefault(r.ProjectId),
             r.VerifiedDefects, r.PendingResults, 0, r.AcceptedCrews, r.SubmittedCrews,
             missions[r.ProjectId].LongCount(), missions[r.ProjectId].LongCount(done => done)));

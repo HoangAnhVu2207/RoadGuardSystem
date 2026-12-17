@@ -22,5 +22,5 @@ public interface IOperationsRepository
     Task<OperationsSlice<OperationsResult>> ResultsAsync(OperationsScope scope, OperationsResultsQuery query, OperationsCursor? after, CancellationToken token);
     Task<OperationsSlice<OperationsScheduleItem>> ScheduleAsync(OperationsScope scope, OperationsScheduleQuery query, OperationsCursor? after, CancellationToken token);
     Task<OperationsSlice<OperationsPriorityItem>> PrioritiesAsync(OperationsScope scope, OperationsPrioritiesQuery query, OperationsCursor? after, CancellationToken token);
-    Task<OperationsSummary> SummaryAsync(OperationsScope scope, DateTimeOffset? from, DateTimeOffset? to, CancellationToken token);
+    Task<OperationsSummary> SummaryAsync(OperationsScope scope, DateTimeOffset? from, DateTimeOffset? until, CancellationToken token);
 }

@@ -46,7 +46,7 @@ public sealed partial class ProcessingV2Controller
                                g.MeasurementType == d.MeasurementType && g.RoadSectionVersionId == d.RoadSectionVersionId &&
                                (g.MeasurementType == MeasurementType.DepressionDepth || g.MeasurementType == MeasurementType.SlabFaultingHeight ||
                                 g.MeasurementType == MeasurementType.ShoulderErosionExtent) &&
-                               units.Contains(g.Unit.Trim().ToLower()) && units.Contains(d.Unit.Trim().ToLower())
+                               units.Contains(EF.Functions.Collate(g.Unit.Trim(), "Latin1_General_100_CI_AS")) && units.Contains(EF.Functions.Collate(d.Unit.Trim(), "Latin1_General_100_CI_AS"))
                            orderby g.SampleId, g.Id, d.Id
                            select new ValidationCatalogPair(g.Id, d.Id, g.SampleId, g.RoadSectionVersionId,
                                g.MeasurementType == MeasurementType.DepressionDepth ? "DEPRESSION_DEPTH" :

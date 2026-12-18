@@ -68,6 +68,10 @@ public sealed partial class DroneMissionRepository
             var droneName = await DroneName(row, token);
             var isLate = Late(row.State, row.DueAt, row.FirstSubmittedAt, clock.GetUtcNow());
             var missingLegIds = data.Coverage.MissingLegIds;
+            var routeCode = await DisplayCodes.GetAsync(db, "ROUTE", DisplayCodes.ChildKey(project, row.RouteId), token);
+            var legCodes = await DisplayCodes.MapAsync(db, "LEG",
+                data.Snapshot.Legs.Select(leg => DisplayCodes.ChildKey(mission, leg.LegId)), token);
+            var legs = DisplayLegs(mission, data.Snapshot.Legs, legCodes);
             var version = Version(row);
             if (actor.Role == UserRoleCode.DroneOperator)
                 return new(200, new
@@ -85,7 +89,8 @@ public sealed partial class DroneMissionRepository
                     row.AcceptedAt,
                     row.FirstSubmittedAt,
                     isLate,
-                    legs = data.Snapshot.Legs,
+                    legs,
+                    routeCode,
                     data.Snapshot.PlanMode,
                     route = SnapshotRoute(data.Snapshot.Route),
                     missingLegIds,
@@ -125,7 +130,8 @@ public sealed partial class DroneMissionRepository
                 row.FirstSubmittedAt,
                 isLate,
                 route = SnapshotRoute(data.Snapshot.Route),
-                legs = data.Snapshot.Legs,
+                legs,
+                routeCode,
                 data.Snapshot.PlanMode,
                 missingLegIds,
                 coverage,

@@ -250,7 +250,7 @@ public sealed partial class FieldInspectionWorkflowRepository
         if (search is not null)
         {
             if (Guid.TryParse(search, out var exact)) query = query.Where(task => task.Id == exact);
-            else if (search.Length == 5 && await DisplayCodes.InstalledAsync(db, ct))
+            else if (DisplayCodes.IsValid(search) && await DisplayCodes.InstalledAsync(db, ct))
             {
                 var matching = DisplayCodes.Query(db, "TASK").Where(code => code.Code == search);
                 query = query.Where(task => matching.Any(code => code.ProjectId == task.ProjectId && code.ObjectId == task.Id));

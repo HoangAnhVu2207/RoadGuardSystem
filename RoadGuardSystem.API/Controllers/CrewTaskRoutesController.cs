@@ -42,7 +42,10 @@ public sealed class CrewTaskRoutesController(
             return denied;
 
         var routes = await CrewTaskRouteResolver.ListAsync(db, project, after, pageSize + 1, token);
-        var items = routes.Take(pageSize).Select(row => new ProjectRouteItemDto(row.RouteId, row.GeometryVersion)).ToArray();
+        var codes = await DisplayCodes.MapAsync(db, "ROUTE",
+            routes.Select(row => DisplayCodes.ChildKey(project, row.RouteId)), token);
+        var items = routes.Take(pageSize).Select(row => new ProjectRouteItemDto(row.RouteId, row.GeometryVersion,
+            codes.GetValueOrDefault(DisplayCodes.ChildKey(project, row.RouteId)))).ToArray();
         return Ok(new ProjectRouteListDto(items, routes.Length > pageSize ? items[^1].RouteId.ToString("D") : null));
     }
 
@@ -68,7 +71,8 @@ public sealed class CrewTaskRoutesController(
         return Ok(new CrewTaskRouteResponseDto(snapshot.RouteId, snapshot.GeometryVersion, snapshot.Centerline, sections,
             snapshot.WarrantyEndsAt, strips.Length == 0 ? null : strips.Select(strip =>
                 new CrewTaskRouteStripDto(strip.SectionId, strip.StripId, strip.FromM, strip.ToM)).ToArray(),
-            snapshot.MeasuredVertices is null ? null : snapshot.SourceCurrent));
+            snapshot.MeasuredVertices is null ? null : snapshot.SourceCurrent,
+            await DisplayCodes.GetAsync(db, "ROUTE", DisplayCodes.ChildKey(project, route), token)));
     }
 
     [HttpGet("route-candidates", Name = "ListRouteCandidates")]

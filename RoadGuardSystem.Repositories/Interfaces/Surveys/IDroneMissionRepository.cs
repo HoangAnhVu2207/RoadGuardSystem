@@ -32,7 +32,8 @@ public sealed record DroneMissionOperationsQuery(string? Search, Guid? RouteId, 
 public sealed record DroneSupplementLeg(Guid LegId, string State);
 public sealed record DroneMissionOperationsItem(Guid MissionId, Guid ProjectId, Guid RouteId, Guid OperatorId,
     string? OperatorName, string State, bool NeedsSupplement, string Version, Guid? DroneId, string? DroneName,
-        DateTimeOffset? AssignedAt, DateTimeOffset? DueAt, DateTimeOffset? AcceptedAt, DateTimeOffset? FirstSubmittedAt, bool? IsLate, string? MissionCode, string AiState, DroneSupplementLeg[] SupplementLegs);
+        DateTimeOffset? AssignedAt, DateTimeOffset? DueAt, DateTimeOffset? AcceptedAt, DateTimeOffset? FirstSubmittedAt, bool? IsLate, string? MissionCode, string AiState, DroneSupplementLeg[] SupplementLegs,
+        string? RouteCode = null);
 public sealed record DroneMissionOperationsPage(DroneMissionOperationsItem[] Items, string? NextCursor);
 
 public interface IDroneMissionRepository

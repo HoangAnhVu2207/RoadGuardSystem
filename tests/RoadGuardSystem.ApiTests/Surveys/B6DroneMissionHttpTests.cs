@@ -25,9 +25,10 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
     public async Task ConcurrentCodeAllocationRetriesCollisionAndKeepsProjectScope()
     {
         await using var db = sql.CreateDbContext();
-        var schema = await File.ReadAllTextAsync(SchemaPath("RC4-PM13-Codes.sql"));
-        var forced = schema.Replace("CONVERT(int,CRYPT_GEN_RANDOM(4)) & 33554431",
-            "CASE WHEN @attempt=1 THEN 0 ELSE CONVERT(int,CRYPT_GEN_RANDOM(4)) & 33554431 END");
+        await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(SchemaPath("RC4-PM13-Codes.sql")));
+        var schema = await File.ReadAllTextAsync(SchemaPath("RC4-PM13-CodesSix.sql"));
+        var forced = schema.Replace("CONVERT(int,CRYPT_GEN_RANDOM(4)) & 1073741823",
+            "CASE WHEN @attempt=1 THEN 0 ELSE CONVERT(int,CRYPT_GEN_RANDOM(4)) & 1073741823 END");
         Assert.NotEqual(schema, forced);
         await db.Database.ExecuteSqlRawAsync(forced);
         try
@@ -45,13 +46,13 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
             var first = Guid.NewGuid();
             var second = Guid.NewGuid();
             var both = await Task.WhenAll(Assign(first, project), Assign(second, project));
-            Assert.Contains("AAAAA", both);
+            Assert.Contains("AAAAAA", both);
             Assert.NotEqual(both[0], both[1]);
             Assert.Equal(both[0], await Assign(first, project));
             var foreign = Guid.NewGuid();
-            Assert.Equal("AAAAA", await Assign(foreign, other));
-            Assert.Equal(foreign, await DisplayCodes.FindAsync(db, "TASK", other, " aaaaa ", default));
-            Assert.Null(await DisplayCodes.FindAsync(db, "TASK", Guid.NewGuid(), "AAAAA", default));
+            Assert.Equal("AAAAAA", await Assign(foreign, other));
+            Assert.Equal(foreign, await DisplayCodes.FindAsync(db, "TASK", other, " aaaaaa ", default));
+            Assert.Null(await DisplayCodes.FindAsync(db, "TASK", Guid.NewGuid(), "AAAAAA", default));
         }
         finally
         {
@@ -100,7 +101,8 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
             WHERE ProjectId={project.Id} AND RouteId={routeId}
             """);
         await InstallB6Async(db, project.Id, routeId, sections, [0, 3000, 4000]);
-        var codesSql = await File.ReadAllTextAsync(SchemaPath("RC4-PM13-Codes.sql"));
+        await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(SchemaPath("RC4-PM13-Codes.sql")));
+        var codesSql = await File.ReadAllTextAsync(SchemaPath("RC4-PM13-CodesSix.sql"));
         await db.Database.ExecuteSqlRawAsync(codesSql);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             DELETE dbo.DroneRouteStrips WHERE ProjectId={project.Id} AND RouteId={routeId}
@@ -205,11 +207,24 @@ public sealed class B6DroneMissionHttpTests(AuthenticationSqlServerFixture sql) 
         Assert.Equal(drone.Id, urgent.GetProperty("droneId").GetGuid());
         Assert.Equal(detail.GetProperty("droneName").GetString(), urgent.GetProperty("droneName").GetString());
         var code = body.GetProperty("missionCode").GetString()!;
-        Assert.Matches("^[A-HJ-NP-Z2-9]{5}$", code);
+        Assert.Matches("^[A-HJ-NP-Z2-9]{6}$", code);
+        var route = await web.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{project.Id}/routes/{routeId}");
+        var routeCode = route.GetProperty("routeCode").GetString();
+        Assert.Matches("^[A-HJ-NP-Z2-9]{6}$", routeCode!);
+        Assert.Equal(routeCode, detail.GetProperty("routeCode").GetString());
+        Assert.Equal(routeCode, urgent.GetProperty("routeCode").GetString());
+        var legCodes = detail.GetProperty("legs").EnumerateArray()
+            .ToDictionary(l => l.GetProperty("legId").GetGuid(), l => l.GetProperty("legCode").GetString());
+        Assert.Equal(3, legCodes.Values.Distinct().Count());
+        Assert.All(legCodes.Values, value => Assert.Matches("^[A-HJ-NP-Z2-9]{6}$", value!));
         Assert.Equal(code, detail.GetProperty("missionCode").GetString());
         await db.Database.ExecuteSqlRawAsync(codesSql);
         var inbox = await mobile.GetFromJsonAsync<JsonElement>($"/api/v1/me/drone-missions?search={code.ToLowerInvariant()}&limit=1");
         Assert.Equal(code, Assert.Single(inbox.GetProperty("items").EnumerateArray()).GetProperty("missionCode").GetString());
+        var item = Assert.Single(inbox.GetProperty("items").EnumerateArray());
+        Assert.Equal(routeCode, item.GetProperty("routeCode").GetString());
+        foreach (var slot in item.GetProperty("legs").EnumerateArray())
+            Assert.Equal(legCodes[slot.GetProperty("legId").GetGuid()], slot.GetProperty("legCode").GetString());
         var byCode = await web.GetFromJsonAsync<JsonElement>($"{operations}?search=%20{code.ToLowerInvariant()}%20&limit=1");
         Assert.Equal(code, Assert.Single(byCode.GetProperty("items").EnumerateArray()).GetProperty("missionCode").GetString());
         var legacy = await web.GetFromJsonAsync<JsonElement>($"{collection}/{otherMission}");

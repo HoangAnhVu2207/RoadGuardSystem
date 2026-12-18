@@ -5,12 +5,14 @@ namespace RoadGuardSystem.DTOs.Projects;
 public sealed record ProjectRouteListDto(ProjectRouteItemDto[] Items,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? NextCursor);
 
-public sealed record ProjectRouteItemDto(Guid RouteId, string GeometryVersion);
+public sealed record ProjectRouteItemDto(Guid RouteId, string GeometryVersion,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RouteCode = null);
 
 public sealed record CrewTaskRouteResponseDto(Guid RouteId, string GeometryVersion, double[][] Centerline,
     CrewTaskRouteSectionDto[] Sections, DateTimeOffset WarrantyEndsAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CrewTaskRouteStripDto[]? RequiredStrips = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SourceCurrent = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SourceCurrent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RouteCode = null);
 
 public sealed record CrewTaskRouteStripDto(Guid SectionId, string StripId, decimal FromM, decimal ToM);
 

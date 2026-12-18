@@ -246,7 +246,7 @@ public sealed partial class RoutingMapRepository
 
     private async Task<(Guid? Case, Guid? Report)> MatchingCodesAsync(string search, CancellationToken ct)
     {
-        if (search.Length != 5 || !await DisplayCodes.InstalledAsync(db, ct)) return default;
+        if (!DisplayCodes.IsValid(search) || !await DisplayCodes.InstalledAsync(db, ct)) return default;
         var code = search.ToUpperInvariant();
         Task<Guid?> Match(string kind) => DisplayCodes.Query(db, kind)
             .Where(row => row.Code == code).Select(row => (Guid?)row.ObjectId).SingleOrDefaultAsync(ct);
@@ -258,7 +258,7 @@ public sealed partial class RoutingMapRepository
         var text = value?.Trim();
         if (string.IsNullOrEmpty(text)) return null;
         if (text.Length > 80) throw new CaseWorkflowException(400, "validation_error");
-        if (text.Length == 5 && text.ToUpperInvariant().All("ABCDEFGHJKLMNPQRSTUVWXYZ23456789".Contains))
+        if (DisplayCodes.IsValid(text))
             return text.ToLowerInvariant();
         var key = text.Replace("-", "").ToLowerInvariant();
         if (key.Length == 0 || key.Any(c => !Uri.IsHexDigit(c)))

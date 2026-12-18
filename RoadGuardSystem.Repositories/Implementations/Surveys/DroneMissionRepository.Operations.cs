@@ -134,6 +134,8 @@ public sealed partial class DroneMissionRepository
             SELECT c.MissionId,c.LegId,c.State FROM dbo.DroneMissionClips c WHERE c.IsCurrent=1 AND c.State IN ('GPS_GAP','SUPPLEMENT_REQUIRED')
             """).Where(s => ids.Contains(s.MissionId)).ToArrayAsync(token)).ToLookup(s => s.MissionId);
         var codes = await DisplayCodes.MapAsync(db, "MISSION", page.Select(m => m.MissionId), token);
+        var routes = await DisplayCodes.MapAsync(db, "ROUTE",
+            page.Select(row => DisplayCodes.ChildKey(project, row.RouteId)), token);
         var names = await DroneNames(page.Select(m => m.DroneId), token);
         var now = clock.GetUtcNow();
         var items = page.Take(input.Limit).Select(row => new DroneMissionOperationsItem(row.MissionId,
@@ -143,7 +145,8 @@ public sealed partial class DroneMissionRepository
             Late(row.State, row.DueAt, row.FirstSubmittedAt, now), codes.GetValueOrDefault(row.MissionId),
             states.GetValueOrDefault(row.MissionId, "NOT_CONNECTED"),
             row.NeedsSupplement ? supplements[row.MissionId].OrderBy(s => s.LegId).ThenByDescending(s => s.State == "SUPPLEMENT_REQUIRED")
-                .DistinctBy(s => s.LegId).Select(s => new DroneSupplementLeg(s.LegId, s.State)).ToArray() : [])).ToArray();
+                .DistinctBy(s => s.LegId).Select(s => new DroneSupplementLeg(s.LegId, s.State)).ToArray() : [],
+            routes.GetValueOrDefault(DisplayCodes.ChildKey(project, row.RouteId)))).ToArray();
         var next = page.Length > input.Limit ? RoutingOperationsCursor.Encode(codec, actor.Id, purpose, binding,
             new(page[input.Limit - 1].MissionId, page[input.Limit - 1].DueAt, Priority: page[input.Limit - 1].NeedsSupplement)) : null;
         return new(200, new DroneMissionOperationsPage(items, next));

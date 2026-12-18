@@ -24,6 +24,13 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
         public DroneLegPlan Plan() => new(LegId, StripId, new(FromM, ToM));
     }
 
+    private static object[] DisplayLegs(Guid mission, Leg[] legs, Dictionary<Guid, string> codes) =>
+        legs.Select(leg => (object)new
+        {
+            leg.LegId, leg.FromM, leg.ToM, leg.StripId, leg.ParentLegId,
+            legCode = codes.GetValueOrDefault(DisplayCodes.ChildKey(mission, leg.LegId))
+        }).ToArray();
+
     private sealed record Snapshot(CrewTaskRouteSnapshot Route, Leg[] Legs, DroneRequiredCell[] Cells,
         MeasuredPoint[] MeasurePoints, int? ProjectionSrid, ProjectionLimits? ProjectionLimits,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PlanMode = null);
@@ -143,7 +150,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
             {
                 var code = search.Trim().ToUpperInvariant();
                 if (Guid.TryParse(code, out var key)) missions = missions.Where(m => m.Id == key);
-                else if (code.Length == 5 && await DisplayCodes.InstalledAsync(db, token))
+                else if (DisplayCodes.IsValid(code) && await DisplayCodes.InstalledAsync(db, token))
                 {
                     var matches = DisplayCodes.Query(db, "MISSION").Where(c => c.Code == code);
                     missions = missions.Where(m => matches.Any(c => c.ObjectId == m.Id));
@@ -153,17 +160,23 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
             if (after is Guid cursor) missions = missions.Where(m => m.Id.CompareTo(cursor) > 0);
             var rows = await missions.OrderBy(m => m.Id).Take(limit + 1).ToArrayAsync(token);
             var codes = await DisplayCodes.MapAsync(db, "MISSION", rows.Select(m => m.Id), token);
+            var snapshots = rows.Take(limit).ToDictionary(row => row.Id, ReadSnapshot);
+            var routes = await DisplayCodes.MapAsync(db, "ROUTE",
+                rows.Select(row => DisplayCodes.ChildKey(row.ProjectId, row.RouteId)), token);
+            var legs = await DisplayCodes.MapAsync(db, "LEG", snapshots.SelectMany(pair =>
+                pair.Value.Legs.Select(leg => DisplayCodes.ChildKey(pair.Key, leg.LegId))), token);
             var names = await DroneNames(rows.Select(m => m.DroneId), token);
             var now = clock.GetUtcNow();
             return Page(rows, limit, row => row.Id, row =>
             {
-                var snapshot = ReadSnapshot(row);
+                var snapshot = snapshots[row.Id];
                 return new
                 {
                     missionId = row.Id,
                     missionCode = codes.GetValueOrDefault(row.Id),
                     row.ProjectId,
                     row.RouteId,
+                    routeCode = routes.GetValueOrDefault(DisplayCodes.ChildKey(row.ProjectId, row.RouteId)),
                     row.State,
                     row.OperatorId,
                     row.DeclineReason,
@@ -174,7 +187,7 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
                     row.AcceptedAt,
                     row.FirstSubmittedAt,
                     isLate = Late(row.State, row.DueAt, row.FirstSubmittedAt, now),
-                    legs = snapshot.Legs,
+                    legs = DisplayLegs(row.Id, snapshot.Legs, legs),
                     snapshot.PlanMode,
                     version = Version(row)
                 };

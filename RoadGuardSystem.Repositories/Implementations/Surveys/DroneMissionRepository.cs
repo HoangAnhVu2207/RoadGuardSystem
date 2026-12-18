@@ -27,7 +27,11 @@ public sealed partial class DroneMissionRepository(RoadGuardDbContext db, TimePr
     private static object[] DisplayLegs(Guid mission, Leg[] legs, Dictionary<Guid, string> codes) =>
         legs.Select(leg => (object)new
         {
-            leg.LegId, leg.FromM, leg.ToM, leg.StripId, leg.ParentLegId,
+            leg.LegId,
+            leg.FromM,
+            leg.ToM,
+            leg.StripId,
+            leg.ParentLegId,
             legCode = codes.GetValueOrDefault(DisplayCodes.ChildKey(mission, leg.LegId))
         }).ToArray();
 

@@ -11,6 +11,7 @@
         "RoadGuardSystem.IntegrationTests.Notifications.H6NotificationDispatchSqlTests",
         "RoadGuardSystem.IntegrationTests.Notifications.H6WeeklyCalendarSqlTests",
         "RoadGuardSystem.IntegrationTests.Notifications.OwnerWeeklyRecoverySqlTests",
+        "RoadGuardSystem.IntegrationTests.Persistence.DisplayCodeUpgradeTests",
         "RoadGuardSystem.IntegrationTests.Persistence.Anh02ReceiptAuthorizationTests",
         "RoadGuardSystem.IntegrationTests.Repairs.NotificationSupervisorDeleteSqlTests",
         "RoadGuardSystem.IntegrationTests.Surveys.P222SurveyPlanningSchemaTests",
@@ -28,6 +29,7 @@
         "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.UnknownTargetRejectedBeforeConnect"
       ],
       "expectedNames": [
+        "RoadGuardSystem.IntegrationTests.Persistence.DisplayCodeUpgradeTests.UpgradeAndRollbackPreserveLegacyLookupsAndScopedChildCodes",
         "P2-22: SQL Server prevents postponement mutation and deletion",
         "P2-22: SQL Server rejects cross-project road and source-plan scope",
         "P2-22: SQL Server rejects invalid plan dates and status and permits parallel plan rows",

@@ -3917,5 +3917,177 @@
       "planning/development/FT-LATE-CLAIM-REVIEW.md",
       "RoadGuardSystem.Repositories/Implementations/Repairs/RepairLateClaimRepository.cs"
     ]
+  },
+  {
+    "Table": "dbo.FieldPointGrantCapabilities",
+    "Group": "repairs",
+    "DependencyOrder": 110,
+    "Prerequisites": [
+      "dbo.FieldDiscoveryGrants"
+    ],
+    "Producer": "IFieldRepairPointService / FieldDiscoveryRepository; existing signed point V3 adapters for Crew commands",
+    "EmptyReason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+    "Scenario": "Exercise the genuine point or NORMAL API workflow on isolated owned fixtures. Do not fabricate execution, signed admission, VERIFIED files, confirmations or committed dispatch steps.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    ]
+  },
+  {
+    "Table": "dbo.FieldRepairPointEntries",
+    "Group": "repairs",
+    "DependencyOrder": 111,
+    "Prerequisites": [
+      "dbo.FieldRepairPoints",
+      "dbo.Users"
+    ],
+    "Producer": "IFieldRepairPointService / FieldDiscoveryRepository; existing signed point V3 adapters for Crew commands",
+    "EmptyReason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+    "Scenario": "Exercise the genuine point or NORMAL API workflow on isolated owned fixtures. Do not fabricate execution, signed admission, VERIFIED files, confirmations or committed dispatch steps.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    ]
+  },
+  {
+    "Table": "dbo.FieldRepairPointEvidence",
+    "Group": "repairs",
+    "DependencyOrder": 112,
+    "Prerequisites": [
+      "dbo.FieldRepairPointEntries",
+      "dbo.Files"
+    ],
+    "Producer": "IFieldRepairPointService / FieldDiscoveryRepository; existing signed point V3 adapters for Crew commands",
+    "EmptyReason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+    "Scenario": "Exercise the genuine point or NORMAL API workflow on isolated owned fixtures. Do not fabricate execution, signed admission, VERIFIED files, confirmations or committed dispatch steps.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    ]
+  },
+  {
+    "Table": "dbo.FieldRepairPointReceipts",
+    "Group": "repairs",
+    "DependencyOrder": 113,
+    "Prerequisites": [
+      "dbo.FieldRepairPointEntries"
+    ],
+    "Producer": "IFieldRepairPointService / FieldDiscoveryRepository; existing signed point V3 adapters for Crew commands",
+    "EmptyReason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+    "Scenario": "Exercise the genuine point or NORMAL API workflow on isolated owned fixtures. Do not fabricate execution, signed admission, VERIFIED files, confirmations or committed dispatch steps.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    ]
+  },
+  {
+    "Table": "dbo.FieldRepairPoints",
+    "Group": "repairs",
+    "DependencyOrder": 114,
+    "Prerequisites": [
+      "dbo.Defects",
+      "dbo.FieldDiscoveries",
+      "dbo.FieldRepairPointEntries",
+      "dbo.FieldTaskStartOrigins",
+      "dbo.Users"
+    ],
+    "Producer": "IFieldRepairPointService / FieldDiscoveryRepository; existing signed point V3 adapters for Crew commands",
+    "EmptyReason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+    "Scenario": "Exercise the genuine point or NORMAL API workflow on isolated owned fixtures. Do not fabricate execution, signed admission, VERIFIED files, confirmations or committed dispatch steps.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    ]
+  },
+  {
+    "Table": "dbo.NormalDispatchGroupMembers",
+    "Group": "repairs",
+    "DependencyOrder": 115,
+    "Prerequisites": [
+      "dbo.NormalDispatchGroups",
+      "dbo.NormalGroupingContexts"
+    ],
+    "Producer": "INormalDispatchService / NormalDispatchRepository; native approved NORMAL assignment adapter",
+    "EmptyReason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+    "Scenario": "Exercise the genuine point or NORMAL API workflow on isolated owned fixtures. Do not fabricate execution, signed admission, VERIFIED files, confirmations or committed dispatch steps.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    ]
+  },
+  {
+    "Table": "dbo.NormalDispatchGroups",
+    "Group": "repairs",
+    "DependencyOrder": 116,
+    "Prerequisites": [],
+    "Producer": "INormalDispatchService / NormalDispatchRepository; native approved NORMAL assignment adapter",
+    "EmptyReason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+    "Scenario": "Exercise the genuine point or NORMAL API workflow on isolated owned fixtures. Do not fabricate execution, signed admission, VERIFIED files, confirmations or committed dispatch steps.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    ]
+  },
+  {
+    "Table": "dbo.NormalGroupDispatchIntents",
+    "Group": "repairs",
+    "DependencyOrder": 117,
+    "Prerequisites": [
+      "dbo.NormalDispatchGroups"
+    ],
+    "Producer": "INormalDispatchService / NormalDispatchRepository; native approved NORMAL assignment adapter",
+    "EmptyReason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+    "Scenario": "Exercise the genuine point or NORMAL API workflow on isolated owned fixtures. Do not fabricate execution, signed admission, VERIFIED files, confirmations or committed dispatch steps.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    ]
+  },
+  {
+    "Table": "dbo.NormalGroupDispatchSteps",
+    "Group": "repairs",
+    "DependencyOrder": 118,
+    "Prerequisites": [
+      "dbo.NormalGroupDispatchIntents",
+      "dbo.RepairItems"
+    ],
+    "Producer": "INormalDispatchService / NormalDispatchRepository; native approved NORMAL assignment adapter",
+    "EmptyReason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+    "Scenario": "Exercise the genuine point or NORMAL API workflow on isolated owned fixtures. Do not fabricate execution, signed admission, VERIFIED files, confirmations or committed dispatch steps.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    ]
+  },
+  {
+    "Table": "dbo.NormalGroupingContexts",
+    "Group": "repairs",
+    "DependencyOrder": 119,
+    "Prerequisites": [
+      "dbo.FieldInspectionSubmissions",
+      "dbo.RepairItems"
+    ],
+    "Producer": "INormalDispatchService / NormalDispatchRepository; native approved NORMAL assignment adapter",
+    "EmptyReason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+    "Scenario": "Exercise the genuine point or NORMAL API workflow on isolated owned fixtures. Do not fabricate execution, signed admission, VERIFIED files, confirmations or committed dispatch steps.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    ]
   }
 ]

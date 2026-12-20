@@ -137,7 +137,33 @@ public sealed class SandboxOfflineRouteCatalogTests
             ("POST", "/api/v1/projects/{projectId}/field-observations/{observationId}/decisions"),
             ("GET", "/api/v1/projects/{projectId}/field-observations"),
             ("GET", "/api/v1/projects/{projectId}/field-observations/{observationId}"),
-            ("POST", "/api/v1/files/{fileId}/preview/retry")
+            ("POST", "/api/v1/files/{fileId}/preview/retry"),
+            // Current unified field-point and NORMAL coordination controller routes.
+            ("GET", "/api/v1/projects/{projectId}/field-inspection-tasks/{taskId}/point-execution-grants"),
+            ("GET", "/api/v1/projects/{projectId}/field-repair-points"),
+            ("GET", "/api/v1/projects/{projectId}/field-repair-points/{pointId}"),
+            ("GET", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/history"),
+            ("GET", "/api/v1/projects/{projectId}/normal-dispatch-candidates"),
+            ("GET", "/api/v1/projects/{projectId}/normal-dispatch-groups"),
+            ("GET", "/api/v1/projects/{projectId}/normal-dispatch-groups/{groupId}"),
+            ("GET", "/api/v1/projects/{projectId}/normal-dispatch-groups/{groupId}/dispatches/{intentId}"),
+            ("POST", "/api/v1/projects/{projectId}/field-inspection-tasks/{taskId}/point-execution-grants"),
+            ("POST", "/api/v1/projects/{projectId}/field-inspection-tasks/{taskId}/repair-points"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/assessments"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/dispositions"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/final-confirmation"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/finishes"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/incidents"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/reviews"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/source-corrections"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/source-submissions"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/starts"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/stop-orders"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/submissions"),
+            ("POST", "/api/v1/projects/{projectId}/normal-dispatch-groups"),
+            ("POST", "/api/v1/projects/{projectId}/normal-dispatch-groups/{groupId}/closure"),
+            ("POST", "/api/v1/projects/{projectId}/normal-dispatch-groups/{groupId}/dispatches"),
+            ("POST", "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/grouping-contexts")
         };
         Assert.Empty(expected.Except(actual));
         Assert.Empty(additions.Except(actual));

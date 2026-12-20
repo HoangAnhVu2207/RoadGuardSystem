@@ -287,3 +287,55 @@ Owner authorized execution of the agreed pre-push plan. Recorded 2026-12-20T10:0
 - Final cached diff whitespace/scope review PASS. Commit only the126 task paths already staged, including this record. Four initial WIP documents remain outside the index.
 
 Commit summary: add independent field-source/point execution, source matching/corrections, explicit original-window capability, real private evidence and finite signedV3 admission/replay; coordinate NORMAL members through native approvals/atomic assignments; retain notifications/history/retention and explicit new-damage lineage. Six additive unpublished migrations preserve old355 data/history and guard unsafe downgrade. Both implementation self-review passes and focused evidence are above. Public Web/Android acceptance, full new CI and production rollout remain unverified. No deploy/Ubuntu action is authorized here.
+
+
+## CI follow-up — run50573471166, attempt1
+
+Recorded 2026-12-20T10:26:42.350510+07:00. Original run https://github.com/HoangAnhVu2207/RoadGuardSystem/actions/runs/50573471166 completed/failure, branch develop, exact head_sha c8c387cf9de1c63d69ac3eab0b87e65e98099835. Read completed job/step metadata, raw API/Seeder logs and original artifacts for all9 API/10 SQL lanes plus unit. API9 was still running at the first diagnostic read; its original artifact was collected after completion, not replaced by a local result. No CI rerun/watch was used.
+
+Actual failures:29 test results, plus the SQL4 Seeder entry-point step. API2/3/6/8/9 and SQL1/3/5/6/8/9/10 had test failures; SQL4 tests themselves passed but its Seeder step failed. API/SQL aggregate failures follow these dependencies. One original MinIO provider smoke NotExecuted in API4 is the gate's established optional skip, not a new failure or a changed skip policy.
+
+Verified causes and scoped fixes:
+1. Sandbox catalog still pinned210 tables and the355 schema signature/migration list. The6 new migrations intentionally add10 tables and extend offline binding metadata. A fresh fixture-owned migrated SQL database independently produced220 tables,33 migrations, signature EE9828FF6C666F4F22F0977A21EE49302A41A952E22775EA5665EA222F3F54A2, exactly the failing CI runtime signature; no old table/migration was removed. Updated only sandbox/seeds/v1/table-coverage.json's current exact schema pin and added honest NOT_COVERED classifications. Guard implementation, target ownership, pristine-data checks and strict schema comparisons are unchanged.
+2. tools/RoadGuardSystem.Seeder/SeedCoverageCatalog.json lacked the10 new tables, causing the Development seed coverage test and CI Validate Seeder entry point to fail. Added producer/source/prerequisite assessment for every new table, derived from the existing SQL FK inventory. Generic seed still leaves point capability/execution/evidence/receipt and NORMAL reservation/dispatch rows empty; no fake signatures, grants, VERIFIED files, confirmations or committed steps were seeded.
+3. H0RetentionMigrationTests retained the previous exact27-migration inventory; appended the6 actual current migrations, retaining the full explicit list, upgrade/round-trip/data preservation and model assertions.
+4. SandboxOfflineRouteCatalogTests retained its historical264-operation ledger plus earlier explicit additions but lacked25 new point/NORMAL controller routes. Added those exact literal method/path pairs from current audited OpenAPI/controller routes; the historical ledger, count and all missing/unexpected/duplicate route assertions remain.
+5. Sandbox runtime and SafetyResolutionMigrationTests still asserted210 current tables after migrating latest. Updated to220; sandbox also explicitly asserts all10 new tables. Safety's historical obligation/round-trip assertions remain.
+6. Two SandboxSyntheticSeedTests timed out waiting for insert barriers because the initializer had already rejected the stale schema catalog before reaching the barrier. Both pass with the corrected catalog, without changing timeouts, barriers, assertions or production behavior.
+
+Original failing test identities (raw ErrorInfo and stacks remain under ignored artifacts/ci-50573471166/all-failures.json):
+- `RoadGuardSystem.ApiTests.Sandbox.SandboxNotificationConcurrencyTests.SuspendedRecipientCannotReplayCommittedReadWithExistingBearer`
+- `RoadGuardSystem.ApiTests.Sandbox.SandboxNotificationConcurrencyTests.EndedProjectMembershipCannotReplayReadOrExposeScopeWithExistingBearer`
+- `RoadGuardSystem.ApiTests.Sandbox.SandboxNotificationConcurrencyTests.TwoCurrentVersionWritersCommitOneReadAndRejectTheStaleWriter`
+- `RoadGuardSystem.ApiTests.Sandbox.SandboxProjectBoundaryTests.ProjectUpdateRequiresSupervisorAndPreservesDeniedTargets`
+- `RoadGuardSystem.ApiTests.Sandbox.SandboxProjectBoundaryTests.ProjectMembershipSeparatesAAndBAfterRealLogin`
+- `RoadGuardSystem.ApiTests.Authentication.SandboxSyntheticActorTests.ActiveActorsAuthenticateAndSuspendedActorCannotCreateSession`
+- `RoadGuardSystem.ApiTests.Cases.ReporterRepairProgressMigrationTests.PreviousMigrationPreservesLegacyPublicationAndMatchesSandboxCatalog`
+- `RoadGuardSystem.ApiTests.Sandbox.SandboxProjectReplayTests.CurrentVersionSucceedsThenStaleAndChangedReplayCannotMutateProject`
+- `RoadGuardSystem.ApiTests.Sandbox.SandboxOfflineRouteCatalogTests.LedgerExactlyMatchesCurrentControllerMethodRoutes`
+- `RoadGuardSystem.ApiTests.Sandbox.SandboxNotificationBoundaryTests.RecipientPrivacyCurrentVersionReplayAndStaleVersionPreserveSqlEffects`
+- `RoadGuardSystem.ApiTests.Repairs.SafetyResolutionMigrationTests.ImmediateUpgradePreservesLegacyObligationsWithoutInventingResolution`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.LostCommitAcknowledgementRetriesAgainstMatchingMarker`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.NonCooperatingWriterCannotEnterBetweenPristineCheckAndCommit`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.CanonicalBootstrapIsAcceptedWithoutChangingRolesOrConcurrencyStamps`
+- `RoadGuardSystem.IntegrationTests.Seeding.SeederTests.DevelopmentSeed_PreservesSupportedProjectUpdate_AndAssessesEveryTable`
+- `RoadGuardSystem.IntegrationTests.Retention.H0RetentionMigrationTests.Fresh_and_populated_Huy_upgrade_preserve_history_and_model_parity`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.ConcurrentInitializationCommitsOnceAndWrongBundleIsRefused`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.RuntimeSchemaAndExtendedPropertyRollbackGate`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.CancellationBeforeInsertLeavesPristineDatabaseAndNoMarker`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.AlteredCanonicalBootstrapIsRejectedWithoutSeedDataOrReadyMarker(mutation: "normalized-name")`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.AlteredCanonicalBootstrapIsRejectedWithoutSeedDataOrReadyMarker(mutation: "null-stamp")`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.AlteredCanonicalBootstrapIsRejectedWithoutSeedDataOrReadyMarker(mutation: "inactive")`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.AlteredCanonicalBootstrapIsRejectedWithoutSeedDataOrReadyMarker(mutation: "empty-stamp")`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.AlteredCanonicalBootstrapIsRejectedWithoutSeedDataOrReadyMarker(mutation: "name")`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.AlteredCanonicalBootstrapIsRejectedWithoutSeedDataOrReadyMarker(mutation: "missing")`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.CompletedVersionPreservesDeveloperEdits`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: "row", expected: "NonPristine")`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: "partial-role", expected: "NonPristine")`
+- `RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.WrongTargetSchemaVersionAndNonPristineAreRefused(kind: "version", expected: "VersionMismatch")`
+
+Focused executed verification, original local TRX (no repeated totals):10 API in local/api/api.trx,1 additional SandboxNotificationBoundary test in local/notification/notification.trx,26 SQL in local/sql/sql.trx;37 unique PASS,0 FAIL,0 SKIP. This includes all affected sandbox scope/privacy/replay classes, both migration readers, Developer seed preservation/all-table coverage and all sandbox negative/transaction/barrier/rollback tests on owned isolated SQL. The earlier one-test schema probe overlaps the26 and is not added.
+
+CI original identity reconciliation: all9 API lanes (1976 names) and10 SQL lanes (931 names) exactly match their current manifest expectedNames, including failed test outcomes. This proves identity sets only, not successful lane execution. No test identity changed in this patch, so neither manifest was edited. No TRX was edited/synthesized. Existing full-unit1544 success and unaffected point/API/domain/migration evidence remain applicable; no full API/SQL suite was repeated. Changed test projects and embedded Seeder catalog rebuilt successfully; scoped format verification and diff checks pass.
+
+Self-review1: checked actual SQL schema against the intended6 migrations and retained all existing catalog/classification entries; kept new workflows unseeded and ownership/non-pristine/schema guards strict. Self-review2: checked complete route/migration sets, negative tests and barrier failures, no manifest/workflow/filter/skip/timeout change, and preserved four initial WIP files and Android/production resources. No external review claimed. This patch changes no business service/controller/entity/migration or public wire contract; new CI after push is not yet confirmed. deploy/Ubuntu are unchanged. Web/Mobile handoff is pinned to the final pushed SHA separately.

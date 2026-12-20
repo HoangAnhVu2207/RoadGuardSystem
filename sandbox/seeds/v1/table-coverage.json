@@ -63,6 +63,11 @@
     "dbo.FieldInspectionSubmissions",
     "dbo.FieldInspectionTaskEvents",
     "dbo.FieldInspectionTasks",
+    "dbo.FieldPointGrantCapabilities",
+    "dbo.FieldRepairPointEntries",
+    "dbo.FieldRepairPointEvidence",
+    "dbo.FieldRepairPointReceipts",
+    "dbo.FieldRepairPoints",
     "dbo.FieldTaskStartOrigins",
     "dbo.FileScopes",
     "dbo.Files",
@@ -86,6 +91,11 @@
     "dbo.LD06LifecycleActions",
     "dbo.MeasurementValidationSamples",
     "dbo.NativeRouteVersionFacts",
+    "dbo.NormalDispatchGroupMembers",
+    "dbo.NormalDispatchGroups",
+    "dbo.NormalGroupDispatchIntents",
+    "dbo.NormalGroupDispatchSteps",
+    "dbo.NormalGroupingContexts",
     "dbo.NotificationSupervisorAudits",
     "dbo.NotificationSupervisorGenerations",
     "dbo.NotificationSupervisorHeads",
@@ -238,9 +248,15 @@
     "20261210140819_OfflineUploadAttemptLineage",
     "20261210212228_FieldRepairLocationWarnings",
     "20261212154605_RouteGeometryRevisionSubmissions",
-    "20261212163032_LegacySlabSnapshotCompatibility"
+    "20261212163032_LegacySlabSnapshotCompatibility",
+    "20261219202254_FieldRepairPoints",
+    "20261219212028_FieldPointEvidenceAndReceipts",
+    "20261219212317_FieldPointGrantCapabilities",
+    "20261219215131_NormalDispatchGroups",
+    "20261219231605_FieldPointIncidentDispositions",
+    "20261220000320_OfflineFieldPointBindings"
   ],
-  "Signature": "00977D05A9AA048365DDF207CD7B8711F71B53099BFE63D73B852BC74514CD69",
+  "Signature": "EE9828FF6C666F4F22F0977A21EE49302A41A952E22775EA5665EA222F3F54A2",
   "Classifications": [
     {
       "Table": "dbo.AIDetections",
@@ -1501,6 +1517,66 @@
       "Category": "NOT_COVERED",
       "Reason": "Late declarations and result dispositions require retained signed failures and guarded Crew/PM workflows; generic seed must not fabricate them.",
       "Evidence": "20261207025648_RepairLateClaims; RepairLateClaimRepository; FT-LATE-CLAIM-REVIEW.md"
+    },
+    {
+      "Table": "dbo.FieldPointGrantCapabilities",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    },
+    {
+      "Table": "dbo.FieldRepairPointEntries",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    },
+    {
+      "Table": "dbo.FieldRepairPointEvidence",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    },
+    {
+      "Table": "dbo.FieldRepairPointReceipts",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    },
+    {
+      "Table": "dbo.FieldRepairPoints",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    },
+    {
+      "Table": "dbo.NormalDispatchGroupMembers",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    },
+    {
+      "Table": "dbo.NormalDispatchGroups",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    },
+    {
+      "Table": "dbo.NormalGroupDispatchIntents",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    },
+    {
+      "Table": "dbo.NormalGroupDispatchSteps",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    },
+    {
+      "Table": "dbo.NormalGroupingContexts",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
     }
   ]
 }

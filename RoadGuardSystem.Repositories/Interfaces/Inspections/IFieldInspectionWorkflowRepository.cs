@@ -11,6 +11,9 @@ public interface IFieldInspectionWorkflowRepository
 {
     Task<FieldWorkflowResultFact> ExecuteAsync(FieldWorkflowCommand command,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken);
+    Task<FieldWorkflowResultFact> PreviewCreateInTransactionAsync(FieldWorkflowCommand command,
+        Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken)
+        => throw new NotSupportedException("FIELD create preview is unavailable.");
     // Caller already owns the atomic transaction; this is the same finite business core used by direct admission.
     Task<FieldWorkflowResultFact> ApplyInTransactionAsync(FieldWorkflowCommand command,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken);

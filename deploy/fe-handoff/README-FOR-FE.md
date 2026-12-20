@@ -1,3 +1,5 @@
+> Local additive group/batch feature: [contract and Web/Mobile handoff](DEFECT-GROUP-MEASUREMENT-BATCH.md). The 12 additive operations are extracted from runtime; unrelated pinned operations are preserved; feature defaults off. This does not indicate an Ubuntu rollout. The older inventory counts below are historical.
+
 [FastTrack: đối soát thời gian, mixed và FINISH sync muộn](FAST-TRACK-TIME-RECONCILIATION.md) — V2 review theo chứng cứ; giữ nguồn online, không giả verified cho offline. [File đầy đủ gửi Tùng](TUNG-FULL-SIGNED-FASTTRACK.md).
 
 [FastTrack Full Signed: PM nghiệm thu kết quả theo chứng cứ](FAST-TRACK-OFFLINE-EVIDENCE-ACCEPTANCE.md) — V1 giữ nguyên contract; giữ giờ gốc và tuân thủ thời gian NOT_VERIFIED; hỗ trợ đọc lại hồ sơ đã sync.

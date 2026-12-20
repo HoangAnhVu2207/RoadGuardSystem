@@ -40,6 +40,8 @@ public class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOptions>
         options.OperationFilter<ProjectCreationWebOperationFilter>();
         options.OperationFilter<EligibleSurveyDroneOperationFilter>();
         options.OperationFilter<DroneRegistryOperationFilter>();
+        options.OperationFilter<DefectGroupOperationFilter>();
+        options.SchemaFilter<DefectGroupOperationFilter>();
         options.OperationFilter<SurveyPlanCompletionOperationFilter>();
         options.OperationFilter<SurveyOccurrenceOperationFilter>();
         options.OperationFilter<UploadCancelOperationFilter>();

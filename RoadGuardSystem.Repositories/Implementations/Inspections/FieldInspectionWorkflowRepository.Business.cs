@@ -131,6 +131,17 @@ public sealed partial class FieldInspectionWorkflowRepository
     }
     private async Task<FieldWorkflowResultFact> CreateTaskAsync(FieldWorkflowCommand c, DateTimeOffset receivedAt, CancellationToken token)
     {
+        var task = await PrepareCreateAsync(c, receivedAt, token);
+        var input = (FieldTaskCreateInputFact)c.Input!;
+        var now = clock.GetUtcNow();
+        var target = await DefectTargetAsync(db, task, token);
+        var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId, c.Admission.CallerId, now,
+            null, FieldInspectionAssignmentStatus.Active, null, target?.Longitude, target?.Latitude);
+        db.AddRange(task, assignment); Emit(c, task, assignment, "ASSIGNED", "FIELD measurement assignment", now);
+        return new(201, Value: task);
+    }
+    private async Task<FieldInspectionTask> PrepareCreateAsync(FieldWorkflowCommand c, DateTimeOffset receivedAt, CancellationToken token)
+    {
         var input = c.Input as FieldTaskCreateInputFact ?? throw new ArgumentException("Task input required.");
         if (input.RequiredMeasurementType is < 1 or > 6 || string.IsNullOrWhiteSpace(input.DefectVersion) || input.DueAt == default || input.AssignedToUserId == Guid.Empty) Deny(400, "validation_error");
         if (input.DueAt <= receivedAt) Deny(422, "due_at_must_be_future");
@@ -142,15 +153,10 @@ public sealed partial class FieldInspectionWorkflowRepository
         await ValidatePinsAsync(c.ProjectId, input, token);
         await GuardCrewAsync(c.ProjectId, input.AssignedToUserId, token);
         var purpose = input.Purpose switch { "PRE_MEASUREMENT" => FieldInspectionPurpose.PreMeasurement, "POST_REPAIR" => FieldInspectionPurpose.PostRepair, "VERIFICATION" => FieldInspectionPurpose.Verification, _ => FieldInspectionPurpose.Unknown };
-        var now = clock.GetUtcNow();
         var task = FieldInspectionTask.CreateOperational(Guid.NewGuid(), "FIELD-" + Guid.NewGuid().ToString("N"), c.ProjectId, input.DefectId,
             input.SurveyId, input.SourceKind, input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId, input.SlabId, purpose,
             input.RequiredMeasurementType, input.MeasurementScope, input.Instructions, input.DueAt, c.Admission.CallerId, input.MapPublicationId, input.CrsProfileRevisionId, input.FieldDiscoveryId);
-        var target = await DefectTargetAsync(db, task, token);
-        var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId, c.Admission.CallerId, now,
-            null, FieldInspectionAssignmentStatus.Active, null, target?.Longitude, target?.Latitude);
-        db.AddRange(task, assignment); Emit(c, task, assignment, "ASSIGNED", "FIELD measurement assignment", now);
-        return new(201, Value: task);
+        return task;
     }
     private async Task ValidateSourceAsync(Guid project, FieldTaskCreateInputFact input, Guid? ai, CancellationToken token)
     {

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using Facts = RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.DTOs.Inspections;
 using RoadGuardSystem.Repositories.Inspections;
@@ -26,7 +27,30 @@ public sealed class DefectGroupService(IDefectGroupRepository repository, IProje
             if (command.Key is not null && (command.Key.Length > 150 || command.Key.Any(x => x is < '!' or > '~')) || command.Input is null)
                 return Task.FromResult(new DefectGroupResult(400, "validation_error"));
         }
-        return repository.ExecuteAsync(command, async token =>
-            await guard.AuthorizeAsync(command.ActorId, command.Role, command.ProjectId, token) is not null, cancellationToken);
+        return ExecuteRepositoryAsync(command, cancellationToken);
     }
+
+    private async Task<DefectGroupResult> ExecuteRepositoryAsync(DefectGroupCommand command, CancellationToken cancellationToken)
+    {
+        var input = command.Input switch
+        {
+            DefectGroupCreateInput value => (object)new Facts.DefectGroupCreateInputFact(value.DisplayName, Members(value.Defects)),
+            DefectGroupMembersInput value => new Facts.DefectGroupMembersInputFact(Members(value.Defects)),
+            DefectGroupReasonInput value => new Facts.DefectGroupReasonInputFact(value.Reason),
+            DefectGroupListInput value => new Facts.DefectGroupListInputFact(value.AfterId, value.Limit, value.GroupId),
+            MeasurementBatchInput value => new Facts.MeasurementBatchInputFact(value.AssignedToUserId, value.DueAt,
+                value.Instructions, value.Items?.Select(point => point is null ? null! : new Facts.MeasurementBatchPointInputFact(
+                    point.DefectId, point.DefectVersion, point.SurveyId, point.SourceKind, point.RouteVersionId,
+                    point.SegmentSetId, point.LayoutRevisionId, point.SlabId, point.Purpose, point.RequiredMeasurementType,
+                    point.MeasurementScope, point.Instructions, point.MapPublicationId, point.CrsProfileRevisionId,
+                    point.FieldDiscoveryId)).ToArray()!, value.ParentBatchId),
+            null => null,
+            _ => throw new ArgumentException("Unsupported group command input.")
+        };
+        var result = await repository.ExecuteAsync(command with { Input = input }, async token =>
+            await guard.AuthorizeAsync(command.ActorId, command.Role, command.ProjectId, token) is not null, cancellationToken);
+        return new(result.Status, result.Code, result.Value, result.Version, result.Replayed);
+    }
+    private static Facts.DefectGroupMemberInputFact[] Members(IReadOnlyList<DefectGroupMemberInput> values)
+        => values?.Select(value => value is null ? null! : new Facts.DefectGroupMemberInputFact(value.DefectId, value.DefectVersion)).ToArray()!;
 }

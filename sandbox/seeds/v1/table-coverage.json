@@ -42,6 +42,9 @@
     "dbo.DeadlineClocks",
     "dbo.DeadlineDutyAppointments",
     "dbo.DeadlineExtensions",
+    "dbo.DefectGroupHistory",
+    "dbo.DefectGroupMembers",
+    "dbo.DefectGroups",
     "dbo.DefectSourceLinks",
     "dbo.DefectStatisticsSources",
     "dbo.DefectTypes",
@@ -89,6 +92,8 @@
     "dbo.IncidentCases",
     "dbo.LD06ActionEvidence",
     "dbo.LD06LifecycleActions",
+    "dbo.MeasurementBatchItems",
+    "dbo.MeasurementBatches",
     "dbo.MeasurementValidationSamples",
     "dbo.NativeRouteVersionFacts",
     "dbo.NormalDispatchGroupMembers",
@@ -254,9 +259,10 @@
     "20261219212317_FieldPointGrantCapabilities",
     "20261219215131_NormalDispatchGroups",
     "20261219231605_FieldPointIncidentDispositions",
-    "20261220000320_OfflineFieldPointBindings"
+    "20261220000320_OfflineFieldPointBindings",
+    "20261220112707_DefectGroupMeasurementBatch"
   ],
-  "Signature": "EE9828FF6C666F4F22F0977A21EE49302A41A952E22775EA5665EA222F3F54A2",
+  "Signature": "51D67EC360B2CF6271883CD04066D6CA4BAFBE3B05128294E295FF17FE47EFC9",
   "Classifications": [
     {
       "Table": "dbo.AIDetections",
@@ -1577,6 +1583,36 @@
       "Category": "NOT_COVERED",
       "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
       "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    },
+    {
+      "Table": "dbo.DefectGroupHistory",
+      "Category": "NOT_COVERED",
+      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
+    },
+    {
+      "Table": "dbo.DefectGroupMembers",
+      "Category": "NOT_COVERED",
+      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
+    },
+    {
+      "Table": "dbo.DefectGroups",
+      "Category": "NOT_COVERED",
+      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
+    },
+    {
+      "Table": "dbo.MeasurementBatchItems",
+      "Category": "NOT_COVERED",
+      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
+    },
+    {
+      "Table": "dbo.MeasurementBatches",
+      "Category": "NOT_COVERED",
+      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
     }
   ]
 }

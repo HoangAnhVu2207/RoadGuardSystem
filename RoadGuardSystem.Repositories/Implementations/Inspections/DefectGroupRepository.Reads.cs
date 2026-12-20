@@ -2,7 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Inspections;
-using RoadGuardSystem.DTOs.Inspections;
+using RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections;
 using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.BusinessObjects.Repairs;
 using RoadGuardSystem.BusinessObjects.Cases;
@@ -11,9 +11,9 @@ namespace RoadGuardSystem.Repositories.Implementations.Inspections;
 
 public sealed partial class DefectGroupRepository
 {
-    private async Task<DefectGroupResult> ReadAsync(DefectGroupCommand c, CancellationToken token)
+    private async Task<DefectGroupResultFact> ReadAsync(DefectGroupCommand c, CancellationToken token)
     {
-        var query = c.Input as DefectGroupListInput ?? new(null, 50);
+        var query = c.Input as DefectGroupListInputFact ?? new(null, 50);
         if (query.Limit is < 1 or > 100 || query.AfterId == Guid.Empty || query.GroupId == Guid.Empty) Deny(400, "validation_error");
         if (c.Action == "list")
         {

@@ -474,6 +474,10 @@
       "sha256": "ea55949778a1e74a54d39749f9002444c207a399f619c74f433ebb09ec9b6b85"
     },
     {
+      "path": "RoadGuardSystem.BusinessObjects/PersistenceFacts/DefectGroupFacts.cs",
+      "sha256": "bd3dcdafee431d964b4c207456bdda01272c7af54c166b999743a3b297e948f7"
+    },
+    {
       "path": "RoadGuardSystem.BusinessObjects/PersistenceFacts/DefectSourceReads.cs",
       "sha256": "287bd659c17cf714cb1ece45aa4bf7a57bf043fbe9b81ce80ccca0ab66d9f493"
     },
@@ -1539,11 +1543,11 @@
     },
     {
       "path": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.Reads.cs",
-      "sha256": "3d40e2c562fdc8903144c0046db8c8f9f46993a41a220cfd874fae93f47d4ae9"
+      "sha256": "52af93e97d0db77088f4c828257a05c07851e7c618640ffb7570b9b12511c796"
     },
     {
       "path": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs",
-      "sha256": "5d9e555a9d48e40e1c7db7282f35b3b1e6d7a5e32da78b55bf8884c0db12d288"
+      "sha256": "02a8ac3858310add79e2eabee347dac5f84ba6b6972312106752e8588590e5f3"
     },
     {
       "path": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Matching.cs",
@@ -2539,7 +2543,7 @@
     },
     {
       "path": "RoadGuardSystem.Repositories/Interfaces/Inspections/IDefectGroupRepository.cs",
-      "sha256": "c1826ea3a127ec550368180838b3451ebd8413f839cdfd64fbc00ee565998c4b"
+      "sha256": "89e95a63f954a5a7b2752682662e9d659e151edb3d8be631642af86aff6d2fbc"
     },
     {
       "path": "RoadGuardSystem.Repositories/Interfaces/Inspections/IFieldCandidateSourceReader.cs",

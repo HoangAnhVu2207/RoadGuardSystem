@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections;
-using RoadGuardSystem.DTOs.Inspections;
 using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.Repositories.Integration;
@@ -17,14 +16,14 @@ public sealed partial class DefectGroupRepository(RoadGuardDbContext db, Idempot
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed class Denied(int status, string code, object? details = null) : Exception
-    { public DefectGroupResult Result { get; } = new(status, code, details); }
+    { public DefectGroupResultFact Result { get; } = new(status, code, details); }
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
     private static void Deny(int status, string code, object? details = null) => throw new Denied(status, code, details);
     private sealed class ExistingReceipt : Exception { }
     private static string Version(DefectGroup group) => Convert.ToBase64String(group.RowVersion);
     private static string Encode(object value) => JsonSerializer.Serialize(value, Json);
 
-    public async Task<DefectGroupResult> ExecuteAsync(DefectGroupCommand command,
+    public async Task<DefectGroupResultFact> ExecuteAsync(DefectGroupCommand command,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken)
     {
         var c = command;
@@ -66,7 +65,7 @@ public sealed partial class DefectGroupRepository(RoadGuardDbContext db, Idempot
                     return (Guid.NewGuid(), Encode(value));
                 }, cancellationToken, receiptAccessGuard: Guard);
             if (outcome.Status == IdempotencyOperationStatus.Conflict) return new(409, "idempotency_key_reused");
-            var decoded = JsonSerializer.Deserialize<DefectGroupResult>(outcome.OutcomeJson, Json)!;
+            var decoded = JsonSerializer.Deserialize<DefectGroupResultFact>(outcome.OutcomeJson, Json)!;
             return decoded with
             {
                 Status = outcome.Status == IdempotencyOperationStatus.Replayed ? 200 : decoded.Status,
@@ -95,7 +94,7 @@ public sealed partial class DefectGroupRepository(RoadGuardDbContext db, Idempot
         if (group.Status != DefectGroupStatus.Active) Deny(409, "group_closed");
     }
 
-    private async Task CheckDefectsAsync(Guid project, IReadOnlyList<DefectGroupMemberInput> items, CancellationToken token)
+    private async Task CheckDefectsAsync(Guid project, IReadOnlyList<DefectGroupMemberInputFact> items, CancellationToken token)
     {
         if (items is null || items.Count is < 1 or > 100 || items.Any(x => x is null || x.DefectId == Guid.Empty ||
             string.IsNullOrWhiteSpace(x.DefectVersion)) || items.Select(x => x.DefectId).Distinct().Count() != items.Count)
@@ -113,12 +112,12 @@ public sealed partial class DefectGroupRepository(RoadGuardDbContext db, Idempot
     private void History(DefectGroupCommand c, Guid group, Guid? batch, object payload)
         => db.Add(DefectGroupHistory.Create(group, batch, c.ActorId, c.Action, Encode(payload), clock.GetUtcNow()));
 
-    private async Task<DefectGroupResult> MutateAsync(DefectGroupCommand c,
+    private async Task<DefectGroupResultFact> MutateAsync(DefectGroupCommand c,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken token)
     {
         if (c.Action == "create")
         {
-            var input = (DefectGroupCreateInput)c.Input!;
+            var input = (DefectGroupCreateInputFact)c.Input!;
             await CheckDefectsAsync(c.ProjectId, input.Defects, token);
             var created = DefectGroup.Create(Guid.NewGuid(), c.ProjectId, input.DisplayName, c.ActorId, clock.GetUtcNow());
             db.Add(created);
@@ -132,7 +131,7 @@ public sealed partial class DefectGroupRepository(RoadGuardDbContext db, Idempot
         CheckVersion(group, c.ExpectedVersion);
         if (c.Action == "add")
         {
-            var input = (DefectGroupMembersInput)c.Input!;
+            var input = (DefectGroupMembersInputFact)c.Input!;
             await CheckDefectsAsync(c.ProjectId, input.Defects, token);
             var ids = input.Defects.Select(x => x.DefectId).ToArray();
             if (await db.Set<DefectGroupMember>().AnyAsync(x => x.GroupId == group.Id && ids.Contains(x.DefectId) && x.RemovedAt == null, token))
@@ -147,13 +146,13 @@ public sealed partial class DefectGroupRepository(RoadGuardDbContext db, Idempot
             var member = await db.Set<DefectGroupMember>().SingleOrDefaultAsync(x => x.GroupId == group.Id &&
                 x.DefectId == c.ResourceId && x.RemovedAt == null, token);
             if (member is null) Deny(404, "not_found");
-            var input = (DefectGroupReasonInput)c.Input!;
+            var input = (DefectGroupReasonInputFact)c.Input!;
             member.Remove(input.Reason, clock.GetUtcNow()); group.Touch();
             History(c, group.Id, null, new { defectId = c.ResourceId, reason = input.Reason.Trim() });
         }
         else if (c.Action == "close")
         {
-            var input = (DefectGroupReasonInput)c.Input!;
+            var input = (DefectGroupReasonInputFact)c.Input!;
             if (string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 2000) Deny(400, "validation_error");
             var closingGroupId = group.Id;
             if (await (from item in db.Set<MeasurementBatchItem>()
@@ -166,7 +165,7 @@ public sealed partial class DefectGroupRepository(RoadGuardDbContext db, Idempot
         }
         else if (c.Action == "dispatch")
         {
-            var input = (MeasurementBatchInput)c.Input!;
+            var input = (MeasurementBatchInputFact)c.Input!;
             await CheckBatchAsync(c, input, projectGuard, token);
             var batch = MeasurementBatch.Create(Guid.NewGuid(), c.ProjectId, group.Id, input.AssignedToUserId,
                 input.DueAt, input.Instructions, c.ActorId, clock.GetUtcNow(), input.ParentBatchId);
@@ -192,11 +191,11 @@ public sealed partial class DefectGroupRepository(RoadGuardDbContext db, Idempot
         return new(201, Value: await GroupViewAsync(group, token), Version: Version(group));
     }
 
-    private static FieldWorkflowCommand FieldCommand(DefectGroupCommand c, MeasurementBatchPointInput point, MeasurementBatchInput input)
-        => new(c.ProjectId, null, "create", (FieldTaskCreateInputFact)point.ToField(input), null, null,
+    private static FieldWorkflowCommand FieldCommand(DefectGroupCommand c, MeasurementBatchPointInputFact point, MeasurementBatchInputFact input)
+        => new(c.ProjectId, null, "create", point.ToField(input), null, null,
             new(c.ActorId, c.Role, c.ActorId, "DIRECT", true));
 
-    private async Task<List<object>> CheckBatchAsync(DefectGroupCommand c, MeasurementBatchInput input,
+    private async Task<List<object>> CheckBatchAsync(DefectGroupCommand c, MeasurementBatchInputFact input,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken token, bool preview = false)
     {
         if (input.Items is null || input.Items.Count is < 1 or > 100 || input.Items.Any(x => x is null || x.DefectId == Guid.Empty) ||
@@ -221,12 +220,12 @@ public sealed partial class DefectGroupRepository(RoadGuardDbContext db, Idempot
         return results;
     }
 
-    private async Task<DefectGroupResult> PreviewAsync(DefectGroupCommand c,
+    private async Task<DefectGroupResultFact> PreviewAsync(DefectGroupCommand c,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken token)
     {
         var group = await GroupAsync(c.ProjectId, c.GroupId!.Value, token);
         CheckVersion(group, c.ExpectedVersion);
-        var points = await CheckBatchAsync(c, (MeasurementBatchInput)c.Input!, projectGuard, token, preview: true);
+        var points = await CheckBatchAsync(c, (MeasurementBatchInputFact)c.Input!, projectGuard, token, preview: true);
         return new(200, Value: new { groupId = group.Id, groupVersion = Version(group), items = points }, Version: Version(group));
     }
 }

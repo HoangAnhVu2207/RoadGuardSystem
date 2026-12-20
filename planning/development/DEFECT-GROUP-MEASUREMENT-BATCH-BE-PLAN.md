@@ -3,6 +3,17 @@
 **Status: CURRENT_VERIFIED — implementation and focused local BE gates complete.**
 **Develop delivery authorised after final diff review; feature defaults OFF; no deploy/Ubuntu update.** Web/Android end-to-end, live storage and new GitHub CI are **NOT VERIFIED** by this task.
 
+## CI repair for develop run #708
+
+CURRENT_VERIFIED: [run #708, attempt 1](https://github.com/HoangAnhVu2207/RoadGuardSystem/actions/runs/50623192710) ran on `develop` at `420e9026767ded0703f9db433860f5f411a0e134`. The 20 original TRX files report 40 failures. SQL lane 4 also failed the Development Seeder CLI step. The two aggregate failures followed the lane failures.
+
+- Map API DTOs in Services to repository persistence facts. Keep the HTTP DTOs, serialized idempotency inputs and receipts, and FIELD admission inputs intact.
+- Sync the Sandbox and Development seed catalogs with the isolated SQL schema (225 application tables and 34 migrations). The five operational group and batch tables are assessed and intentionally left empty in generic seed. Sync the affected migration inventory assertions and add the 12 current controller routes to the route ledger.
+- Put the group HTTP tests in a dedicated SQL collection. Group rows retained by the new downgrade guard no longer appear in the fixture that verifies legacy FIELD point downgrade guards.
+- No migration, OpenAPI operation, test identity, CI job, or gate changed. All 1,996 API and 931 SQL identities from the original TRXs match the current lane manifests. That comparison verifies identity coverage only.
+
+CURRENT_VERIFIED locally: API/SQL builds and discovery passed. The TRX result gate verified 1,544 Unit, 42 focused API and 27 focused SQL cases with zero failures or skips. Matching test names against the original TRX confirms all 40 prior failures passed, including the 10 FIELD point cases and both seeder hooks. The CLI ran twice on isolated SQL with stable project ID and 226 assessments including EF history. Schema inventory regeneration changed only the four affected source hash entries. Two self-reviews covered DTO mapping and receipt compatibility, then fixture isolation, measured catalog deltas and preserved assertions. External review and new GitHub CI are unverified.
+
 ## Baseline, scope and preservation
 
 - Baseline/HEAD: `4db6bad996e67854f971a5c4031c571eb88988ea`. Branch `codex/defect-group-batch`; worktree `D:/RG-defect-group-batch`. Owner subsequently authorised commit and normal push to develop only; no deploy/Ubuntu change.

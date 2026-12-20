@@ -10,7 +10,7 @@ using RoadGuardSystem.BusinessObjects.Inspections;
 using Xunit;
 namespace RoadGuardSystem.ApiTests.Inspections;
 
-[Collection(AuthenticationApiFixture.Name)]
+[Collection(DefectGroupApiFixture.Name)]
 public sealed partial class DefectGroupHttpTests(AuthenticationSqlServerFixture sql)
 {
     [Fact]
@@ -112,4 +112,10 @@ public sealed partial class DefectGroupHttpTests(AuthenticationSqlServerFixture 
         if (etag is not null) request.Headers.Add("If-Match", etag);
         return client.SendAsync(request);
     }
+}
+
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class DefectGroupApiFixture : ICollectionFixture<AuthenticationSqlServerFixture>
+{
+    public const string Name = "Defect group isolated SQL HTTP collection";
 }

@@ -4089,5 +4089,94 @@
       "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs",
       "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
     ]
+  },
+  {
+    "Table": "dbo.DefectGroupHistory",
+    "Group": "inspections",
+    "DependencyOrder": 125,
+    "Prerequisites": [
+      "dbo.DefectGroups",
+      "dbo.MeasurementBatches",
+      "dbo.Users"
+    ],
+    "Producer": "IDefectGroupService / DefectGroupRepository; existing native FIELD create core for atomic measurement batches",
+    "EmptyReason": "Operational group, membership, batch snapshot and history are intentionally empty in generic seed. Creation requires current PM authority, real project Defects/source/version pins and a valid Crew; do not manufacture work or history for seed coverage.",
+    "Scenario": "Use supported group/preview/dispatch APIs on isolated owned fixtures with explicit feature enablement. Retain exact parent/Defect/task lineage; generic development seed must not create synthetic VERIFIED evidence or grant execution authority.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.Reads.cs",
+      "RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs"
+    ]
+  },
+  {
+    "Table": "dbo.DefectGroupMembers",
+    "Group": "inspections",
+    "DependencyOrder": 125,
+    "Prerequisites": [
+      "dbo.DefectGroups",
+      "dbo.Defects",
+      "dbo.Users"
+    ],
+    "Producer": "IDefectGroupService / DefectGroupRepository; existing native FIELD create core for atomic measurement batches",
+    "EmptyReason": "Operational group, membership, batch snapshot and history are intentionally empty in generic seed. Creation requires current PM authority, real project Defects/source/version pins and a valid Crew; do not manufacture work or history for seed coverage.",
+    "Scenario": "Use supported group/preview/dispatch APIs on isolated owned fixtures with explicit feature enablement. Retain exact parent/Defect/task lineage; generic development seed must not create synthetic VERIFIED evidence or grant execution authority.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.Reads.cs",
+      "RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs"
+    ]
+  },
+  {
+    "Table": "dbo.DefectGroups",
+    "Group": "inspections",
+    "DependencyOrder": 125,
+    "Prerequisites": [
+      "dbo.Projects",
+      "dbo.Users"
+    ],
+    "Producer": "IDefectGroupService / DefectGroupRepository; existing native FIELD create core for atomic measurement batches",
+    "EmptyReason": "Operational group, membership, batch snapshot and history are intentionally empty in generic seed. Creation requires current PM authority, real project Defects/source/version pins and a valid Crew; do not manufacture work or history for seed coverage.",
+    "Scenario": "Use supported group/preview/dispatch APIs on isolated owned fixtures with explicit feature enablement. Retain exact parent/Defect/task lineage; generic development seed must not create synthetic VERIFIED evidence or grant execution authority.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.Reads.cs",
+      "RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs"
+    ]
+  },
+  {
+    "Table": "dbo.MeasurementBatchItems",
+    "Group": "inspections",
+    "DependencyOrder": 125,
+    "Prerequisites": [
+      "dbo.MeasurementBatches",
+      "dbo.Defects",
+      "dbo.FieldInspectionTasks"
+    ],
+    "Producer": "IDefectGroupService / DefectGroupRepository; existing native FIELD create core for atomic measurement batches",
+    "EmptyReason": "Operational group, membership, batch snapshot and history are intentionally empty in generic seed. Creation requires current PM authority, real project Defects/source/version pins and a valid Crew; do not manufacture work or history for seed coverage.",
+    "Scenario": "Use supported group/preview/dispatch APIs on isolated owned fixtures with explicit feature enablement. Retain exact parent/Defect/task lineage; generic development seed must not create synthetic VERIFIED evidence or grant execution authority.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.Reads.cs",
+      "RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs"
+    ]
+  },
+  {
+    "Table": "dbo.MeasurementBatches",
+    "Group": "inspections",
+    "DependencyOrder": 125,
+    "Prerequisites": [
+      "dbo.DefectGroups",
+      "dbo.Projects",
+      "dbo.Users"
+    ],
+    "Producer": "IDefectGroupService / DefectGroupRepository; existing native FIELD create core for atomic measurement batches",
+    "EmptyReason": "Operational group, membership, batch snapshot and history are intentionally empty in generic seed. Creation requires current PM authority, real project Defects/source/version pins and a valid Crew; do not manufacture work or history for seed coverage.",
+    "Scenario": "Use supported group/preview/dispatch APIs on isolated owned fixtures with explicit feature enablement. Retain exact parent/Defect/task lineage; generic development seed must not create synthetic VERIFIED evidence or grant execution authority.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.Reads.cs",
+      "RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs"
+    ]
   }
 ]

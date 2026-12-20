@@ -1,5 +1,5 @@
 using RoadGuardSystem.aBusinessObjects.Commons;
-using RoadGuardSystem.DTOs.Inspections;
+using RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections;
 namespace RoadGuardSystem.Repositories.Inspections;
 
 public sealed record DefectGroupCommand(Guid ActorId, UserRoleCode Role, Guid ProjectId, Guid? GroupId,
@@ -7,6 +7,6 @@ public sealed record DefectGroupCommand(Guid ActorId, UserRoleCode Role, Guid Pr
 
 public interface IDefectGroupRepository
 {
-    Task<DefectGroupResult> ExecuteAsync(DefectGroupCommand command,
+    Task<DefectGroupResultFact> ExecuteAsync(DefectGroupCommand command,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken);
 }

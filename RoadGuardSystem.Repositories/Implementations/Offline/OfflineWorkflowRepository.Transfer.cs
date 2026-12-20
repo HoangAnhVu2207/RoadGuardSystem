@@ -158,7 +158,7 @@ public sealed partial class OfflineWorkflowRepository
             item.GetProperty("assignmentId").GetGuid() == descriptor.AssignmentId &&
             item.GetProperty("snapshotId").GetGuid() == descriptor.SnapshotId &&
             (item.GetProperty("repairResourceId").ValueKind == JsonValueKind.Null
-                ? (Guid?)null : item.GetProperty("repairResourceId").GetGuid()) == descriptor.RepairResourceId) != 1))
+                ? (Guid?)null : item.GetProperty("repairResourceId").GetGuid()) == descriptor.RepairResourceId && OfflineFieldPointProtocol.DescriptorPointId(item) == descriptor.PointResourceId) != 1))
             throw new OfflineAdmissionRejectedException(403, "access_forbidden");
         return source;
     }
@@ -257,7 +257,7 @@ public sealed partial class OfflineWorkflowRepository
             item.GetProperty("assignmentId").GetGuid() == scope.AssignmentId &&
             item.GetProperty("snapshotId").GetGuid() == scope.SnapshotId &&
             (item.GetProperty("repairResourceId").ValueKind == JsonValueKind.Null
-                ? (Guid?)null : item.GetProperty("repairResourceId").GetGuid()) == scope.RepairResourceId) != 1))
+                ? (Guid?)null : item.GetProperty("repairResourceId").GetGuid()) == scope.RepairResourceId && OfflineFieldPointProtocol.DescriptorPointId(item) == scope.PointResourceId) != 1))
             throw new OfflineAdmissionRejectedException(409, "origin_content_conflict");
         var scopeJson = JsonSerializer.Serialize(new { items = input.Items }, Json);
         var grant = OfflineHandoverGrant.Issue(Guid.NewGuid(), command.ProjectId, package.Id,

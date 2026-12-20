@@ -56,6 +56,8 @@ public sealed partial class FieldInspectionWorkflowRepository
             if (replay is not null) return new(200, Value: await db.Set<FieldInspectionSubmission>().AsNoTracking().SingleAsync(x => x.Id == replay.EffectId, token));
         }
         if (c.ExpectedVersion != Convert.ToBase64String(task.RowVersion)) Deny(409, "concurrency_conflict");
+        if (c.Action is "cancel" or "assign" or "reassign" or "submit" or "review")
+            await GuardPendingPointsAsync(task.Id, token);
         var assignment = await CurrentAssignmentAsync(task.Id, token);
         if (c.Action is "accept" or "reject" or "start" or "submit")
             if (assignment is null || assignment.AssignedToUserId != c.Admission.OriginalActorId ||

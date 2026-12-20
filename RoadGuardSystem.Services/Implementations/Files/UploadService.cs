@@ -20,7 +20,8 @@ public sealed class UploadService : IUploadService
     private static readonly HashSet<string> Purposes = new(StringComparer.Ordinal)
     {
         "REPORT_PHOTO", "BEFORE", "AFTER", "MEASUREMENT", "SURVEY_VIDEO", "TELEMETRY", "ROUTE_SOURCE", "DOCUMENT",
-        UploadAdmissionPolicy.MaintenanceBasis, FieldDiscovery.PhotoPurpose
+        UploadAdmissionPolicy.MaintenanceBasis, FieldDiscovery.PhotoPurpose,
+        FieldDiscovery.MeasurementPhotoPurpose, FieldDiscovery.AfterPhotoPurpose
     };
 
     private readonly IUploadRepository _repository;
@@ -94,8 +95,8 @@ public sealed class UploadService : IUploadService
             return new(UploadServiceStatus.Forbidden);
 
         if (IsDiscoveryPhoto(request.Purpose) && (role != UserRoleCode.RepairCrew || request.TargetId is not Guid observation ||
-            _fieldDiscoveries is null || !await _fieldDiscoveries.CanAccessPhotoAsync(actorUserId, role, request.ProjectId.Value,
-                observation, true, cancellationToken)))
+            _fieldDiscoveries is null || !await _fieldDiscoveries.CanAccessPointPhotoAsync(actorUserId, role, request.ProjectId.Value,
+                observation, request.Purpose.Trim().ToUpperInvariant(), true, cancellationToken)))
             return new(UploadServiceStatus.Forbidden);
 
         if (IsSurveyPurpose(request.Purpose) && (role != UserRoleCode.DroneOperator || request.TargetId is not { } taskId ||
@@ -323,7 +324,10 @@ public sealed class UploadService : IUploadService
     }
 
     private async Task<bool> CanReadWebFileAsync(UserRoleCode role, FileMetadataPersistenceView file, CancellationToken token)
-        => IsDiscoveryPhoto(file.Purpose) && role is (UserRoleCode.ProjectManager or UserRoleCode.RepairCrew) ||
+        => IsDiscoveryPhoto(file.Purpose) && role is (UserRoleCode.ProjectManager or UserRoleCode.RepairCrew or UserRoleCode.Supervisor) ||
+            role is (UserRoleCode.ProjectManager or UserRoleCode.RepairCrew or UserRoleCode.Supervisor) &&
+            IsFieldPurpose(file.Purpose) && file.Status == "VERIFIED" && _fieldDiscoveries is not null &&
+            await _fieldDiscoveries.OfflinePointFileContextAsync(file.Id, token) is not null ||
             role is (UserRoleCode.ProjectManager or UserRoleCode.Supervisor) &&
             (file.Purpose is "AI_FRAME" or "AI_REAL_FRAME" ||
              (file.Purpose == "SURVEY_VIDEO" && file.Status == "VERIFIED" && file.ProjectId is Guid videoProject &&
@@ -334,14 +338,32 @@ public sealed class UploadService : IUploadService
 
     private async Task<bool> CanReadFileAsync(Guid actor, UserRoleCode role, FileMetadataPersistenceView file, CancellationToken token)
     {
+        if (_fieldDiscoveries is not null && await _fieldDiscoveries.OfflinePointFileContextAsync(file.Id, token) is { } pointFile)
+        {
+            if (file.ProjectId != pointFile.ProjectId) return false;
+            if (await _repository.IsCurrentOfflineFileActorAsync(actor, role, file.Id, token)) return true;
+            if (file.Status != "VERIFIED") return false;
+            var purpose = pointFile.Purpose switch
+            {
+                "BEFORE" => FieldDiscovery.PhotoPurpose,
+                "MEASUREMENT" => FieldDiscovery.MeasurementPhotoPurpose,
+                "AFTER" => FieldDiscovery.AfterPhotoPurpose,
+                _ => ""
+            };
+            if (!pointFile.PointContextEstablished || !await _fieldDiscoveries.CanAccessPointPhotoAsync(actor, role,
+                pointFile.ProjectId, pointFile.PointId, purpose, false, token)) return false;
+            return role == UserRoleCode.RepairCrew && actor == pointFile.OriginalActorId ||
+                role is UserRoleCode.ProjectManager or UserRoleCode.Supervisor &&
+                    await _fieldDiscoveries.IsSubmittedPhotoAsync(role, pointFile.ProjectId, pointFile.PointId, file.Id, token);
+        }
         if (IsDiscoveryPhoto(file.Purpose))
         {
             if (_fieldDiscoveries is null || file.ProjectId is not Guid discoveryProject || file.TargetId is not Guid observation ||
-                !await _fieldDiscoveries.CanAccessPhotoAsync(actor, role, discoveryProject, observation, false, token))
+                !await _fieldDiscoveries.CanAccessPointPhotoAsync(actor, role, discoveryProject, observation, file.Purpose!, false, token))
                 return false;
             return role == UserRoleCode.RepairCrew && file.OwnerUserId == actor ||
-                role == UserRoleCode.ProjectManager && file.Status == "VERIFIED" &&
-                await _fieldDiscoveries.IsSubmittedPhotoAsync(discoveryProject, observation, file.Id, token);
+                role is (UserRoleCode.ProjectManager or UserRoleCode.Supervisor) && file.Status == "VERIFIED" &&
+                await _fieldDiscoveries.IsSubmittedPhotoAsync(role, discoveryProject, observation, file.Id, token);
         }
 
         if (file.Purpose is "AI_FRAME" or "AI_REAL_FRAME")
@@ -390,8 +412,8 @@ public sealed class UploadService : IUploadService
             return targetId == projectId && (role == UserRoleCode.Supervisor || !mutation && role == UserRoleCode.ProjectManager);
         if (IsDiscoveryPhoto(purpose))
             return role == UserRoleCode.RepairCrew && targetId is Guid observation && _fieldDiscoveries is not null &&
-                await _fieldDiscoveries.CanAccessPhotoAsync(actorUserId, role, scopedProjectId, observation,
-                    mutation && requireActiveTask, cancellationToken);
+                await _fieldDiscoveries.CanAccessPointPhotoAsync(actorUserId, role, scopedProjectId, observation,
+                    purpose!.Trim().ToUpperInvariant(), mutation && requireActiveTask, cancellationToken);
         if (IsFieldPurpose(purpose)) return targetId is Guid fieldTask &&
             await _repository.IsCurrentFieldActorAsync(actorUserId, role, scopedProjectId, fieldTask, purpose!.Trim().ToUpperInvariant(), mutation && requireActiveTask, cancellationToken);
         if (!IsSurveyPurpose(purpose)) return true;
@@ -407,7 +429,7 @@ public sealed class UploadService : IUploadService
     private static bool IsFieldPurpose(string? purpose) => purpose?.Trim().ToUpperInvariant() is "BEFORE" or "AFTER" or "MEASUREMENT";
 
     private static bool IsDiscoveryPhoto(string? purpose) =>
-        string.Equals(purpose?.Trim(), FieldDiscovery.PhotoPurpose, StringComparison.OrdinalIgnoreCase);
+        FieldDiscovery.IsPhotoPurpose(purpose);
 
     private static bool IsSurveyPurpose(string? purpose) => purpose?.Trim().ToUpperInvariant() is "SURVEY_VIDEO" or "TELEMETRY";
 

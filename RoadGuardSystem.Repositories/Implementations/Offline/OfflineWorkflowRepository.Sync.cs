@@ -37,6 +37,8 @@ public sealed partial class OfflineWorkflowRepository
                 ? await GuardSyncSourceAsync(command, input.SourceDeviceRegistrationId, token)
                 : await GuardImportTransportAsync(command, algorithms, input, imported, token);
             var descriptors = input.Operations.Select(algorithms.Describe).ToArray();
+            if (input.Operations.Any(x => x.Point is not null) && pointCore is null)
+                throw new OfflineAdmissionRejectedException(409, "point_adapter_not_ready");
             var manifest = algorithms.CanonicalManifest(command.ProjectId, input.BatchId, source.Id, descriptors);
             OfflinePackageAuthentication.VerifyClaim(manifest, input.Signature, source.SigningPublicKey);
             var fastTrack = await ReadFastTrackBatchAsync(command.ProjectId, source.Id, input.Operations,
@@ -160,10 +162,10 @@ public sealed partial class OfflineWorkflowRepository
                         staged.Batch, admission, operation, rejected.Result.Code == "stale_snapshot" ? "STALE_SNAPSHOT" : "REJECTED",
                         rejected.Result.Code ?? "field_command_rejected", currentGuard, imported, algorithms, input, cancellationToken));
                 }
-                catch (OfflineAdmissionRejectedException rejected) when (rejected.Status == 409)
+                catch (OfflineAdmissionRejectedException rejected) when (rejected.Status == 409 || operation.Point is not null && rejected.Status == 400)
                 {
                     outcomes.Add(operation.OriginId, await RetainFailureAsync(command, input.SourceDeviceRegistrationId,
-                        staged.Batch, admission, operation, rejected.Code == "stale_snapshot" ? "STALE_SNAPSHOT" : "CONFLICT",
+                        staged.Batch, admission, operation, rejected.Code == "stale_snapshot" ? "STALE_SNAPSHOT" : rejected.Status == 400 ? "REJECTED" : "CONFLICT",
                         rejected.Code, currentGuard, imported, algorithms, input, cancellationToken, rejected.FastTrackExpiryOnly));
                 }
                 remaining.Remove(operation);
@@ -184,7 +186,7 @@ public sealed partial class OfflineWorkflowRepository
                     new OfflineAdmissionValidator(db, clock)).ValidateRepairAsync(operation, command.ProjectId,
                     caller, token);
             }
-            foreach (var operation in input.Operations.Where(operation => outcomes[operation.OriginId].DurableAck && operation.Repair is null))
+            foreach (var operation in input.Operations.Where(operation => outcomes[operation.OriginId].DurableAck && operation.Repair is null && operation.Point is null))
             {
                 var body = FieldBody(operation);
                 await (fieldAdmission ?? new OfflineAdmissionValidator(db, clock)).ValidateAsync(
@@ -193,9 +195,19 @@ public sealed partial class OfflineWorkflowRepository
                             imported is null ? "SYNC" : "HANDOVER", false, imported?.GrantId,
                             staged.Admissions[operation.OriginId].Id)), token);
             }
+            foreach (var operation in input.Operations.Where(x => x.Point is not null && outcomes[x.OriginId].DurableAck))
+            {
+                var caller = new FieldAdmissionContext(command.ActorId, command.Role, operation.OriginalActorId,
+                    imported is null ? "SYNC" : "HANDOVER", false, imported?.GrantId, staged.Admissions[operation.OriginId].Id);
+                await ((fieldAdmission as IOfflinePointAdmissionValidator) ?? new OfflineAdmissionValidator(db, clock))
+                    .ValidatePointAsync(operation, command.ProjectId, caller, token);
+            }
             var ids = input.Operations.Select(operation => operation.OriginId).ToArray();
-            return await db.Set<FieldInspectionOperationOrigin>().AsNoTracking().Where(row => row.ProjectId == command.ProjectId && ids.Contains(row.OriginId))
+            var canonical = await db.Set<FieldInspectionOperationOrigin>().AsNoTracking().Where(row => row.ProjectId == command.ProjectId && ids.Contains(row.OriginId))
                 .ToDictionaryAsync(row => row.OriginId, row => row.Id, token);
+            foreach (var operation in input.Operations.Where(x => x.Point is not null && outcomes[x.OriginId].DurableAck))
+                canonical[operation.OriginId] = outcomes[operation.OriginId].EffectId!.Value;
+            return canonical;
         }, cancellationToken);
         var items = await OwnTransactionAsync(async token =>
         {
@@ -229,6 +241,8 @@ public sealed partial class OfflineWorkflowRepository
             if (imported is null) await GuardSyncSourceAsync(command, sourceRegistration, token);
             else await GuardImportTransportAsync(command, algorithms, input, imported, token);
             var batch = staged.Batch;
+            if (operation.Point is not null)
+                return await ApplyPointItemInTransactionAsync(command, staged, admission, operation, input, predecessors, currentGuard, token);
             if (operation.Repair is not null)
             {
                 var caller = new FieldAdmissionContext(command.ActorId, command.Role,
@@ -328,9 +342,12 @@ public sealed partial class OfflineWorkflowRepository
         {
             if (!visited.Add(originId)) return;
             var ancestor = byOrigin[originId];
-            if (operation.Repair is not null
-                ? ancestor.Repair?.ResourceId == operation.Repair.ResourceId
-                : ancestor.Repair is null && ancestor.TaskId == operation.TaskId)
+            if (operation.Point is not null
+                ? ancestor.Point?.PointId == operation.Point.PointId || operation.Point.Action == "record" &&
+                    ancestor.Point is null && ancestor.Repair is null && ancestor.TaskId == operation.TaskId
+                : operation.Repair is not null
+                    ? ancestor.Point is null && ancestor.Repair?.ResourceId == operation.Repair.ResourceId
+                    : ancestor.Point is null && ancestor.Repair is null && ancestor.TaskId == operation.TaskId)
             {
                 matching.Add(originId);
             }

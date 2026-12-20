@@ -40,6 +40,10 @@ public sealed class FastTrackTimeReconciliationTests
         bool onlineFinish, int finishReceivedMinutes, string status)
     {
         var result = FastTrackTimeReconciler.Evaluate(From, From.AddHours(1), Start(onlineStart), Finish(onlineFinish, finishReceivedMinutes));
+        var start = Start(onlineStart); var finish = Finish(onlineFinish, finishReceivedMinutes);
+        Assert.Equal(result, FastTrackTimeReconciler.EvaluateFacts(From, From.AddHours(1),
+            new(start.TimeProvenance, start.VerifiedOriginalAt, start.ServerReceivedAt, start.ClaimedAt),
+            new(finish.TimeProvenance, finish.VerifiedOriginalAt, finish.ServerReceivedAt, finish.ClaimedAt), true));
         Assert.Equal(pattern, result.EventPattern); Assert.Equal(status, result.Status);
         Assert.False(result.OriginalTimeVerified); Assert.Equal("NOT_VERIFIED", result.PhysicalExecutionTime);
         Assert.Equal(pattern != "ONLINE", result.TimingExceptionRequired);

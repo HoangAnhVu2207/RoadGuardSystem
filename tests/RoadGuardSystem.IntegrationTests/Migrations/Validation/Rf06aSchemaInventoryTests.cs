@@ -125,6 +125,32 @@ public sealed class Rf06aSchemaInventoryTests
     }
 
     [Fact]
+    public void PointReceiptGuardAssertsNativeSourceWithoutPretendingToRewriteIt()
+    {
+        const string migrationId = "20261220000320_OfflineFieldPointBindings";
+        const string name = "TR_OfflineOperationResults_Scope";
+        var root = FindRepositoryRoot();
+        using var context = new RoadGuardDbContext(new DbContextOptionsBuilder<RoadGuardDbContext>()
+            .UseSqlServer("Server=unused;Database=unused;Integrated Security=true", sql => sql.UseNetTopologySuite()).Options);
+        var assembly = context.GetService<IMigrationsAssembly>();
+        var active = TraceTriggerSources(root, assembly, context.Database.GetMigrations().TakeWhile(x => x != migrationId));
+        var history = active.ToDictionary(x => x.Key, x => x.Value.History.ToList(), StringComparer.Ordinal);
+        var previous = active[name];
+        var migration = assembly.CreateMigration(assembly.Migrations[migrationId], "Microsoft.EntityFrameworkCore.SqlServer");
+        var guard = migration.UpOperations.OfType<SqlOperation>().First().Sql;
+        var path = Path.Combine(root, "RoadGuardSystem.Repositories", "Migrations", migrationId + ".cs");
+        TraceInstalledDefinitionRewrite(root, path, migration.GetType().Name, migrationId, guard, active, history);
+        Assert.Equal(previous, active[name]); Assert.Equal(previous.History.Length, history[name].Count);
+        Assert.Throws<InvalidOperationException>(() => TraceInstalledDefinitionRewrite(root, path, migration.GetType().Name,
+            migrationId, guard + " SELECT 1;", active, history));
+        Assert.Throws<InvalidOperationException>(() => TraceInstalledDefinitionRewrite(root, path, migration.GetType().Name,
+            migrationId, guard.Replace("THROW 53326", "THROW 53327", StringComparison.Ordinal), active, history));
+        active[name] = previous with { Definition = previous.Definition.Replace("THROW 51401", "THROW 51402", StringComparison.Ordinal) };
+        Assert.Throws<InvalidOperationException>(() => TraceInstalledDefinitionRewrite(root, path, migration.GetType().Name,
+            migrationId, guard, active, history));
+    }
+
+    [Fact]
     public void CatalogComparisonRejectsChangedDefaultCheckAndForeignKeyDeleteAction()
     {
         using var expected = JsonDocument.Parse("""
@@ -711,6 +737,11 @@ public sealed class Rf06aSchemaInventoryTests
         var name = declaration.Groups["name"].Value;
         if (!active.TryGetValue(name, out var previous))
             throw new InvalidOperationException($"Installed trigger rewrite has no prior definition: {migrationId}:{name}");
+        if (sql.Contains("DECLARE @expected nvarchar(max)=", StringComparison.Ordinal))
+        {
+            VerifyInstalledDefinitionAssertion(sql, declaration.Value, previous.Definition);
+            return; // Read/assert only. The separate literal ALTER operation supplies the new definition/history.
+        }
         if (sql.Contains("DECLARE @before nvarchar(max)=", StringComparison.Ordinal))
         {
             var rewrittenDefinition = ReplayGuardedReaderRewrite(sql, declaration.Value, variable, previous.Definition);
@@ -739,6 +770,27 @@ public sealed class Rf06aSchemaInventoryTests
         var source = FindInstalledRewriteSource(root, primaryPath, migrationClass, name);
         ApplyTriggerOperation(active, history, name, "ALTER", migrationId, source.Path, source.Line, definition);
         active[name] = active[name] with { MigrationSql = sql };
+    }
+
+    private static void VerifyInstalledDefinitionAssertion(string sql, string declaration, string previous)
+    {
+        var literal = Regex.Match(sql, @"DECLARE @expected nvarchar\(max\)=(?<literal>N'(?<body>(?:''|[^'])*)');", RegexOptions.CultureInvariant);
+        if (!literal.Success) throw new InvalidOperationException("Installed definition assertion source is unresolved.");
+        var supported = $$"""
+            {{declaration}}
+            DECLARE @expected nvarchar(max)={{literal.Groups["literal"].Value}};
+            -- SQL/EF may retain formatting and a terminal statement separator. No predicates are normalized away.
+            SET @definition=REPLACE(@definition,'ALTER TRIGGER','CREATE TRIGGER');
+            SET @definition=REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@definition,CHAR(13),''),CHAR(10),''),CHAR(9),''),' ',''),';','');
+            SET @expected=REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@expected,CHAR(13),''),CHAR(10),''),CHAR(9),''),' ',''),';','');
+            IF @definition IS NULL OR @definition COLLATE Latin1_General_100_BIN2 <> @expected COLLATE Latin1_General_100_BIN2
+                THROW 53326, 'Unrecognized offline result scope trigger; review before migration.', 1;
+            """;
+        if (NormalizeLineEndings(sql).Trim() != NormalizeLineEndings(supported).Trim())
+            throw new InvalidOperationException("Unsupported installed definition assertion shape.");
+        var expected = literal.Groups["body"].Value.Replace("''", "'", StringComparison.Ordinal);
+        if (NormalizeLineEndings(expected).Trim() != NormalizeLineEndings(previous).Trim())
+            throw new InvalidOperationException("Installed definition assertion differs from retained migration source.");
     }
 
     private static string ReplayGuardedReaderRewrite(string sql, string declaration, string variable, string previous)

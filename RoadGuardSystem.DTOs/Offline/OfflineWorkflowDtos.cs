@@ -11,10 +11,12 @@ public sealed record OfflineDeviceRegisterInput(Guid DeviceId, string Encryption
 public sealed record OfflineDeviceRevokeInput(string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineSnapshotInput(Guid DeviceRegistrationId, Guid TaskId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PrepareFastTrackOffline = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PrepareFastTrackOffline = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PrepareFieldPoints = false);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineGrantItemScope(Guid OriginId, string Kind, string CorePayloadHash, string EnvelopeHash,
-    Guid TaskId, Guid AssignmentId, Guid SnapshotId, Guid? RepairResourceId = null);
+    Guid TaskId, Guid AssignmentId, Guid SnapshotId, Guid? RepairResourceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PointResourceId = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineHandoverGrantInput(Guid PackageId, Guid RecipientDeviceRegistrationId,
     OfflineGrantItemScope[] Items, string Reason);
@@ -22,7 +24,8 @@ public sealed record OfflineHandoverGrantInput(Guid PackageId, Guid RecipientDev
 public sealed record OfflineGrantRevokeInput(string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineOperationDescriptor(Guid OriginId, Guid EffectId, string Kind, string EnvelopeHash,
-    string CorePayloadHash, Guid TaskId, Guid AssignmentId, Guid SnapshotId, Guid? RepairResourceId);
+    string CorePayloadHash, Guid TaskId, Guid AssignmentId, Guid SnapshotId, Guid? RepairResourceId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PointResourceId = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineSourceManifestInput(Guid SourceBatchId, Guid SourceDeviceRegistrationId,
     OfflineOperationDescriptor[] Items, string Signature);
@@ -42,7 +45,8 @@ public sealed record OfflineOperationInput(int SchemaVersion, Guid OriginId, Gui
     string TaskVersion, string CorePayloadHash, Guid[] Dependencies, DateTimeOffset? ClaimedFinishedAt,
     FieldStartInput? FieldStart = null, FieldSubmissionInput? FieldSubmission = null,
     OfflineRepairPayload? Repair = null, FieldTaskActionInput? FieldAction = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflineTimeObservation? TimeObservation = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflineTimeObservation? TimeObservation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflineFieldPointPayload? Point = null)
 {
     // MVC validates the record properties without caching a positional constructor mapping.
     // JSON continues to use the positional constructor for the signed transport.

@@ -4,7 +4,7 @@ using RoadGuardSystem.BusinessObjects.PersistenceFacts.Defects;
 namespace RoadGuardSystem.Repositories.Defects;
 
 public sealed record CandidateTargetMatchFact(Guid DefectId, Guid ProjectId, Guid? RouteVersionId,
-    Guid? SegmentId, string Version, IReadOnlyList<Guid> LinkedReportIds);
+    Guid? SegmentId, string Version, IReadOnlyList<Guid> LinkedReportIds, string? DefectTypeCode = null, string? State = null, IReadOnlyList<Guid>? LinkedFieldObservationIds = null);
 
 public interface ICandidateDecisionRepository
 {

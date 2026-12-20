@@ -18,6 +18,15 @@ internal sealed class H4H5RetentionSource
 internal static class H4H5RetentionSources
 {
     private const string Sources = """
+        SELECT e.FileId,e.EntryId SourceId,e.ProjectId,'FIELD_POINT_EVIDENCE' Kind,
+          (SELECT e.*,p.ContentHash,p.Kind FOR JSON PATH,WITHOUT_ARRAY_WRAPPER) FactsJson,e.ChecksumSha256 DeclaredChecksum
+        FROM FieldRepairPointEvidence e JOIN FieldRepairPointEntries p ON p.Id=e.EntryId AND p.ProjectId=e.ProjectId AND p.PointId=e.PointId
+        UNION ALL
+        SELECT e.FileId,p.Id,p.ProjectId,'FIELD_DISCOVERY_EVIDENCE',
+          (SELECT e.*,p.ObservationId,p.ContentHash,p.Kind FOR JSON PATH,WITHOUT_ARRAY_WRAPPER),e.Checksum
+        FROM FieldDiscoveryEvidence e JOIN FieldDiscoveryEntries p ON p.Id=e.EntryId
+        JOIN FieldDiscoveries o ON o.Id=p.ObservationId AND o.ProjectId=p.ProjectId
+        UNION ALL
         SELECT e.FileId, a.Id SourceId, a.ProjectId, 'REPAIR_ATTEMPT' Kind,
           (SELECT e.*,a.PayloadHash,a.ItemId,a.ObligationId FOR JSON PATH,WITHOUT_ARRAY_WRAPPER) FactsJson,e.Hash DeclaredChecksum
         FROM RepairAttemptEvidence e JOIN RepairAttempts a ON a.Id=e.AttemptId

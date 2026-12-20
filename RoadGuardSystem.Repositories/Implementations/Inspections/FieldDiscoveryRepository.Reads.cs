@@ -11,6 +11,37 @@ namespace RoadGuardSystem.Repositories.Implementations.Inspections;
 
 public sealed partial class FieldDiscoveryRepository
 {
+    public Task<bool> CanAccessPointPhotoAsync(Guid actor, UserRoleCode role, Guid project, Guid observation,
+        string purpose, bool mutation, CancellationToken token)
+        => CanAccessPointPhotoAsync(db, actor, role, project, observation, purpose, mutation, clock.GetUtcNow(), token);
+
+    internal static async Task<bool> CanAccessPointPhotoAsync(RoadGuardDbContext context, Guid actor, UserRoleCode role,
+        Guid project, Guid observation, string purpose, bool mutation, DateTimeOffset at, CancellationToken token)
+    {
+        if (!FieldDiscovery.IsPhotoPurpose(purpose)) return false;
+        var locked = mutation && context.Database.CurrentTransaction is not null;
+        if (locked) await Anh02ReceiptAuthority.LockAsync(context, actor, project, token);
+        var points = context.Set<FieldRepairPoint>();
+        var point = await (locked ? points.FromSqlInterpolated(
+            $"SELECT * FROM [FieldRepairPoints] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={observation}") : points).AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == observation && x.ProjectId == project, token);
+        if (point is null) return purpose == FieldDiscovery.PhotoPurpose &&
+            await CanAccessPhotoAsync(context, actor, role, project, observation, mutation, token, at);
+        if (role == UserRoleCode.Supervisor)
+            return !mutation && point.State == "CONFIRMED" && await HasAuthorityAsync(context, actor, role, project, at, token);
+        if (!await CanAccessPhotoAsync(context, actor, role, project, observation, false, token, at)) return false;
+        if (!mutation) return true;
+        if (role != UserRoleCode.RepairCrew || point.CrewId != actor ||
+            !await context.Projects.AnyAsync(x => x.Id == project && x.Status == ProjectStatus.Active, token)) return false;
+        var parent = await ParentAsync(context, project, point.ParentTaskId, token);
+        var assignment = await ActiveAssignmentAsync(context, point.ParentTaskId, token);
+        if (parent is null || !CanReport(parent.Status) || assignment?.Id != point.ParentAssignmentId ||
+            assignment.AssignedToUserId != actor) return false;
+        return purpose == FieldDiscovery.AfterPhotoPurpose
+            ? point.State is "FINISHED" or "SUPPLEMENT_REQUIRED"
+            : point.State is "RECORDED" or "ASSESSED";
+    }
+
     public Task<bool> CanAccessPhotoAsync(Guid actor, UserRoleCode role, Guid project, Guid observation,
         bool mutation, CancellationToken token)
         => CanAccessPhotoAsync(db, actor, role, project, observation, mutation, token, clock.GetUtcNow());
@@ -39,12 +70,33 @@ public sealed partial class FieldDiscoveryRepository
         return parent is not null && assignment?.Id == row.ParentAssignmentId && assignment.AssignedToUserId == actor;
     }
 
+    // The protected file service checks current actor/project and source visibility first.
+    // PM reviews retained point facts; SUP receives only the effective confirmed submission's files.
+    public async Task<bool> IsSubmittedPhotoAsync(UserRoleCode role, Guid project, Guid observation, Guid file, CancellationToken token)
+    {
+        var point = await Points.AsNoTracking().SingleOrDefaultAsync(x => x.Id == observation && x.ProjectId == project, token);
+        if (point is null) return await IsSubmittedPhotoAsync(project, observation, file, token);
+        if (role is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor)) return false;
+        return await (from entry in db.Set<FieldRepairPointEntry>().AsNoTracking()
+                      join photo in db.Set<FieldRepairPointEvidence>().AsNoTracking() on entry.Id equals photo.EntryId
+                      where entry.PointId == observation && entry.ProjectId == project && photo.FileId == file &&
+                          (role == UserRoleCode.ProjectManager
+                              ? entry.Kind == "ASSESSMENT" || entry.Kind == "SUBMISSION" || entry.Kind == "INCIDENT"
+                              : point.State == "CONFIRMED" && entry.Kind == "SUBMISSION" && entry.Id == point.LatestSubmissionId)
+                      select photo.FileId).AnyAsync(token) || role == UserRoleCode.ProjectManager &&
+                          await IsSubmittedPhotoAsync(project, observation, file, token);
+    }
+
     public Task<bool> IsSubmittedPhotoAsync(Guid project, Guid observation, Guid file, CancellationToken token)
         => (from entry in Entries.AsNoTracking()
             join photo in db.Set<FieldDiscoveryEvidence>().AsNoTracking() on entry.Id equals photo.EntryId
             where entry.ProjectId == project && entry.ObservationId == observation && entry.Kind == "SUBMISSION" &&
                   photo.FileId == file
-            select photo.FileId).AnyAsync(token);
+            select photo.FileId).Union(
+                from entry in db.Set<FieldRepairPointEntry>().AsNoTracking()
+                join photo in db.Set<FieldRepairPointEvidence>().AsNoTracking() on entry.Id equals photo.EntryId
+                where entry.ProjectId == project && entry.PointId == observation && entry.Kind == "SUBMISSION" && photo.FileId == file
+                select photo.FileId).AnyAsync(token);
 
     public async Task<RepairWorkflowResult> ReadDiscoveryAsync(Guid actor, UserRoleCode role, Guid project,
         Guid? observation, Guid? afterId, int limit, string? state, CancellationToken token)

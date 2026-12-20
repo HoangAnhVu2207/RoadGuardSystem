@@ -22,6 +22,10 @@ public sealed partial class FieldDiscoveryRepository
             new { observation, input, version }, ct => GuardObservationAsync(actor, role, project, observation, ct),
             async ct =>
             {
+                // Point flow owns its assessment/execution/evidence. The legacy command creates a child task.
+                // Reject before origin replay as well: a point may never enter that different workflow.
+                if (await db.Set<FieldRepairPoint>().AnyAsync(x => x.Id == observation && x.ProjectId == project, ct))
+                    Deny(409, "field_point_requires_point_workflow");
                 var hash = RoadCoverageResolver.Hash(new { kind = "SUBMISSION", actor, observation, input });
                 if (await OriginAsync(project, input.OriginId, hash, ct) is { } original) return original;
                 var row = (await FindAsync(project, observation, true, ct))!;
@@ -73,21 +77,37 @@ public sealed partial class FieldDiscoveryRepository
             new { observation, input, version }, ct => GuardObservationAsync(actor, role, project, observation, ct),
             async ct =>
             {
+                await GuardPointOnlineOriginAsync(project, input.OriginId, ct);
                 var hash = RoadCoverageResolver.Hash(new { kind = "DECISION", actor, observation, input });
                 if (await OriginAsync(project, input.OriginId, hash, ct) is { } original) return original;
                 var row = (await FindAsync(project, observation, true, ct))!;
                 RequireVersion(version, row.RowVersion);
-                if (row.State != "PENDING_PM") Deny(409, "invalid_state_transition");
+                var rejectStoppedSupplement = row.State == "SUPPLEMENT_REQUIRED" && input.Decision == "REJECT" &&
+                    await Points.AnyAsync(x => x.Id == observation && x.ProjectId == project && x.State == "INCIDENT_REVIEW", ct) &&
+                    await db.Set<FieldRepairPointEntry>().AnyAsync(x => x.PointId == observation && x.ProjectId == project && x.Kind == "STOP_ORDER", ct);
+                if (row.State != "PENDING_PM" && !rejectStoppedSupplement) Deny(409, "invalid_state_transition");
                 if (!HasText(input.Reason, 1000) || input.Decision is not ("KEEP_NEW" or "LINK_EXISTING" or "REJECT" or "REQUEST_SUPPLEMENT") ||
                     (input.Decision == "LINK_EXISTING" ? input.DefectId is null || input.DefectId == Guid.Empty : input.DefectId is not null))
                     Deny(400, "validation_error");
                 Guid? defectId = input.DefectId;
+                if (input.PreviousPointConfirmationId is Guid previousConfirmation)
+                {
+                    if (input.Decision != "KEEP_NEW") Deny(400, "validation_error");
+                    await ValidatePreviousPointConfirmationAsync(row, previousConfirmation, ct);
+                }
                 if (input.Decision == "LINK_EXISTING")
                 {
                     var defect = await db.Defects.FromSqlInterpolated(
                         $"SELECT * FROM [Defects] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={defectId}")
                         .AsNoTracking().SingleOrDefaultAsync(x => x.ProjectId == project, ct);
                     if (defect is null) Deny(404, "not_found");
+                    var isPoint = await Points.AnyAsync(x => x.ProjectId == project && x.Id == observation, ct);
+                    if (isPoint && string.IsNullOrWhiteSpace(input.DefectVersion)) Deny(428, "target_version_required");
+                    if (input.DefectVersion is { } expected)
+                    {
+                        var actual = await db.Defects.Where(x => x.Id == defectId).Select(x => EF.Property<byte[]>(x, "RowVersion")).SingleAsync(ct);
+                        if (expected != Version(actual)) Deny(409, "concurrency_conflict");
+                    }
                     if (defect.Status is DefectStatus.Rejected or DefectStatus.Unknown)
                         Deny(409, "defect_not_linkable");
                 }
@@ -98,6 +118,15 @@ public sealed partial class FieldDiscoveryRepository
                                                 join upload in VerifiedPhotos(row) on evidence.FileId equals upload.FileId
                                                 where evidence.EntryId == submission.Id && evidence.Checksum == upload.ExpectedChecksumSha256
                                                 select evidence.FileId).AnyAsync(ct);
+                    if (!hasBeforePhoto && await Points.AsNoTracking().SingleOrDefaultAsync(x => x.Id == observation && x.ProjectId == project, ct) is { } sourcePoint)
+                    {
+                        var retainedPhotos = await db.Set<FieldDiscoveryEvidence>().AsNoTracking().Where(x => x.EntryId == submission.Id).ToArrayAsync(ct);
+                        foreach (var photo in retainedPhotos)
+                        {
+                            var native = await VerifiedNativePointPhotoAsync(sourcePoint, photo.FileId, FieldPointEvidencePurpose.Before, ct);
+                            if (native is not null && native.Checksum == photo.Checksum && native.Version == photo.Version) { hasBeforePhoto = true; break; }
+                        }
+                    }
                     if (!hasBeforePhoto) Deny(409, "field_observation_before_photo_required");
                     var submitted = JsonSerializer.Deserialize<FieldDiscoverySubmitInput>(submission.PayloadJson, Json)!;
                     if (!await db.DefectTypes.AnyAsync(x => x.Code == submitted.DefectTypeCode && x.IsActive, ct))
@@ -110,10 +139,13 @@ public sealed partial class FieldDiscoveryRepository
                     defectId = defect.Id;
                 }
                 var now = clock.GetUtcNow();
-                row.RecordReview(input.Decision, defectId);
+                if (rejectStoppedSupplement) row.RejectUnavailableSupplement();
+                else row.RecordReview(input.Decision, defectId);
+                await TouchSourcePointAsync(project, observation, ct);
                 var entry = new FieldDiscoveryEntry(Guid.NewGuid(), project, row.Id, actor, input.OriginId, "DECISION",
                     JsonSerializer.Serialize(input with { Reason = input.Reason.Trim() }, Json), hash, "[]", now);
                 Entries.Add(entry);
+                await QueueSourceReviewedAsync(row, entry, "REVIEWED", ct);
                 Audit(actor, now, "field_observation_reviewed", "FieldDiscovery", row.Id, input.Reason.Trim(),
                     new { entry.Id, row.State, row.DefectId });
                 await db.SaveChangesAsync(ct);
@@ -184,12 +216,22 @@ public sealed partial class FieldDiscoveryRepository
         var photos = await VerifiedPhotos(row).Where(upload => ids.Contains(upload.FileId))
             .Select(upload => new { upload.FileId, Checksum = upload.ExpectedChecksumSha256, upload.RowVersion })
             .ToDictionaryAsync(upload => upload.FileId, token);
-        return input.Select(item =>
+        var result = new List<FieldDiscoveryEvidence>();
+        var point = input.Any(x => !photos.ContainsKey(x.FileId))
+            ? await Points.AsNoTracking().SingleOrDefaultAsync(x => x.Id == row.Id && x.ProjectId == row.ProjectId, token) : null;
+        foreach (var item in input)
         {
-            if (!photos.TryGetValue(item.FileId, out var file) || file.Checksum != item.ChecksumSha256)
-                Deny(409, "evidence_scope_mismatch");
-            return new FieldDiscoveryEvidence(entry, file.FileId, file.Checksum, Version(file.RowVersion));
-        }).ToArray();
+            if (photos.TryGetValue(item.FileId, out var file) && file.Checksum == item.ChecksumSha256)
+                result.Add(new FieldDiscoveryEvidence(entry, file.FileId, file.Checksum, Version(file.RowVersion)));
+            else
+            {
+                var native = point is null ? null : await VerifiedNativePointPhotoAsync(point, item.FileId, FieldPointEvidencePurpose.Before, token);
+                if (native is null || native.Checksum != item.ChecksumSha256 || native.Capture.CapturedAt != item.CapturedAt)
+                    Deny(409, "evidence_scope_mismatch");
+                result.Add(new FieldDiscoveryEvidence(entry, native.FileId, native.Checksum, native.Version));
+            }
+        }
+        return result.ToArray();
     }
 
     private IQueryable<UploadSession> VerifiedPhotos(FieldDiscovery row)
@@ -230,7 +272,7 @@ public sealed partial class FieldDiscoveryRepository
             await RepairWorkflowRepository.LockDiscoveryRoadAsync(db, row.ProjectId, scope.PhysicalRoadId, token);
             covered = (await RoadCoverageResolver.Resolve(db, row.ProjectId, scope, now, token)).State == "CONFIRMED";
             conflict = await RepairWorkflowRepository.HasDiscoveryScopeConflictAsync(db, row.ProjectId, scope, input.Scope!,
-                null, token);
+                null, token, row.Id);
         }
         var terms = grant is null || grantedScope is null || policy is null ? null : new FieldDiscoveryGrantTerms(
             grant.ProjectId, grant.ParentTaskId, grant.ParentAssignmentId, grant.CrewId, grant.PolicyRevisionId,
@@ -239,6 +281,9 @@ public sealed partial class FieldDiscoveryRepository
             input.DefectTypeCode, scope, CanReport(task.Status) && now < task.DueAt,
             covered, located, hasEvidence, conflict, PolicyMeasurements(input.Measurements), input.StopConditions ?? []);
         var missing = FieldDiscoveryAdmission.Missing(terms, facts, policy, now).ToList();
+        if (grant is not null && await db.Set<FieldPointGrantCapability>().AnyAsync(x => x.GrantId == grant.Id, token) &&
+            !await Points.AnyAsync(x => x.Id == row.Id && x.ProjectId == row.ProjectId, token))
+            missing.Add("FIELD_POINT_WORKFLOW_REQUIRED");
         if (grant is not null && grantedScope is null) missing.Add("FIELD_GRANT_SCOPE_MISMATCH");
         if (policy is not null && input.ChecklistVersion != policy.ChecklistVersion) missing.Add("FIELD_CHECKLIST_VERSION_MISMATCH");
         return new(grant, policy, scope, missing.Distinct(StringComparer.Ordinal).ToArray());

@@ -11,6 +11,43 @@ namespace RoadGuardSystem.ApiTests.Authentication;
 public sealed class ManualSwaggerContractTests
 {
     [Fact]
+    public async Task FieldPointsDocumentIndependentSourceVersionStrongPreconditionsAndCookieSecurity()
+    {
+        using var document = await Document();
+        if (Environment.GetEnvironmentVariable("RG_FIELD_POINT_SWAGGER") is { } output)
+            await File.WriteAllTextAsync(output, document.RootElement.GetRawText());
+        var paths = document.RootElement.GetProperty("paths");
+        const string prefix = "/api/v1/projects/{projectId}";
+        foreach (var (path, method, id) in new[]
+        {
+            (prefix + "/field-inspection-tasks/{taskId}/repair-points", "post", "SWG-239"),
+            (prefix + "/field-repair-points", "get", "SWG-240"),
+            (prefix + "/field-repair-points/{pointId}", "get", "SWG-241"),
+            (prefix + "/field-repair-points/{pointId}/source-submissions", "post", "SWG-242")
+        })
+        {
+            var operation = paths.GetProperty(path).GetProperty(method);
+            Assert.Equal(id, operation.GetProperty("x-roadguard-api-id").GetString());
+            Assert.Contains(operation.GetProperty("security").EnumerateArray(), x => x.TryGetProperty("Bearer", out _));
+            Assert.Contains(operation.GetProperty("security").EnumerateArray(), x => x.TryGetProperty("WebSession", out _) &&
+                (method == "get" || x.TryGetProperty("CsrfToken", out _) && x.TryGetProperty("AntiforgeryCookie", out _)));
+            var success = operation.GetProperty("responses").GetProperty(method == "post" ? "201" : "200");
+            Assert.True(success.GetProperty("headers").TryGetProperty("Cache-Control", out _));
+            if (method == "post")
+            {
+                foreach (var header in new[] { "Idempotency-Key", "If-Match" })
+                    Assert.Contains(operation.GetProperty("parameters").EnumerateArray(), x =>
+                        x.GetProperty("name").GetString() == header && x.GetProperty("required").GetBoolean());
+                Assert.True(operation.GetProperty("responses").TryGetProperty("428", out _));
+                Assert.Contains("concurrency_conflict", operation.GetProperty("responses").GetProperty("409").GetProperty("description").GetString());
+            }
+        }
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        Assert.True(schemas.GetProperty("FieldRepairPointViewDto").GetProperty("properties").TryGetProperty("sourceVersion", out _));
+        Assert.False(schemas.GetProperty("FieldRepairPointCreateDto").GetProperty("additionalProperties").GetBoolean());
+    }
+
+    [Fact]
     public async Task FastTrackOfflineAuthorityAndIntakeAreAdditiveAndDocumented()
     {
         using var document = await Document();
@@ -822,7 +859,7 @@ public sealed class ManualSwaggerContractTests
             .SelectMany(path => path.Value.EnumerateObject())
             .Where(method => method.Value.TryGetProperty("x-roadguard-api-id", out _))
             .Select(method => method.Value).ToArray();
-        operations.Should().HaveCount(238);
+        operations.Should().HaveCount(264);
         foreach (var operation in operations)
         {
             var id = operation.GetProperty("x-roadguard-api-id").GetString();
@@ -893,8 +930,8 @@ public sealed class ManualSwaggerContractTests
         using var expected = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Contracts", "swagger-source-expectations.json")));
         using var document = await Document();
         var rows = expected.RootElement.EnumerateArray().ToArray();
-        rows.Should().HaveCount(238);
-        rows.Select(x => x.GetProperty("id").GetString()).Distinct().Should().HaveCount(238);
+        rows.Should().HaveCount(264);
+        rows.Select(x => x.GetProperty("id").GetString()).Distinct().Should().HaveCount(264);
         var paths = document.RootElement.GetProperty("paths");
         foreach (var row in rows)
         {
@@ -1092,7 +1129,7 @@ public sealed class ManualSwaggerContractTests
         rows.GroupBy(x => x.GetProperty("owner").GetString()).ToDictionary(x => x.Key!, x => x.Count())
             .Should().BeEquivalentTo(new Dictionary<string, int>
             {
-                ["HUY"] = 122,
+                ["HUY"] = 148,
                 ["ANH"] = 93,
                 ["SHARED_SETUP"] = 19,
                 ["SPECIAL_EXTERNAL_OR_NONMANUAL"] = 4
@@ -1102,8 +1139,8 @@ public sealed class ManualSwaggerContractTests
                 .Where(method => method.Value.TryGetProperty("x-roadguard-api-id", out _))
                 .Select(method => (Route: path.Name, Method: method.Name.ToUpperInvariant(), Id: method.Value.GetProperty("x-roadguard-api-id").GetString()!)))
             .ToArray();
-        live.Should().HaveCount(238);
-        live.Select(x => x.Id).Distinct().Should().HaveCount(238);
+        live.Should().HaveCount(264);
+        live.Select(x => x.Id).Distinct().Should().HaveCount(264);
         live.Select(x => (x.Route, x.Method, x.Id))
             .Should().BeEquivalentTo(rows.Select(x => (Route: x.GetProperty("route").GetString()!, Method: x.GetProperty("method").GetString()!, Id: x.GetProperty("id").GetString()!)));
 

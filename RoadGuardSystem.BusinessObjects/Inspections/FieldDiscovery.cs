@@ -4,6 +4,10 @@ public sealed class FieldDiscovery(Guid id, Guid projectId, Guid parentTaskId, G
     Guid crewId, Guid clientObservationId, DateTimeOffset createdAt)
 {
     public const string PhotoPurpose = "FIELD_OBSERVATION_BEFORE";
+    public const string MeasurementPhotoPurpose = "FIELD_POINT_MEASUREMENT";
+    public const string AfterPhotoPurpose = "FIELD_POINT_AFTER";
+    public static bool IsPhotoPurpose(string? purpose) => purpose?.Trim().ToUpperInvariant() is
+        PhotoPurpose or MeasurementPhotoPurpose or AfterPhotoPurpose;
     public const string SourceKind = "FIELD_OBSERVATION";
 
     public Guid Id { get; private set; } = id;
@@ -38,6 +42,27 @@ public sealed class FieldDiscovery(Guid id, Guid projectId, Guid parentTaskId, G
             _ => throw new ArgumentException("Invalid decision or defect.")
         };
         DefectId = defect;
+    }
+
+    public void RejectUnavailableSupplement()
+    {
+        if (State != "SUPPLEMENT_REQUIRED" || LatestSubmissionId is null || DefectId is not null)
+            throw new InvalidOperationException("Only an unaccepted source awaiting supplement may be rejected.");
+        State = "REJECT";
+    }
+
+    public void CorrectAcceptedSource(string action, Guid? target)
+    {
+        if (State is not ("KEEP_NEW" or "LINK_EXISTING") || DefectId is null || RepairItemId is not null)
+            throw new InvalidOperationException("Only a separate accepted point source may be corrected.");
+        State = action switch
+        {
+            "UNLINK" when target is null => "PENDING_PM",
+            "RELINK" when target is not null && target != Guid.Empty => "LINK_EXISTING",
+            "REJECT" when target is null => "REJECT",
+            _ => throw new ArgumentException("An explicit finite source correction is required.")
+        };
+        DefectId = target;
     }
 
     public void ReserveFastTrack(Guid defect, Guid grant)

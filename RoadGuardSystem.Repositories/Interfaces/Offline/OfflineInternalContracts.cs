@@ -9,14 +9,17 @@ public sealed record OfflineDeviceRegisterData(Guid DeviceId, string EncryptionP
 public sealed record OfflineDeviceRevokeData(string Reason);
 public sealed record OfflineSnapshotData(Guid DeviceRegistrationId, Guid TaskId,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    bool PrepareFastTrackOffline = false);
+    bool PrepareFastTrackOffline = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool PrepareFieldPoints = false);
 public sealed record OfflineGrantItemData(Guid OriginId, string Kind, string CorePayloadHash, string EnvelopeHash,
-    Guid TaskId, Guid AssignmentId, Guid SnapshotId, Guid? RepairResourceId = null);
+    Guid TaskId, Guid AssignmentId, Guid SnapshotId, Guid? RepairResourceId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? PointResourceId = null);
 public sealed record OfflineHandoverGrantData(Guid PackageId, Guid RecipientDeviceRegistrationId,
     OfflineGrantItemData[] Items, string Reason);
 public sealed record OfflineGrantRevokeData(string Reason);
 public sealed record OfflineOperationDescriptorData(Guid OriginId, Guid EffectId, string Kind, string EnvelopeHash,
-    string CorePayloadHash, Guid TaskId, Guid AssignmentId, Guid SnapshotId, Guid? RepairResourceId);
+    string CorePayloadHash, Guid TaskId, Guid AssignmentId, Guid SnapshotId, Guid? RepairResourceId,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? PointResourceId = null);
 public sealed record OfflineSourceManifestData(Guid SourceBatchId, Guid SourceDeviceRegistrationId,
     OfflineOperationDescriptorData[] Items, string Signature);
 public sealed record OfflinePackageExportData(OfflineEncryptedPackage Package, string ExactCipherPackageJson,
@@ -29,7 +32,8 @@ public sealed record OfflineOperationData(int SchemaVersion, Guid OriginId, Guid
     string TaskVersion, string CorePayloadHash, Guid[] Dependencies, DateTimeOffset? ClaimedFinishedAt,
     FieldStartData? FieldStart = null, RepairFieldSubmissionData? FieldSubmission = null,
     OfflineRepairData? Repair = null, FieldActionData? FieldAction = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OfflineTimeObservation? TimeObservation = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OfflineTimeObservation? TimeObservation = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OfflineFieldPointPayload? Point = null);
 public sealed record OfflineSignedBatchData(Guid BatchId, Guid SourceDeviceRegistrationId,
     OfflineOperationData[] Operations, string Signature);
 public sealed record OfflinePackageImportData(Guid BatchId, Guid PackageId, Guid GrantId,

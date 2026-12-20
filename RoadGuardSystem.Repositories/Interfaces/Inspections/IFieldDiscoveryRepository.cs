@@ -13,7 +13,9 @@ public sealed record FieldDiscoverySubmitInput(Guid OriginId, Guid? GrantId, str
     DefectSeverity Severity, DateTimeOffset ObservedAt, RepairFieldPositionData? LocationProof, RepairActualScopeData? Scope,
     RepairFieldMeasurementData[]? Measurements, Dictionary<string, bool?>? StopConditions, FieldDiscoveryPhotoInput[]? Evidence, string? ChecklistVersion = null);
 public sealed record FieldDiscoveryPhotoInput(Guid FileId, string ChecksumSha256, double? Longitude, double? Latitude, DateTimeOffset? CapturedAt);
-public sealed record FieldDiscoveryDecisionInput(Guid OriginId, string Decision, string Reason, Guid? DefectId);
+public sealed record FieldDiscoveryDecisionInput(Guid OriginId, string Decision, string Reason, Guid? DefectId,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? DefectVersion = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? PreviousPointConfirmationId = null);
 
 public sealed record FieldDiscoveryGrantView(Guid Id, Guid ParentAssignmentId, Guid CrewId, Guid PolicyRevisionId,
     string DefectTypeCode, Guid SegmentId, RepairActualScopeData Scope, string RepairPlan, DateTimeOffset StartsAt,
@@ -29,10 +31,20 @@ public sealed record FieldDiscoveryListItem(Guid Id, Guid ParentTaskId, Guid Cre
     Guid? DefectId, DateTimeOffset CreatedAt, string Version);
 public sealed record FieldDiscoveryPage(FieldDiscoveryListItem[] Items, Guid? NextAfterId);
 
+public sealed record OfflinePointFileContext(Guid ProjectId, Guid PointId, Guid OriginalActorId, string Purpose, bool PointContextEstablished);
+
 public interface IFieldDiscoveryRepository
 {
+    Task<OfflinePointFileContext?> OfflinePointFileContextAsync(Guid file, CancellationToken token)
+        => Task.FromResult<OfflinePointFileContext?>(null);
     Task<bool> CanAccessPhotoAsync(Guid actor, UserRoleCode role, Guid project, Guid observation, bool mutation, CancellationToken token);
+    Task<bool> CanAccessPointPhotoAsync(Guid actor, UserRoleCode role, Guid project, Guid observation, string purpose,
+        bool mutation, CancellationToken token)
+        => purpose == RoadGuardSystem.BusinessObjects.Inspections.FieldDiscovery.PhotoPurpose
+            ? CanAccessPhotoAsync(actor, role, project, observation, mutation, token) : Task.FromResult(false);
     Task<bool> IsSubmittedPhotoAsync(Guid project, Guid observation, Guid file, CancellationToken token);
+    Task<bool> IsSubmittedPhotoAsync(UserRoleCode role, Guid project, Guid observation, Guid file, CancellationToken token)
+        => IsSubmittedPhotoAsync(project, observation, file, token);
     Task<RepairWorkflowResult> CreateDraftAsync(Guid actor, UserRoleCode role, Guid project, Guid parentTask,
         FieldDiscoveryDraftInput input, string key, CancellationToken token);
     Task<RepairWorkflowResult> CreateGrantAsync(Guid actor, UserRoleCode role, Guid project, Guid parentTask,

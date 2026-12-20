@@ -98,7 +98,8 @@ public sealed class ReportingService(IReportingRepository repository, IIdentityR
             if (aggregateType == "Project")
             {
                 var facts = await repository.CaptureAsync(project, normalized, ct);
-                rows = (facts.Facts?.Timeline ?? []).Concat(await repository.OperationalTimelineAsync(project, normalized, ct))
+                var currentUser = await identity.GetUserSecurityStateAsync(actor, ct);
+                rows = (facts.Facts?.Timeline ?? []).Concat(await repository.OperationalTimelineAsync(project, currentUser!.RoleCode, normalized, ct))
                     .DistinctBy(i => (i.Source.Type, i.EventId))
                     .Where(i => key is null || i.OccurredAt > key.Time || i.OccurredAt == key.Time &&
                         (new SqlGuid(i.EventId).CompareTo(new SqlGuid(key.Id)) > 0 || i.EventId == key.Id && string.CompareOrdinal(i.Source.Type, key.Source) > 0))

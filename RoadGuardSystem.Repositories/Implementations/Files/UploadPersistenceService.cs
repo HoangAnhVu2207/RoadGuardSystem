@@ -78,8 +78,8 @@ public sealed partial class UploadPersistenceService : IUploadRepository
                         else await GuardPrivateAsync(request.ActorUserId, null, token);
                     }
                     else if (offline is null && FieldPurpose(request.Purpose)) await GuardFieldScopeAsync(request.ActorUserId, request.ProjectId.Value, request.TargetId, request.Purpose, true, token);
-                    else if (request.Purpose == FieldDiscovery.PhotoPurpose)
-                        await GuardDiscoveryPhotoAsync(request.ActorUserId, request.ProjectId.Value, request.TargetId, true, token);
+                    else if (FieldDiscovery.IsPhotoPurpose(request.Purpose))
+                        await GuardDiscoveryPhotoAsync(request.ActorUserId, request.ProjectId.Value, request.TargetId, request.Purpose, true, token);
                     var now = _fieldClock.GetUtcNow();
                     var fileId = Guid.NewGuid();
                     var objectKey = $"uploads/{fileId:N}";
@@ -139,8 +139,8 @@ public sealed partial class UploadPersistenceService : IUploadRepository
                     ? request.Purpose == FileScope.ProjectHandoverStaging
                         ? token => GuardHandoverStagingAsync(request.ActorUserId, null, token)
                         : token => GuardPrivateAsync(request.ActorUserId, null, token)
-                    : request.Purpose == FieldDiscovery.PhotoPurpose
-                        ? token => GuardDiscoveryPhotoAsync(request.ActorUserId, request.ProjectId.Value, request.TargetId, false, token)
+                    : FieldDiscovery.IsPhotoPurpose(request.Purpose)
+                        ? token => GuardDiscoveryPhotoAsync(request.ActorUserId, request.ProjectId.Value, request.TargetId, request.Purpose, false, token)
                         : FieldPurpose(request.Purpose)
                             ? token => GuardFieldScopeAsync(request.ActorUserId, request.ProjectId.Value, request.TargetId, request.Purpose, false, token) : null);
 
@@ -196,7 +196,7 @@ public sealed partial class UploadPersistenceService : IUploadRepository
 
         var allowedPurpose = role switch
         {
-            UserRoleCode.RepairCrew => FieldPurpose(scope.Purpose) || scope.Purpose == FieldDiscovery.PhotoPurpose,
+            UserRoleCode.RepairCrew => FieldPurpose(scope.Purpose) || FieldDiscovery.IsPhotoPurpose(scope.Purpose),
             UserRoleCode.DroneOperator => SurveyPurpose(scope.Purpose),
             _ => false
         };

@@ -117,6 +117,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IInspectionTaskQueryService, InspectionTaskQueryService>();
         services.AddScoped<IFieldInspectionWorkflowService, FieldInspectionWorkflowService>();
         services.AddScoped<IFieldDiscoveryService, FieldDiscoveryService>();
+        services.AddScoped<IFieldRepairPointService, FieldRepairPointService>();
+        services.AddScoped<RoadGuardSystem.Services.Repairs.INormalDispatchService, RoadGuardSystem.Services.Implementations.Repairs.NormalDispatchService>();
         services.AddScoped<RoadGuardSystem.Services.Repairs.IRepairLateClaimService, RoadGuardSystem.Services.Repairs.RepairLateClaimService>();
         services.AddScoped<RoadGuardSystem.Services.Repairs.IRepairWorkflowService, RoadGuardSystem.Services.Implementations.Repairs.RepairWorkflowService>();
         services.AddScoped<RoadGuardSystem.Services.Repairs.RepairSourceEvidenceService>();

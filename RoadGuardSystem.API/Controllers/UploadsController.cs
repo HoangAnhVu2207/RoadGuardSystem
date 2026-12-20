@@ -40,7 +40,7 @@ public sealed partial class UploadsController : ControllerBase
             var projectDocument = role == UserRoleCode.Supervisor && request.ProjectId is Guid project &&
                 request.TargetId == project && UploadAdmissionPolicy.IsProjectDocument(request.Purpose);
             var observationPhoto = role == UserRoleCode.RepairCrew && request.ProjectId.HasValue && request.TargetId.HasValue &&
-                string.Equals(request.Purpose?.Trim(), FieldDiscovery.PhotoPurpose, StringComparison.OrdinalIgnoreCase);
+                FieldDiscovery.IsPhotoPurpose(request.Purpose);
             if (!projectDocument && !observationPhoto) return ProblemResponse(403, ApiErrorCodes.AccessForbidden, "Forbidden");
         }
         if (string.IsNullOrWhiteSpace(idempotencyKey)) return ProblemResponse(428, ApiErrorCodes.ValidationError, "Idempotency-Key is required");

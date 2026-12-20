@@ -82,7 +82,7 @@ public sealed class OfflineOperationBinding
         OfflineRuntimeGuards.Identity(id, project, origin, effect, originalActor, sourceRegistration, task, assignment, snapshot);
         OfflineRuntimeGuards.Time(at); OfflineRuntimeGuards.Hash(coreHash); OfflineRuntimeGuards.Hash(envelopeHash);
         OfflineRuntimeGuards.Json(envelopeJson, 1048576);
-        if (effect != origin || kind is not ("FIELD_ACCEPT" or "FIELD_START" or "FIELD_SUBMISSION" or "REPAIR_ASSESSMENT" or "REPAIR_EXECUTION_START" or "REPAIR_EXECUTION_FINISH"))
+        if (effect != origin || kind is not ("FIELD_ACCEPT" or "FIELD_START" or "FIELD_SUBMISSION" or "REPAIR_ASSESSMENT" or "REPAIR_EXECUTION_START" or "REPAIR_EXECUTION_FINISH" or "POINT_RECORD" or "POINT_SOURCE" or "POINT_ASSESSMENT" or "POINT_START" or "POINT_FINISH" or "POINT_SUBMISSION" or "POINT_INCIDENT"))
             throw new ArgumentException("The versioned operation identity is invalid.");
         var repair = kind is "REPAIR_ASSESSMENT" or "REPAIR_EXECUTION_START" or "REPAIR_EXECUTION_FINISH";
         if (repairResourceId == Guid.Empty || repair != repairResourceId.HasValue)

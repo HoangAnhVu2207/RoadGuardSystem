@@ -22,7 +22,7 @@ public sealed partial class RepairWorkflowRepository
     }
 
     internal static async Task<bool> HasDiscoveryScopeConflictAsync(RoadGuardDbContext db, Guid projectId, RepairActualScope scope,
-        RepairActualScopeData physical, Guid? excludeObligationId, CancellationToken token)
+        RepairActualScopeData physical, Guid? excludeObligationId, CancellationToken token, Guid? excludePointId = null)
     {
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Caller-owned repair transaction required.");
         var candidates = await db.Set<RepairObligation>().AsNoTracking()
@@ -30,7 +30,8 @@ public sealed partial class RepairWorkflowRepository
                 row.Scope.PhysicalRoadId == physical.PhysicalRoadId &&
                 row.EffectiveResolutionDecisionId == null && row.SafetyResolutionId == null)
             .Select(row => row.Scope).ToArrayAsync(token);
-        return candidates.Any(other => scope.Compare(other) != RepairScopeComparison.Disjoint);
+        return candidates.Any(other => scope.Compare(other) != RepairScopeComparison.Disjoint) ||
+            await PointScopeConflictAsync(db, projectId, scope, null, excludePointId, token) is not null;
     }
 
     internal static byte? DiscoveryMeasurementType(RepairPolicyRevision policy)

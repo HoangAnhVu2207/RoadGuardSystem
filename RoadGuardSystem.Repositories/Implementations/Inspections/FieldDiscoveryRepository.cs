@@ -27,14 +27,16 @@ public sealed partial class FieldDiscoveryRepository(RoadGuardDbContext db, Idem
     private DbSet<FieldDiscoveryEntry> Entries => db.Set<FieldDiscoveryEntry>();
 
     private sealed record Mutation(Guid Id, int Status, string Version, JsonElement Value, bool Replayed = false);
-    private sealed class Denied(int status, string code) : Exception
+    private sealed class Denied(int status, string code, object? value = null) : Exception
     {
-        public RepairWorkflowResult Result { get; } = new(status, code);
+        public RepairWorkflowResult Result { get; } = new(status, code, Value: value);
     }
 
     private sealed class ExistingReceipt : Exception;
     [DoesNotReturn]
     private static void Deny(int status, string code) => throw new Denied(status, code);
+    [DoesNotReturn]
+    private static void Deny(int status, string code, object value) => throw new Denied(status, code, value);
     private static string Version(byte[] bytes) => Convert.ToBase64String(bytes);
 
     private static void RequireVersion(string expected, byte[] current)

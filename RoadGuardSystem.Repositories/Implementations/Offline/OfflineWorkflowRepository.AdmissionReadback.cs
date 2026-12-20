@@ -9,7 +9,7 @@ namespace RoadGuardSystem.Repositories.Implementations.Offline;
 public sealed partial class OfflineWorkflowRepository
 {
     private static RepairFieldEvidenceData[] CaptureDeclarations(OfflineOperationData operation)
-        => operation.Kind == "FIELD_SUBMISSION" ? operation.FieldSubmission?.Evidence ?? []
+        => operation.Point is not null ? OfflinePointCaptures.Declarations(operation) : operation.Kind == "FIELD_SUBMISSION" ? operation.FieldSubmission?.Evidence ?? []
             : operation.Kind == "REPAIR_ASSESSMENT" ? operation.Repair?.Assessment?.Evidence ?? [] : [];
 
     private async Task RequireUploadedEvidenceAsync(Guid project, OfflineOperationAdmission admission,
@@ -54,7 +54,10 @@ public sealed partial class OfflineWorkflowRepository
             admission.ImporterRole, operation.OriginalActorId, admission.GrantId.HasValue ? "HANDOVER" : "SYNC", false,
             admission.GrantId, admission.Id);
         var validator = fieldAdmission ?? new OfflineAdmissionValidator(db, clock);
-        if (operation.Repair is not null)
+        if (operation.Point is not null)
+            await ((validator as IOfflinePointAdmissionValidator) ?? new OfflineAdmissionValidator(db, clock))
+                .ValidatePointAsync(operation, batch.ProjectId, caller, token);
+        else if (operation.Repair is not null)
             await ((validator as IOfflineRepairAdmissionValidator) ?? new OfflineAdmissionValidator(db, clock))
                 .ValidateRepairAsync(operation, batch.ProjectId, caller, token);
         else

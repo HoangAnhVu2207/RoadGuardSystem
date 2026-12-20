@@ -19,7 +19,7 @@ public sealed class CandidatesController : ControllerBase
         HttpContext.RequestServices.GetService(typeof(RoadGuardSystem.Services.Candidates.ICandidateMatchingService))
         as RoadGuardSystem.Services.Candidates.ICandidateMatchingService;
 
-    [HttpGet("~/api/v{version:apiVersion}/projects/{projectId:guid}/candidates")]
+    [HttpGet("~/api/v{version:apiVersion}/projects/{projectId:guid}/candidates"), RoadGuardSystem.API.Authentication.WebCookieEligible]
     public async Task<IActionResult> Match(Guid projectId, [FromQuery] string? sourceKind,
         [FromQuery] Guid sourceId, [FromQuery] bool expand = false,
         [FromQuery] int pageSize = 50, [FromQuery] string? cursor = null,
@@ -28,6 +28,7 @@ public sealed class CandidatesController : ControllerBase
         if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
         var matching = Matching;
         if (matching is null) return Error(503, "dependency_unavailable");
+        Response.Headers.CacheControl = "private, no-store";
         var result = await matching.MatchAsync(actor, role, projectId, sourceKind, sourceId,
             expand, pageSize, cursor, cancellationToken);
         return result.Page is null ? Error(result.Status, result.Code!) : Ok(result.Page);

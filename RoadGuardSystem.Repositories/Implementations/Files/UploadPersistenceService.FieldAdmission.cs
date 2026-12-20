@@ -13,10 +13,10 @@ public sealed partial class UploadPersistenceService
     public UploadPersistenceService(RoadGuardDbContext context, IdempotencyOperationService idempotency, IUploadObjectStorage storage,
         IOptions<UploadSessionOptions> options, TimeProvider clock) : this(context, idempotency, storage, options) => _fieldClock = clock;
     private static bool FieldPurpose(string purpose) => purpose is "BEFORE" or "AFTER" or "MEASUREMENT";
-    private async Task GuardDiscoveryPhotoAsync(Guid actor, Guid project, Guid? observation, bool forUpload, CancellationToken token)
+    private async Task GuardDiscoveryPhotoAsync(Guid actor, Guid project, Guid? observation, string purpose, bool forUpload, CancellationToken token)
     {
-        if (observation is not Guid observationId || !await FieldDiscoveryRepository.CanAccessPhotoAsync(_context,
-                actor, UserRoleCode.RepairCrew, project, observationId, forUpload, token, _fieldClock.GetUtcNow()))
+        if (observation is not Guid observationId || !await FieldDiscoveryRepository.CanAccessPointPhotoAsync(_context,
+                actor, UserRoleCode.RepairCrew, project, observationId, purpose, forUpload, _fieldClock.GetUtcNow(), token))
             throw new UploadNotFoundException();
     }
 

@@ -17,8 +17,8 @@ using RoadGuardSystem.Repositories.Models.Huy01;
 namespace RoadGuardSystem.Repositories.Implementations.Offline;
 
 // Separate from OfflineWorkflowRepository to avoid a FIELD -> offline workflow -> FIELD DI cycle.
-public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
-    IOfflineEvidenceAdmissionValidator, IOfflineUploadAdmissionValidator, IOfflineRepairAdmissionValidator
+public sealed partial class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
+    IOfflineEvidenceAdmissionValidator, IOfflineUploadAdmissionValidator, IOfflineRepairAdmissionValidator, IOfflinePointAdmissionValidator
 {
     private readonly RoadGuardDbContext _context;
     private readonly TimeProvider _clock;
@@ -133,7 +133,8 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var operation = JsonSerializer.Deserialize<OfflineOperationData>(binding.EnvelopeJson, Json)
             ?? throw new OfflineAdmissionRejectedException(403, "offline_admission_proof_unavailable");
-        if (expectedKind is null || expectedKind != binding.Kind || operation.Kind != binding.Kind || operation.SchemaVersion is not (1 or 2) ||
+        if (expectedKind is null || expectedKind != binding.Kind || operation.Kind != binding.Kind || operation.SchemaVersion is not (1 or 2 or 3) ||
+            (operation.SchemaVersion == 3) != (operation.Point is not null) ||
             operation.OriginId != binding.OriginId || operation.EffectId != binding.EffectId || operation.TaskId != binding.TaskId ||
             operation.AssignmentId != binding.AssignmentId || operation.OriginalActorId != binding.OriginalActorId ||
             operation.SourceDeviceId != source.DeviceId || operation.SnapshotId != snapshot.Id || operation.TaskVersion != snapshot.TaskVersion ||
@@ -162,7 +163,7 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
                 item.GetProperty("taskId").GetGuid() == binding.TaskId && item.GetProperty("assignmentId").GetGuid() == binding.AssignmentId &&
                 item.GetProperty("snapshotId").GetGuid() == binding.SnapshotId &&
                 (item.GetProperty("repairResourceId").ValueKind == JsonValueKind.Null
-                    ? (Guid?)null : item.GetProperty("repairResourceId").GetGuid()) == operation.Repair?.ResourceId) != 1)
+                    ? (Guid?)null : item.GetProperty("repairResourceId").GetGuid()) == operation.Repair?.ResourceId && OfflineFieldPointProtocol.DescriptorPointId(item) == operation.Point?.PointId) != 1)
             throw new CryptographicException("Signed manifest differs from its admitted operation.");
         var assignment = await _context.FieldInspectionAssignments.FromSqlInterpolated(
             $"SELECT * FROM [FieldInspectionAssignments] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={binding.AssignmentId}")
@@ -234,6 +235,7 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
             throw new CryptographicException("Encrypted recipient scope differs from the retained registration.");
         OfflinePackageAuthentication.VerifyClaim(OfflineRecipientEndorsement.CanonicalClaim(new(grant.ProjectId,
             package.Id, grant.Id, batch.Id, recipient.Id, batch.AttachedPayloadHash!)), batch.RecipientSignature, recipient.SigningPublicKey);
+        var pointResource = JsonSerializer.Deserialize<OfflineOperationData>(binding.EnvelopeJson, Json)!.Point?.PointId;
         using var scopeDocument = JsonDocument.Parse(grant.ScopeJson);
         if (scopeDocument.RootElement.GetProperty("items").EnumerateArray().Count(item =>
             item.GetProperty("originId").GetGuid() == binding.OriginId && item.GetProperty("kind").GetString() == binding.Kind &&
@@ -241,7 +243,8 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
             item.GetProperty("taskId").GetGuid() == binding.TaskId && item.GetProperty("assignmentId").GetGuid() == binding.AssignmentId &&
             item.GetProperty("snapshotId").GetGuid() == binding.SnapshotId &&
             (item.GetProperty("repairResourceId").ValueKind == JsonValueKind.Null
-                ? (Guid?)null : item.GetProperty("repairResourceId").GetGuid()) == binding.RepairResourceId) != 1)
+                ? (Guid?)null : item.GetProperty("repairResourceId").GetGuid()) == binding.RepairResourceId && OfflineFieldPointProtocol.DescriptorPointId(item) ==
+                    pointResource) != 1)
             throw new OfflineAdmissionRejectedException(403, "access_forbidden");
         if (_clock.GetUtcNow() >= grant.ExpiresAt && !committedCaptureContinuation &&
             !await HasDurableEffectAsync(binding, cancellationToken))
@@ -250,6 +253,38 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
 
     private async Task<bool> HasDurableEffectAsync(OfflineOperationBinding binding, CancellationToken cancellationToken)
     {
+        if (binding.Kind.StartsWith("POINT_", StringComparison.Ordinal))
+        {
+            var point = JsonSerializer.Deserialize<OfflineOperationData>(binding.EnvelopeJson, Json)?.Point;
+            if (point is null || OfflineFieldPointProtocol.Kind(point.Action) != binding.Kind ||
+                point.Action == "record" && (point.PointId != binding.OriginId || point.PointId != binding.EffectId)) return false;
+            var entryKind = point.Action switch
+            {
+                "assess" => "ASSESSMENT",
+                "start" => "START",
+                "finish" => "FINISH",
+                "submit" => "SUBMISSION",
+                "incident" => "INCIDENT",
+                _ => null
+            };
+            var acknowledged = await (from result in _context.Set<OfflineOperationResult>().AsNoTracking()
+                                      join admission in _context.Set<OfflineOperationAdmission>().AsNoTracking() on result.AdmissionId equals admission.Id
+                                      where admission.BindingId == binding.Id && admission.ProjectId == binding.ProjectId &&
+                                          result.ProjectId == binding.ProjectId && result.OriginId == binding.OriginId &&
+                                          result.EffectId == binding.EffectId && result.DurableAck
+                                      select result.Id).AnyAsync(cancellationToken);
+            if (!acknowledged) return false;
+            return point.Action == "record" ? await _context.Set<FieldRepairPoint>().AnyAsync(x => x.Id == point.PointId &&
+                    x.ProjectId == binding.ProjectId && x.ParentTaskId == binding.TaskId && x.ParentAssignmentId == binding.AssignmentId &&
+                    x.CrewId == binding.OriginalActorId, cancellationToken)
+                : point.Action == "source" ? await _context.Set<RoadGuardSystem.BusinessObjects.Inspections.FieldDiscoveryEntry>().AnyAsync(x =>
+                    x.Id == binding.EffectId && x.ProjectId == binding.ProjectId && x.ObservationId == point.PointId &&
+                    x.OriginId == binding.OriginId && x.ActorId == binding.OriginalActorId && x.ContentHash == binding.CorePayloadHash, cancellationToken)
+                : await _context.Set<FieldRepairPointEntry>().AnyAsync(x => x.Id == binding.EffectId && x.ProjectId == binding.ProjectId &&
+                    x.PointId == point.PointId && x.OriginId == binding.OriginId && x.ActorId == binding.OriginalActorId &&
+                    x.Kind == entryKind && x.ContentHash == binding.CorePayloadHash, cancellationToken);
+        }
+
         if (!await _context.Set<FieldInspectionOperationOrigin>().AsNoTracking().AnyAsync(row => row.ProjectId == binding.ProjectId &&
             row.OriginId == binding.OriginId && row.Kind == binding.Kind && row.EffectId == binding.EffectId &&
             row.ContentHash == binding.CorePayloadHash && row.TaskId == binding.TaskId && row.OriginalActorId == binding.OriginalActorId, cancellationToken))
@@ -329,10 +364,11 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
                     operation.TaskVersion, caller), cancellationToken),
             "REPAIR_ASSESSMENT" when operation.Repair?.Assessment is not null =>
                 await ValidateRepairAsync(operation, projectId, caller, cancellationToken),
+            _ when operation.Point is not null => await ValidatePointAsync(operation, projectId, caller, cancellationToken),
             _ => throw new OfflineAdmissionRejectedException(403, "access_forbidden")
         };
         if (facts is null) throw new OfflineAdmissionRejectedException(403, "offline_admission_proof_unavailable");
-        var declared = binding.Kind == "FIELD_SUBMISSION"
+        var declared = operation.Point is not null ? OfflinePointCaptures.Declarations(operation) : binding.Kind == "FIELD_SUBMISSION"
             ? operation.FieldSubmission!.Evidence : operation.Repair!.Assessment!.Evidence;
         var matched = (declared ?? []).Where(item => item is not null && item.CaptureOriginId == declaration.CaptureOriginId).ToArray();
         if (matched.Length != 1 || JsonSerializer.Serialize(matched[0], Json) != JsonSerializer.Serialize(declaration, Json))
@@ -342,6 +378,7 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
             .AsNoTracking().ToArrayAsync(cancellationToken);
         var capture = uploadCapture.SingleOrDefault(row => row.OriginalActorId == originalActorId &&
             row.Checksum == declaration.ChecksumSha256 && row.Purpose == declaration.Purpose && row.MediaType == declaration.MediaType);
+        await GuardPointCaptureReuseAsync(operation, capture, cancellationToken);
         var fileId = declaration.FileId ?? capture?.FileId;
         if (!fileId.HasValue) return null;
         var file = await _context.Files.FromSqlInterpolated(
@@ -646,6 +683,7 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
         {
             "FIELD_SUBMISSION" => operation.FieldSubmission?.Evidence,
             "REPAIR_ASSESSMENT" => operation.Repair?.Assessment?.Evidence,
+            _ when operation.Point is not null => OfflinePointCaptures.Declarations(operation),
             _ => null
         })?.Where(item => item.CaptureOriginId == captureOriginId).ToArray();
         if (declarations is not { Length: 1 } || declarations[0].ChecksumSha256 != checksum ||
@@ -656,6 +694,8 @@ public sealed class OfflineAdmissionValidator : IOfflineFieldAdmissionValidator,
         if (binding.Kind == "FIELD_SUBMISSION")
             await ValidateFieldCoreAsync(new(admission.ProjectId, taskId, "submit", operation.FieldSubmission, null,
                 operation.TaskVersion, caller), committedCaptureContinuation, token);
+        else if (operation.Point is not null)
+            await ValidatePointCoreAsync(operation, admission.ProjectId, caller, committedCaptureContinuation, token);
         else
             await ValidateRepairCoreAsync(operation, admission.ProjectId, caller,
                 committedCaptureContinuation, token);

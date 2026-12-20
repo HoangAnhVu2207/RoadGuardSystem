@@ -18,7 +18,8 @@ namespace RoadGuardSystem.Repositories.Implementations.Offline;
 public sealed partial class OfflineWorkflowRepository(RoadGuardDbContext db, TimeProvider clock,
     IFieldInspectionWorkflowRepository? fieldCore = null,
     IOfflineFieldAdmissionValidator? fieldAdmission = null,
-    IOfflineRepairCommandAdapter? repairCore = null) : IOfflineWorkflowRepository
+    IOfflineRepairCommandAdapter? repairCore = null,
+    IOfflinePointCommandAdapter? pointCore = null) : IOfflineWorkflowRepository
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed class CommittedReceipt : Exception { }
@@ -193,6 +194,9 @@ public sealed partial class OfflineWorkflowRepository(RoadGuardDbContext db, Tim
     {
         var (device, task, assignment) = await GuardSnapshotScopeAsync(command, cancellationToken);
         var prepareFastTrack = ((OfflineSnapshotData)command.Input!).PrepareFastTrackOffline;
+        var preparePoints = ((OfflineSnapshotData)command.Input!).PrepareFieldPoints;
+        if (preparePoints && (pointCore is null || prepareFastTrack))
+            throw new OfflineAdmissionRejectedException(409, "point_adapter_not_ready");
         if (task.LifecycleVersion != 2 || task.Status is FieldInspectionTaskStatus.Completed or FieldInspectionTaskStatus.Cancelled or FieldInspectionTaskStatus.Rejected)
             throw new OfflineAdmissionRejectedException(409, "source_not_ready");
         if (prepareFastTrack)
@@ -286,6 +290,14 @@ public sealed partial class OfflineWorkflowRepository(RoadGuardDbContext db, Tim
         {
             var prepared = JsonNode.Parse(payload)!.AsObject();
             prepared[FastTrackOfflineAuthority.SnapshotProperty] = JsonSerializer.SerializeToNode(fastTrackAuthority, Json);
+            payload = prepared.ToJsonString(Json);
+        }
+        if (preparePoints)
+        {
+            var prepared = JsonNode.Parse(payload)!.AsObject();
+            prepared[OfflineFieldPointProtocol.SnapshotProperty] = JsonSerializer.SerializeToNode(
+                await pointCore!.ReadAuthorityInTransactionAsync(new(command.ProjectId, task.Id, assignment.Id,
+                    command.ActorId, device.Id, snapshotId, issuedAt), cancellationToken), Json);
             payload = prepared.ToJsonString(Json);
         }
         var row = OfflineTaskSnapshot.Capture(snapshotId, command.ProjectId, task.Id, assignment.Id,

@@ -19,7 +19,7 @@ public static class OfflineWorkflowEngine
         ArgumentNullException.ThrowIfNull(start);
         var body = operation.FieldStart;
         if (operation.SchemaVersion != 1 || operation.Kind != "FIELD_START" || body is null ||
-            operation.FieldAction is not null || operation.FieldSubmission is not null || operation.Repair is not null ||
+            operation.FieldAction is not null || operation.FieldSubmission is not null || operation.Repair is not null || operation.Point is not null ||
             new[] { operation.OriginId, operation.EffectId, operation.OriginalActorId, operation.SourceDeviceId,
                 operation.SnapshotId, operation.TaskId, operation.AssignmentId }.Any(id => id == Guid.Empty) ||
             operation.Dependencies is null || operation.Dependencies.Length > 1000 ||
@@ -63,7 +63,8 @@ public static class OfflineWorkflowEngine
     public static OfflineOperationDescriptor Describe(OfflineOperationInput operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
-        if (operation.SchemaVersion is not (1 or 2) || operation.SchemaVersion == 1 && operation.TimeObservation is not null ||
+        if (operation.SchemaVersion is not (1 or 2 or 3) ||
+            (operation.SchemaVersion == 3) != (operation.Point is not null) || operation.SchemaVersion == 1 && operation.TimeObservation is not null ||
             operation.OriginId == Guid.Empty || operation.EffectId != operation.OriginId ||
             operation.OriginalActorId == Guid.Empty || operation.SourceDeviceId == Guid.Empty || operation.TaskId == Guid.Empty ||
             operation.AssignmentId == Guid.Empty || operation.SnapshotId == Guid.Empty || operation.Dependencies is null ||
@@ -78,7 +79,17 @@ public static class OfflineWorkflowEngine
             throw new ArgumentException("Invalid versioned time observation.", nameof(operation));
         try { if (Convert.FromBase64String(operation.TaskVersion).Length != 8) throw new ArgumentException("A task version is required."); }
         catch (FormatException exception) { throw new ArgumentException("Task version is malformed.", nameof(operation), exception); }
-        if (operation.Kind is "FIELD_ACCEPT" or "FIELD_START" or "FIELD_SUBMISSION")
+        if (operation.Point is { } point)
+        {
+            if (operation.SchemaVersion != OfflineFieldPointProtocol.Version || operation.Repair is not null ||
+                operation.FieldAction is not null || operation.FieldStart is not null || operation.FieldSubmission is not null ||
+                operation.TimeObservation is not null || operation.ClaimedFinishedAt is not null)
+                throw new ArgumentException("V3 points have exactly one matched body; legacy bodies/time observations cannot be mixed.");
+            OfflineFieldPointProtocol.ValidateShape(point, operation.Kind, operation.OriginId, operation.AssignmentId);
+            if (operation.CorePayloadHash != OfflineFieldPointProtocol.CoreHash(operation.TaskId, operation.AssignmentId, operation.OriginalActorId, point))
+                throw new ArgumentException("Point body differs from the signed core hash.");
+        }
+        else if (operation.Kind is "FIELD_ACCEPT" or "FIELD_START" or "FIELD_SUBMISSION")
         {
             var validBody = operation.Kind == "FIELD_ACCEPT"
                 ? operation.FieldAction is not null && operation.FieldStart is null && operation.FieldSubmission is null &&
@@ -113,7 +124,7 @@ public static class OfflineWorkflowEngine
             // The actual H4 adapter separately recomputes its canonical hash and validates loaded business scope.
         }
         return new(operation.OriginId, operation.EffectId, operation.Kind, EnvelopeHash(operation), operation.CorePayloadHash,
-            operation.TaskId, operation.AssignmentId, operation.SnapshotId, operation.Repair?.ResourceId);
+            operation.TaskId, operation.AssignmentId, operation.SnapshotId, operation.Repair?.ResourceId, operation.Point?.PointId);
     }
     public static byte[] CanonicalManifest(Guid projectId, Guid batchId, Guid sourceRegistrationId,
         IReadOnlyList<OfflineOperationDescriptor> descriptors)

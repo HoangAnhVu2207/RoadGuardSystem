@@ -55,10 +55,10 @@ public sealed partial class UploadPersistenceService
             }
             else await GuardFieldScopeAsync(actor, project, scope.TargetId, scope.Purpose, freshFieldUpload, token);
         }
-        if (scope.Purpose == FieldDiscovery.PhotoPurpose)
+        if (FieldDiscovery.IsPhotoPurpose(scope.Purpose))
         {
             if (scope.OwnerUserId != actor) throw new UploadNotFoundException();
-            await GuardDiscoveryPhotoAsync(actor, project, scope.TargetId, freshFieldUpload, token);
+            await GuardDiscoveryPhotoAsync(actor, project, scope.TargetId, scope.Purpose, freshFieldUpload, token);
         }
         if (SurveyPurpose(scope.Purpose))
         {

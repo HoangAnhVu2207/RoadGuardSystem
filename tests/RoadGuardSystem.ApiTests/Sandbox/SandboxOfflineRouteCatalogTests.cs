@@ -63,6 +63,7 @@ public sealed class SandboxOfflineRouteCatalogTests
             ("GET", "/api/v1/projects/{projectId}/offline/time-anchors/{anchorId}"),
             ("GET", "/api/v1/projects/{projectId}/repair-packages/eligibility"),
             ("GET", "/api/v1/projects/{projectId}/reports/{reportId}/possible-matches"),
+            ("GET", "/api/v1/projects/{projectId}/report-link-suggestions"),
             ("GET", "/api/v1/projects/{projectId}/reports/{reportId}/matching-location"),
             ("POST", "/api/v1/projects/{projectId}/reports/{reportId}/matching-location"),
             ("GET", "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/source-evidence/{evidenceId}/content"),

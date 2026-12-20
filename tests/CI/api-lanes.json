@@ -817,7 +817,8 @@
         "V2-P1-001: forced-change login returns flagged credentials and fresh login needs replacement password",
         "V2-P1-002: expired refresh token has a distinct stable error",
         "V2-P1-002: unknown refresh token returns the invalid-token code",
-        "WebApplicationFactory creates HTTP client without throwing during startup"
+        "WebApplicationFactory creates HTTP client without throwing during startup",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"232906D16973723C\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/report-link-suggestio\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)"
       ]
     },
     {
@@ -1535,6 +1536,7 @@
         "RoadGuardSystem.ApiTests.Cases.CaseInputBoundaryAcceptanceTests",
         "RoadGuardSystem.ApiTests.Cases.CaseReadRevisionAcceptanceTests",
         "RoadGuardSystem.ApiTests.Cases.CaseReportDetailsHttpTests",
+        "RoadGuardSystem.ApiTests.Cases.ReportDuplicateReviewHttpTests",
         "RoadGuardSystem.ApiTests.Cases.Huy01CaseSqlTests",
         "RoadGuardSystem.ApiTests.Cases.PublicPublicationReadBoundaryHttpTests",
         "RoadGuardSystem.ApiTests.Cases.PublicPublicationWireHttpTests",
@@ -1748,7 +1750,9 @@
         "RoadGuardSystem.ApiTests.Cases.ReporterRoutingMapHttpTests.RoutingSwaggerHasTypedContractsCookieAlternativesAndConditionalHeaders",
         "RoadGuardSystem.ApiTests.Cases.ReporterRoutingMapHttpTests.SupplementAndChangedLinksRespectCaseProjectScopeAndInvalidateOldEvaluations",
         "RoadGuardSystem.ApiTests.Cases.ReporterRoutingMapHttpTests.TestOnlyCoverageIsVisibleAsProvenanceButCannotAuthorizeOutsideAttestation",
-        "RoadGuardSystem.ApiTests.Cases.ReporterRoutingMigrationTests.UpgradeFromPreviousMigrationAddsEmptyImmutableHistoryAndPreservesLegacyProject"
+        "RoadGuardSystem.ApiTests.Cases.ReporterRoutingMigrationTests.UpgradeFromPreviousMigrationAddsEmptyImmutableHistoryAndPreservesLegacyProject",
+        "RoadGuardSystem.ApiTests.Cases.ReportDuplicateReviewHttpTests.WorkerProposesAfterTriageAndSupplementAndPmLinksOnlySelections",
+        "RoadGuardSystem.ApiTests.Cases.ReportDuplicateReviewHttpTests.WorkRollbackExpiredLeaseAndNewGenerationCannotPublishStaleResults"
       ]
     },
     {

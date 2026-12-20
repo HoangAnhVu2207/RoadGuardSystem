@@ -175,6 +175,8 @@
     "dbo.RepairSafetyResponsibilityTransfers",
     "dbo.RepairTemporarySafetyMeasures",
     "dbo.RepairWorkHandovers",
+    "dbo.ReportDuplicateScanWork",
+    "dbo.ReportDuplicateSuggestions",
     "dbo.ReportMatchingLocations",
     "dbo.ReportOriginalEvidence",
     "dbo.ReportSupplementEvidence",
@@ -260,9 +262,10 @@
     "20261219215131_NormalDispatchGroups",
     "20261219231605_FieldPointIncidentDispositions",
     "20261220000320_OfflineFieldPointBindings",
-    "20261220112707_DefectGroupMeasurementBatch"
+    "20261220112707_DefectGroupMeasurementBatch",
+    "20261220191419_ReportDuplicateReview"
   ],
-  "Signature": "51D67EC360B2CF6271883CD04066D6CA4BAFBE3B05128294E295FF17FE47EFC9",
+  "Signature": "7922E0D3446C4ED8DB97728E2821F03C88A907A7231C683F24D3C0F7BCAA63A0",
   "Classifications": [
     {
       "Table": "dbo.AIDetections",
@@ -1613,6 +1616,18 @@
       "Category": "NOT_COVERED",
       "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
       "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
+    },
+    {
+      "Table": "dbo.ReportDuplicateScanWork",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed preserves an empty operational suggestion queue. Only committed Reporter and Case transitions may schedule real scans; no duplicate decision is fabricated.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateScanEnqueuer.cs; RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateReviewRepository.cs"
+    },
+    {
+      "Table": "dbo.ReportDuplicateSuggestions",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed preserves an empty operational suggestion queue. Only committed Reporter and Case transitions may schedule real scans; no duplicate decision is fabricated.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateScanEnqueuer.cs; RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateReviewRepository.cs"
     }
   ]
 }

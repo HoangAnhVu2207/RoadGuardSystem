@@ -10,10 +10,12 @@ using RoadGuardSystem.BusinessObjects.PersistenceFacts.Cases;
 using RoadGuardSystem.Repositories.Cases;
 using RoadGuardSystem.Repositories.Models.Huy01;
 using RoadGuardSystem.Repositories.Integration;
+using RoadGuardSystem.Repositories.Reports;
 
 namespace RoadGuardSystem.Repositories.Implementations.Cases;
 
-public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRepository? sourceFacts = null) : ICaseWorkflowRepository
+public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRepository? sourceFacts = null,
+    IReportDuplicateScanEnqueuer? duplicateScan = null) : ICaseWorkflowRepository
 {
     private readonly RoutingCaseReadProjection routing = new(db, sourceFacts ?? new AnhHuyFactsRepository(db));
     public async Task GuardAsync(Guid actor, UserRoleCode role, IReadOnlyCollection<Guid> caseIds, Guid? requestedProject,
@@ -226,6 +228,16 @@ public sealed class CaseWorkflowRepository(RoadGuardDbContext db, IAnhHuyFactsRe
         db.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), actor, now, "case_" + command.Action, "IncidentCase", incident.Id, null,
             JsonSerializer.Serialize(new { caseId = incident.Id, resultCaseId = resultCase.Id }), command.Reason, "huy01.case", correlation, ["caseId", "resultCaseId"]));
         await db.SaveChangesAsync(ct);
+        if (duplicateScan is not null && resultCase.ProjectId is Guid projectId)
+        {
+            var scanReports = command.Action switch
+            {
+                "triage" => incident.ActiveReportIds,
+                "link" or "split" => movedReports,
+                _ => Array.Empty<Guid>()
+            };
+            if (scanReports.Count > 0) await duplicateScan.EnqueueAsync(projectId, scanReports, now, ct);
+        }
         return new(await ProjectAsync(resultCase, role, ct), publication is null ? null : new(publication.Id, incident.Id, "PUBLISHED", Version(incident)));
     }
 

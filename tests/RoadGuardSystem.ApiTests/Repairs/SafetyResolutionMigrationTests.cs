@@ -30,7 +30,9 @@ public sealed class SafetyResolutionMigrationTests
         Assert.Empty(await db.Database.GetPendingMigrationsAsync()); Assert.False(db.Database.HasPendingModelChanges());
         var schema = await SandboxSeedGuard.ReadSchemaAsync(db);
         Assert.Contains("20261125072411_TemporarySafetyResolution", schema.Migrations);
-        Assert.Equal(225, schema.Tables.Length);
+        Assert.Equal(227, schema.Tables.Length);
+        Assert.Contains("dbo.ReportDuplicateScanWork", schema.Tables);
+        Assert.Contains("dbo.ReportDuplicateSuggestions", schema.Tables);
         foreach (var groupTable in new[] { "DefectGroups", "DefectGroupMembers", "MeasurementBatches", "MeasurementBatchItems", "DefectGroupHistory" })
             Assert.Contains("dbo." + groupTable, schema.Tables);
         Assert.Contains("dbo.CaseRoutingEvents", schema.Tables);

@@ -224,6 +224,11 @@ public sealed partial class H3FieldInspectionWorkflowHttpTests(AuthenticationSql
         using var logs = new InMemoryLogProvider();
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString, loggerProvider: logs, configureTestServices: services =>
         {
+            // This journey invokes calendar/clock dispatch explicitly below using controlled times.
+            // Keep the hosted scheduler from racing those same SQL transitions.
+            foreach (var worker in services.Where(item => item.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService) &&
+                         item.ImplementationType == typeof(RoadGuardSystem.API.Workers.H6NotificationWorker)).ToArray())
+                services.Remove(worker);
             services.PostConfigure<RoadGuardSystem.API.Authentication.AuthRateLimitOptions>(options => options.Enabled = false);
             services.RemoveAll<IUploadObjectStorage>();
             services.AddSingleton<IUploadObjectStorage>(storage);
@@ -452,8 +457,14 @@ public sealed partial class H3FieldInspectionWorkflowHttpTests(AuthenticationSql
         await Login(client, supervisor.UserName!);
         var breachPath = $"/api/v1/projects/{scope.Project}/receiving-requests/{breachRequestId}";
         await using var futureFactory = new AuthenticationWebApplicationFactory(sql.ConnectionString,
-            configureTestServices: services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(
-                new WeeklyTestClock(reviewOriginalDue.AddMinutes(2)))));
+            configureTestServices: services =>
+            {
+                foreach (var worker in services.Where(item => item.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService) &&
+                             item.ImplementationType == typeof(RoadGuardSystem.API.Workers.H6NotificationWorker)).ToArray())
+                    services.Remove(worker);
+                services.Replace(ServiceDescriptor.Singleton<TimeProvider>(
+                    new WeeklyTestClock(reviewOriginalDue.AddMinutes(2))));
+            });
         using var futureClient = futureFactory.CreateClient();
         futureClient.DefaultRequestHeaders.Authorization = client.DefaultRequestHeaders.Authorization;
         var breachRead = await futureClient.GetAsync(breachPath); Assert.Equal(HttpStatusCode.OK, breachRead.StatusCode);

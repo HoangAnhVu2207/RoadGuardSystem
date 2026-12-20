@@ -36,6 +36,8 @@ public static class Huy01ReporterServiceExtensions
         services.TryAddScoped<RoadGuardSystem.Services.Candidates.ICandidateMatchingService, RoadGuardSystem.Services.Implementations.Defects.CandidateMatchingService>();
         services.TryAddScoped<RoadGuardSystem.Services.Candidates.IReportMatchingLocationService, RoadGuardSystem.Services.Implementations.Defects.ReportMatchingLocationService>();
         services.TryAddScoped<RoadGuardSystem.Services.Candidates.IReportPossibleMatchesService, RoadGuardSystem.Services.Implementations.Defects.ReportPossibleMatchesService>();
+        services.TryAddScoped<RoadGuardSystem.Services.Candidates.IReportDuplicateReviewService, RoadGuardSystem.Services.Implementations.Defects.ReportDuplicateReviewService>();
+        services.TryAddScoped<RoadGuardSystem.Services.Implementations.Defects.ReportDuplicateScanService>();
         services.TryAddScoped<RoadGuardSystem.Services.Implementations.Devices.DroneRegistryService>();
         services.TryAddScoped<RoadGuardSystem.Services.Implementations.Defects.DefectTypeAdminService>();
         services.TryAddScoped<RoadGuardSystem.Services.Defects.IDefectWorkflowService, RoadGuardSystem.Services.Implementations.Defects.DefectWorkflowService>();

@@ -4178,5 +4178,39 @@
       "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.Reads.cs",
       "RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs"
     ]
+  },
+  {
+    "Table": "dbo.ReportDuplicateScanWork",
+    "Group": "cases",
+    "DependencyOrder": 125,
+    "Prerequisites": [
+      "dbo.Projects",
+      "dbo.Reports",
+      "dbo.IncidentCases"
+    ],
+    "Producer": "Report duplicate scan enqueuer and worker",
+    "EmptyReason": "This feature stays off in generic seed; no synthetic duplicate suggestions or background work are inserted.",
+    "Scenario": "Use authorized Reporter and Case HTTP transitions on isolated SQL, then enable and exercise the worker.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateScanEnqueuer.cs",
+      "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateReviewRepository.cs"
+    ]
+  },
+  {
+    "Table": "dbo.ReportDuplicateSuggestions",
+    "Group": "cases",
+    "DependencyOrder": 125,
+    "Prerequisites": [
+      "dbo.Projects",
+      "dbo.Reports",
+      "dbo.IncidentCases"
+    ],
+    "Producer": "Report duplicate scan enqueuer and worker",
+    "EmptyReason": "This feature stays off in generic seed; no synthetic duplicate suggestions or background work are inserted.",
+    "Scenario": "Use authorized Reporter and Case HTTP transitions on isolated SQL, then enable and exercise the worker.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateScanEnqueuer.cs",
+      "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateReviewRepository.cs"
+    ]
   }
 ]

@@ -10744,6 +10744,116 @@ namespace RoadGuardSystem.cRepositories.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("RoadGuardSystem.BusinessObjects.Reports.ReportDuplicateScanWork", b =>
+                {
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("AvailableAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<long>("CompletedGeneration")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("Generation")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("LastCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("LeaseUntil")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("ProjectId", "ReportId");
+
+                    b.HasIndex("AvailableAt", "ProjectId", "ReportId");
+
+                    b.ToTable("ReportDuplicateScanWork", (string)null);
+                });
+
+            modelBuilder.Entity("RoadGuardSystem.BusinessObjects.Reports.ReportDuplicateSuggestion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AlgorithmVersion")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<bool>("CandidateAccuracyMissing")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("CandidateCaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CandidateEvidenceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CandidateReportId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("CandidateReportVersion")
+                        .IsRequired()
+                        .HasColumnType("binary(8)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<double>("DistanceMeters")
+                        .HasColumnType("float");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("RadiusMeters")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ReportAId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ReportBId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SourceCaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SourceEvidenceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SourceReportId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("SourceReportVersion")
+                        .IsRequired()
+                        .HasColumnType("binary(8)");
+
+                    b.Property<long>("TimeDeltaMilliseconds")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "ReportBId");
+
+                    b.HasIndex("ProjectId", "CreatedAt", "Id");
+
+                    b.HasIndex("ProjectId", "ReportAId", "ReportBId")
+                        .IsUnique();
+
+                    b.ToTable("ReportDuplicateSuggestions", (string)null);
+                });
+
             modelBuilder.Entity("RoadGuardSystem.BusinessObjects.Reports.ReportSupplement", b =>
                 {
                     b.Property<Guid>("Id")

@@ -17,6 +17,7 @@ public static class Huy01ReporterPersistenceExtensions
     {
         services.AddHuy01ReporterIntakePersistence();
         services.TryAddScoped<IReporterLifecycleRepository, ReporterLifecycleRepository>();
+        services.TryAddScoped<IReportDuplicateScanEnqueuer, ReportDuplicateScanEnqueuer>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Cases.IPublicPublicationRepository, RoadGuardSystem.Repositories.Implementations.Cases.PublicPublicationRepository>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Cases.ICaseWorkflowRepository, RoadGuardSystem.Repositories.Implementations.Cases.CaseWorkflowRepository>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Cases.ICaseReportDetailsRepository, RoadGuardSystem.Repositories.Implementations.Cases.CaseReportDetailsRepository>();
@@ -30,7 +31,8 @@ public static class Huy01ReporterPersistenceExtensions
         services.TryAddScoped<RoadGuardSystem.Repositories.Web.IWebCoordinationRepository, RoadGuardSystem.Repositories.Implementations.Web.WebCoordinationRepository>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Defects.ICandidateDecisionRepository, RoadGuardSystem.Repositories.Implementations.Defects.CandidateDecisionRepository>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Defects.IReportMatchingLocationRepository, RoadGuardSystem.Repositories.Implementations.Defects.ReportMatchingLocationRepository>();
-        services.TryAddScoped<RoadGuardSystem.Repositories.Reports.IReportPossibleMatchesRepository, RoadGuardSystem.Repositories.Implementations.Reports.ReportPossibleMatchesRepository>();
+        services.TryAddScoped<IReportPossibleMatchesRepository, ReportPossibleMatchesRepository>();
+        services.TryAddScoped<IReportDuplicateReviewRepository, ReportDuplicateReviewRepository>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Devices.IDroneRegistryRepository, RoadGuardSystem.Repositories.Implementations.Devices.DroneRegistryRepository>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Defects.IDefectTypeAdminRepository, RoadGuardSystem.Repositories.Implementations.Defects.DefectTypeAdminRepository>();
         services.TryAddScoped<RoadGuardSystem.Repositories.Defects.IDefectWorkflowRepository, RoadGuardSystem.Repositories.Implementations.Defects.DefectWorkflowRepository>();

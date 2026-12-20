@@ -17,7 +17,8 @@ public sealed class ReporterLifecycleException(int status, string code) : Except
     public string Code { get; } = code;
 }
 
-public sealed class ReporterLifecycleRepository(RoadGuardDbContext db, IReporterReportRepository intake) : IReporterLifecycleRepository
+public sealed class ReporterLifecycleRepository(RoadGuardDbContext db, IReporterReportRepository intake,
+    IReportDuplicateScanEnqueuer? duplicateScan = null) : IReporterLifecycleRepository
 {
     public Task<OwnReportFact> ReadAsync(Guid actorId, Guid reportId, CancellationToken ct)
         => InReadTransactionAsync(async () => { await GuardAsync(actorId, reportId, [], ct); return await ProjectAsync(reportId, ct); }, ct);
@@ -78,6 +79,8 @@ public sealed class ReporterLifecycleRepository(RoadGuardDbContext db, IReporter
             null, JsonSerializer.Serialize(new { reportId, caseId = incident.Id }), "Reporter supplement appended",
             "huy01.reporter-supplement", correlationId, ["reportId", "caseId"]));
         await db.SaveChangesAsync(ct);
+        if (duplicateScan is not null && incident.ProjectId is Guid projectId && evidence.Count > 0)
+            await duplicateScan.EnqueueAsync(projectId, [reportId], now, ct);
         return await ProjectAsync(reportId, ct);
     }
 

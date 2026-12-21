@@ -119,6 +119,11 @@ jobs:
       - name: Extract compiled outputs
         shell: bash
         run: tar -xzf "$RUNNER_TEMP/dotnet-build/dotnet-build-output.tar.gz" -C "$GITHUB_WORKSPACE"
+      - name: Prepare unit test temp storage
+        shell: bash
+        run: |
+          mkdir -p /mnt/roadguard-unit-test-temp
+          echo "TMPDIR=/mnt/roadguard-unit-test-temp" >> "$GITHUB_ENV"
       - if: ${{ github.event_name != 'schedule' && inputs.collect_coverage != true }}
         run: dotnet vstest tests/RoadGuardSystem.UnitTests/bin/Debug/net8.0/RoadGuardSystem.UnitTests.dll "--logger:trx;LogFileName=unit.trx" "--ResultsDirectory:TestResults/UnitTests"
       - if: ${{ github.event_name == 'schedule' || inputs.collect_coverage == true }}

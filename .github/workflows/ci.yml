@@ -120,9 +120,9 @@ jobs:
         shell: bash
         run: tar -xzf "$RUNNER_TEMP/dotnet-build/dotnet-build-output.tar.gz" -C "$GITHUB_WORKSPACE"
       - if: ${{ github.event_name != 'schedule' && inputs.collect_coverage != true }}
-        run: dotnet vstest tests/RoadGuardSystem.UnitTests/bin/Debug/net8.0/RoadGuardSystem.UnitTests.dll --logger "trx;LogFileName=unit.trx" --results-directory TestResults/UnitTests
+        run: dotnet vstest tests/RoadGuardSystem.UnitTests/bin/Debug/net8.0/RoadGuardSystem.UnitTests.dll "--logger:trx;LogFileName=unit.trx" "--ResultsDirectory:TestResults/UnitTests"
       - if: ${{ github.event_name == 'schedule' || inputs.collect_coverage == true }}
-        run: dotnet vstest tests/RoadGuardSystem.UnitTests/bin/Debug/net8.0/RoadGuardSystem.UnitTests.dll --collect:"XPlat Code Coverage" --logger "trx;LogFileName=unit.trx" --results-directory TestResults/UnitTests
+        run: dotnet vstest tests/RoadGuardSystem.UnitTests/bin/Debug/net8.0/RoadGuardSystem.UnitTests.dll --collect:"XPlat Code Coverage" "--logger:trx;LogFileName=unit.trx" "--ResultsDirectory:TestResults/UnitTests"
       - run: pwsh -File tests/CI/Verify-TestResults.ps1 -ResultsPath TestResults/UnitTests
       - if: always()
         uses: actions/upload-artifact@v4

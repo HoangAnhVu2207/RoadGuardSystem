@@ -485,6 +485,9 @@ public sealed partial class FieldPointExecutionHttpTests
         var downgrade = await Assert.ThrowsAsync<SqlException>(() => db.Database.GetService<IMigrator>().MigrateAsync("20261219231605_FieldPointIncidentDispositions"));
         Assert.Equal(53325, downgrade.Number);
         Assert.Contains("20261220000320_OfflineFieldPointBindings", await db.Database.GetAppliedMigrationsAsync());
+        // Eligible empty later migrations can be removed before the historical guard stops downgrade.
+        // Restore them so this shared SQL fixture remains at the current runtime schema.
+        await db.Database.GetService<IMigrator>().MigrateAsync();
         Assert.False(db.Database.HasPendingModelChanges());
     }
 }

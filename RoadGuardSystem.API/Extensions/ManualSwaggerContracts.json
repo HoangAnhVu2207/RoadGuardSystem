@@ -30216,7 +30216,263 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.DTOs.Inspections.FieldRepairPointViewDto"
+            },
+            {
+              "type": "object",
+              "required": [
+                "id",
+                "flowVersion",
+                "authorityMode",
+                "subjectKind",
+                "subjectVersion",
+                "state",
+                "version",
+                "assignmentMode"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "parentTaskId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "assignmentId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "crewId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "defectId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "policySetRevisionId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "latestAssessmentId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "latestSubmissionId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "latestReviewId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "startOriginId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "finishOriginId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "state": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "subjectKind": {
+                  "type": "string"
+                },
+                "assignmentMode": {
+                  "type": "string"
+                },
+                "executionTimeBasis": {
+                  "type": "string"
+                },
+                "flowVersion": {
+                  "type": "integer",
+                  "enum": [
+                    3
+                  ]
+                },
+                "authorityMode": {
+                  "type": "string",
+                  "enum": [
+                    "PROJECT_POLICY"
+                  ]
+                },
+                "sourceState": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "sourceVersion": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "subjectVersion": {
+                  "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                },
+                "evaluation": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "measurementReadiness": {
+                      "type": "string",
+                      "enum": [
+                        "READY",
+                        "NEEDS_SUPPLEMENT",
+                        "CONFIGURATION_BLOCKED"
+                      ]
+                    },
+                    "fastTrackDisposition": {
+                      "type": "string",
+                      "enum": [
+                        "ELIGIBLE",
+                        "NORMAL_CANDIDATE",
+                        "BLOCKED"
+                      ]
+                    },
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "reasonCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "executionAdmission": {
+                      "type": "string",
+                      "enum": [
+                        "NOT_GRANTED_UNTIL_START",
+                        "COMMITTED"
+                      ]
+                    }
+                  }
+                },
+                "normalReferral": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "measuredSubmissionId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assessmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "PENDING_REVIEW",
+                        "ACCEPTED",
+                        "SUPPLEMENT_REQUIRED",
+                        "REJECTED"
+                      ]
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "measurementAccepted": {
+                      "type": "boolean"
+                    },
+                    "contentHash": {
+                      "type": "string",
+                      "minLength": 64,
+                      "maxLength": 64
+                    }
+                  }
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": false
+                },
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "finishedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "windowExpiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "confirmedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "claimedStartedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "claimedFinishedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "measurement": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "assessmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "contentHash": {
+                      "type": "string"
+                    },
+                    "facts": {
+                      "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                    },
+                    "photos": {
+                      "type": "array",
+                      "items": {
+                        "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -30272,7 +30528,7 @@
     "wireLimitations": [
       "Local implementation; not released to Ubuntu."
     ],
-    "uiDescription": "Create a version-2 point under the current parent assignment. Requires the strong parent-task ETag. Does not create a child task, Defect or execution authorization."
+    "uiDescription": "Commit the requested point action using its current strong ETag and stable retry key. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-240",
@@ -30294,7 +30550,278 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.DTOs.Inspections.FieldRepairPointPageDto"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "flowVersion",
+                      "authorityMode",
+                      "subjectKind",
+                      "subjectVersion",
+                      "state",
+                      "version",
+                      "assignmentMode"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "projectId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "parentTaskId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "assignmentId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "crewId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "defectId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "nullable": true
+                      },
+                      "policySetRevisionId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "nullable": true
+                      },
+                      "latestAssessmentId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "nullable": true
+                      },
+                      "latestSubmissionId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "nullable": true
+                      },
+                      "latestReviewId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "nullable": true
+                      },
+                      "startOriginId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "nullable": true
+                      },
+                      "finishOriginId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "nullable": true
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      },
+                      "subjectKind": {
+                        "type": "string"
+                      },
+                      "assignmentMode": {
+                        "type": "string"
+                      },
+                      "executionTimeBasis": {
+                        "type": "string"
+                      },
+                      "flowVersion": {
+                        "type": "integer",
+                        "enum": [
+                          3
+                        ]
+                      },
+                      "authorityMode": {
+                        "type": "string",
+                        "enum": [
+                          "PROJECT_POLICY"
+                        ]
+                      },
+                      "sourceState": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "sourceVersion": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "subjectVersion": {
+                        "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                      },
+                      "evaluation": {
+                        "type": "object",
+                        "nullable": true,
+                        "properties": {
+                          "measurementReadiness": {
+                            "type": "string",
+                            "enum": [
+                              "READY",
+                              "NEEDS_SUPPLEMENT",
+                              "CONFIGURATION_BLOCKED"
+                            ]
+                          },
+                          "fastTrackDisposition": {
+                            "type": "string",
+                            "enum": [
+                              "ELIGIBLE",
+                              "NORMAL_CANDIDATE",
+                              "BLOCKED"
+                            ]
+                          },
+                          "rules": {
+                            "type": "array",
+                            "items": {
+                              "type": "object"
+                            }
+                          },
+                          "reasonCodes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "executionAdmission": {
+                            "type": "string",
+                            "enum": [
+                              "NOT_GRANTED_UNTIL_START",
+                              "COMMITTED"
+                            ]
+                          }
+                        }
+                      },
+                      "normalReferral": {
+                        "type": "object",
+                        "nullable": true,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "measuredSubmissionId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "assessmentId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "PENDING_REVIEW",
+                              "ACCEPTED",
+                              "SUPPLEMENT_REQUIRED",
+                              "REJECTED"
+                            ]
+                          },
+                          "defectId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "nullable": true
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "measurementAccepted": {
+                            "type": "boolean"
+                          },
+                          "contentHash": {
+                            "type": "string",
+                            "minLength": 64,
+                            "maxLength": 64
+                          }
+                        }
+                      },
+                      "createdAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": false
+                      },
+                      "startedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      },
+                      "finishedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      },
+                      "windowExpiresAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      },
+                      "confirmedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      },
+                      "claimedStartedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      },
+                      "claimedFinishedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      },
+                      "measurement": {
+                        "type": "object",
+                        "nullable": true,
+                        "properties": {
+                          "assessmentId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "contentHash": {
+                            "type": "string"
+                          },
+                          "facts": {
+                            "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                          },
+                          "photos": {
+                            "type": "array",
+                            "items": {
+                              "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "nextCursor": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "limit": {
+                  "type": "integer"
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -30333,7 +30860,7 @@
     "wireLimitations": [
       "Local implementation; not released to Ubuntu."
     ],
-    "uiDescription": "Read scoped point summaries. Cursor binds actor, role, project, parent, state and limit. PM/SUP cannot read draft sources. Reading a point does not authorize repair. SUP reads confirmed points only; PM source visibility remains independent from result acceptance."
+    "uiDescription": "Read point details, list or history in current scope. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-241",
@@ -30359,7 +30886,263 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.DTOs.Inspections.FieldRepairPointViewDto"
+            },
+            {
+              "type": "object",
+              "required": [
+                "id",
+                "flowVersion",
+                "authorityMode",
+                "subjectKind",
+                "subjectVersion",
+                "state",
+                "version",
+                "assignmentMode"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "parentTaskId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "assignmentId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "crewId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "defectId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "policySetRevisionId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "latestAssessmentId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "latestSubmissionId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "latestReviewId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "startOriginId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "finishOriginId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "state": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "subjectKind": {
+                  "type": "string"
+                },
+                "assignmentMode": {
+                  "type": "string"
+                },
+                "executionTimeBasis": {
+                  "type": "string"
+                },
+                "flowVersion": {
+                  "type": "integer",
+                  "enum": [
+                    3
+                  ]
+                },
+                "authorityMode": {
+                  "type": "string",
+                  "enum": [
+                    "PROJECT_POLICY"
+                  ]
+                },
+                "sourceState": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "sourceVersion": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "subjectVersion": {
+                  "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                },
+                "evaluation": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "measurementReadiness": {
+                      "type": "string",
+                      "enum": [
+                        "READY",
+                        "NEEDS_SUPPLEMENT",
+                        "CONFIGURATION_BLOCKED"
+                      ]
+                    },
+                    "fastTrackDisposition": {
+                      "type": "string",
+                      "enum": [
+                        "ELIGIBLE",
+                        "NORMAL_CANDIDATE",
+                        "BLOCKED"
+                      ]
+                    },
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "reasonCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "executionAdmission": {
+                      "type": "string",
+                      "enum": [
+                        "NOT_GRANTED_UNTIL_START",
+                        "COMMITTED"
+                      ]
+                    }
+                  }
+                },
+                "normalReferral": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "measuredSubmissionId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assessmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "PENDING_REVIEW",
+                        "ACCEPTED",
+                        "SUPPLEMENT_REQUIRED",
+                        "REJECTED"
+                      ]
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "measurementAccepted": {
+                      "type": "boolean"
+                    },
+                    "contentHash": {
+                      "type": "string",
+                      "minLength": 64,
+                      "maxLength": 64
+                    }
+                  }
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": false
+                },
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "finishedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "windowExpiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "confirmedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "claimedStartedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "claimedFinishedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "measurement": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "assessmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "contentHash": {
+                      "type": "string"
+                    },
+                    "facts": {
+                      "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                    },
+                    "photos": {
+                      "type": "array",
+                      "items": {
+                        "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -30398,7 +31181,7 @@
     "wireLimitations": [
       "Local implementation; not released to Ubuntu."
     ],
-    "uiDescription": "Read the point and its independent source state/version. ETag versions the point; sourceVersion is used by source commands. PM/SUP cannot read draft sources. SUP reads confirmed points only; PM source visibility remains independent from result acceptance."
+    "uiDescription": "Read point details, list or history in current scope. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-242",
@@ -30714,7 +31497,283 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointActionView"
+            },
+            {
+              "type": "object",
+              "required": [
+                "entryId",
+                "point",
+                "reasonCodes"
+              ],
+              "properties": {
+                "entryId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "point": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "flowVersion",
+                    "authorityMode",
+                    "subjectKind",
+                    "subjectVersion",
+                    "state",
+                    "version",
+                    "assignmentMode"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "parentTaskId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assignmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "crewId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "policySetRevisionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestAssessmentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestSubmissionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestReviewId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "startOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "finishOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "subjectKind": {
+                      "type": "string"
+                    },
+                    "assignmentMode": {
+                      "type": "string"
+                    },
+                    "executionTimeBasis": {
+                      "type": "string"
+                    },
+                    "flowVersion": {
+                      "type": "integer",
+                      "enum": [
+                        3
+                      ]
+                    },
+                    "authorityMode": {
+                      "type": "string",
+                      "enum": [
+                        "PROJECT_POLICY"
+                      ]
+                    },
+                    "sourceState": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "sourceVersion": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "subjectVersion": {
+                      "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                    },
+                    "evaluation": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "measurementReadiness": {
+                          "type": "string",
+                          "enum": [
+                            "READY",
+                            "NEEDS_SUPPLEMENT",
+                            "CONFIGURATION_BLOCKED"
+                          ]
+                        },
+                        "fastTrackDisposition": {
+                          "type": "string",
+                          "enum": [
+                            "ELIGIBLE",
+                            "NORMAL_CANDIDATE",
+                            "BLOCKED"
+                          ]
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "reasonCodes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "executionAdmission": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_GRANTED_UNTIL_START",
+                            "COMMITTED"
+                          ]
+                        }
+                      }
+                    },
+                    "normalReferral": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "measuredSubmissionId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING_REVIEW",
+                            "ACCEPTED",
+                            "SUPPLEMENT_REQUIRED",
+                            "REJECTED"
+                          ]
+                        },
+                        "defectId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "measurementAccepted": {
+                          "type": "boolean"
+                        },
+                        "contentHash": {
+                          "type": "string",
+                          "minLength": 64,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": false
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "finishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "windowExpiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "confirmedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedStartedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedFinishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "measurement": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                        },
+                        "photos": {
+                          "type": "array",
+                          "items": {
+                            "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reasonCodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -30765,7 +31824,7 @@
       "Local implementation, not deployed.",
       "Opt-in signed point V3 is verified separately in local backend tests; no app or deployment acceptance."
     ],
-    "uiDescription": "Persist point measurements and distinct BEFORE/MEASUREMENT verified photos before START. reasonCodes describe current preview failures; an assessment does not grant execution."
+    "uiDescription": "Commit the requested point action using its current strong ETag and stable retry key. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-246",
@@ -30815,7 +31874,283 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointActionView"
+            },
+            {
+              "type": "object",
+              "required": [
+                "entryId",
+                "point",
+                "reasonCodes"
+              ],
+              "properties": {
+                "entryId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "point": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "flowVersion",
+                    "authorityMode",
+                    "subjectKind",
+                    "subjectVersion",
+                    "state",
+                    "version",
+                    "assignmentMode"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "parentTaskId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assignmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "crewId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "policySetRevisionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestAssessmentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestSubmissionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestReviewId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "startOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "finishOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "subjectKind": {
+                      "type": "string"
+                    },
+                    "assignmentMode": {
+                      "type": "string"
+                    },
+                    "executionTimeBasis": {
+                      "type": "string"
+                    },
+                    "flowVersion": {
+                      "type": "integer",
+                      "enum": [
+                        3
+                      ]
+                    },
+                    "authorityMode": {
+                      "type": "string",
+                      "enum": [
+                        "PROJECT_POLICY"
+                      ]
+                    },
+                    "sourceState": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "sourceVersion": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "subjectVersion": {
+                      "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                    },
+                    "evaluation": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "measurementReadiness": {
+                          "type": "string",
+                          "enum": [
+                            "READY",
+                            "NEEDS_SUPPLEMENT",
+                            "CONFIGURATION_BLOCKED"
+                          ]
+                        },
+                        "fastTrackDisposition": {
+                          "type": "string",
+                          "enum": [
+                            "ELIGIBLE",
+                            "NORMAL_CANDIDATE",
+                            "BLOCKED"
+                          ]
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "reasonCodes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "executionAdmission": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_GRANTED_UNTIL_START",
+                            "COMMITTED"
+                          ]
+                        }
+                      }
+                    },
+                    "normalReferral": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "measuredSubmissionId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING_REVIEW",
+                            "ACCEPTED",
+                            "SUPPLEMENT_REQUIRED",
+                            "REJECTED"
+                          ]
+                        },
+                        "defectId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "measurementAccepted": {
+                          "type": "boolean"
+                        },
+                        "contentHash": {
+                          "type": "string",
+                          "minLength": 64,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": false
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "finishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "windowExpiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "confirmedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedStartedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedFinishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "measurement": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                        },
+                        "photos": {
+                          "type": "array",
+                          "items": {
+                            "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reasonCodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -30869,7 +32204,7 @@
       "Local implementation, not deployed.",
       "Opt-in signed point V3 is verified separately in local backend tests; no app or deployment acceptance."
     ],
-    "uiDescription": "Requires a published, un-rejected source. START pins the latest assessment, rechecks actual capability/policy/coverage/scope/authority and inherits the original parent/grant window. It creates no child task or renewed clock."
+    "uiDescription": "Commit the requested point action using its current strong ETag and stable retry key. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-247",
@@ -30919,7 +32254,283 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointActionView"
+            },
+            {
+              "type": "object",
+              "required": [
+                "entryId",
+                "point",
+                "reasonCodes"
+              ],
+              "properties": {
+                "entryId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "point": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "flowVersion",
+                    "authorityMode",
+                    "subjectKind",
+                    "subjectVersion",
+                    "state",
+                    "version",
+                    "assignmentMode"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "parentTaskId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assignmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "crewId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "policySetRevisionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestAssessmentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestSubmissionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestReviewId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "startOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "finishOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "subjectKind": {
+                      "type": "string"
+                    },
+                    "assignmentMode": {
+                      "type": "string"
+                    },
+                    "executionTimeBasis": {
+                      "type": "string"
+                    },
+                    "flowVersion": {
+                      "type": "integer",
+                      "enum": [
+                        3
+                      ]
+                    },
+                    "authorityMode": {
+                      "type": "string",
+                      "enum": [
+                        "PROJECT_POLICY"
+                      ]
+                    },
+                    "sourceState": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "sourceVersion": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "subjectVersion": {
+                      "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                    },
+                    "evaluation": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "measurementReadiness": {
+                          "type": "string",
+                          "enum": [
+                            "READY",
+                            "NEEDS_SUPPLEMENT",
+                            "CONFIGURATION_BLOCKED"
+                          ]
+                        },
+                        "fastTrackDisposition": {
+                          "type": "string",
+                          "enum": [
+                            "ELIGIBLE",
+                            "NORMAL_CANDIDATE",
+                            "BLOCKED"
+                          ]
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "reasonCodes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "executionAdmission": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_GRANTED_UNTIL_START",
+                            "COMMITTED"
+                          ]
+                        }
+                      }
+                    },
+                    "normalReferral": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "measuredSubmissionId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING_REVIEW",
+                            "ACCEPTED",
+                            "SUPPLEMENT_REQUIRED",
+                            "REJECTED"
+                          ]
+                        },
+                        "defectId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "measurementAccepted": {
+                          "type": "boolean"
+                        },
+                        "contentHash": {
+                          "type": "string",
+                          "minLength": 64,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": false
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "finishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "windowExpiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "confirmedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedStartedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedFinishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "measurement": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                        },
+                        "photos": {
+                          "type": "array",
+                          "items": {
+                            "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reasonCodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -30970,7 +32581,7 @@
       "Local implementation, not deployed.",
       "Opt-in signed point V3 is verified separately in local backend tests; no app or deployment acceptance."
     ],
-    "uiDescription": "Record this point FINISH against its exact START origin. Late recording is retained but does not establish eligibility for acceptance or renew the window."
+    "uiDescription": "Commit the requested point action using its current strong ETag and stable retry key. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-248",
@@ -31020,7 +32631,283 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointActionView"
+            },
+            {
+              "type": "object",
+              "required": [
+                "entryId",
+                "point",
+                "reasonCodes"
+              ],
+              "properties": {
+                "entryId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "point": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "flowVersion",
+                    "authorityMode",
+                    "subjectKind",
+                    "subjectVersion",
+                    "state",
+                    "version",
+                    "assignmentMode"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "parentTaskId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assignmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "crewId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "policySetRevisionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestAssessmentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestSubmissionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestReviewId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "startOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "finishOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "subjectKind": {
+                      "type": "string"
+                    },
+                    "assignmentMode": {
+                      "type": "string"
+                    },
+                    "executionTimeBasis": {
+                      "type": "string"
+                    },
+                    "flowVersion": {
+                      "type": "integer",
+                      "enum": [
+                        3
+                      ]
+                    },
+                    "authorityMode": {
+                      "type": "string",
+                      "enum": [
+                        "PROJECT_POLICY"
+                      ]
+                    },
+                    "sourceState": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "sourceVersion": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "subjectVersion": {
+                      "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                    },
+                    "evaluation": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "measurementReadiness": {
+                          "type": "string",
+                          "enum": [
+                            "READY",
+                            "NEEDS_SUPPLEMENT",
+                            "CONFIGURATION_BLOCKED"
+                          ]
+                        },
+                        "fastTrackDisposition": {
+                          "type": "string",
+                          "enum": [
+                            "ELIGIBLE",
+                            "NORMAL_CANDIDATE",
+                            "BLOCKED"
+                          ]
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "reasonCodes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "executionAdmission": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_GRANTED_UNTIL_START",
+                            "COMMITTED"
+                          ]
+                        }
+                      }
+                    },
+                    "normalReferral": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "measuredSubmissionId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING_REVIEW",
+                            "ACCEPTED",
+                            "SUPPLEMENT_REQUIRED",
+                            "REJECTED"
+                          ]
+                        },
+                        "defectId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "measurementAccepted": {
+                          "type": "boolean"
+                        },
+                        "contentHash": {
+                          "type": "string",
+                          "minLength": 64,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": false
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "finishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "windowExpiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "confirmedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedStartedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedFinishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "measurement": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                        },
+                        "photos": {
+                          "type": "array",
+                          "items": {
+                            "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reasonCodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -31071,7 +32958,7 @@
       "Local implementation, not deployed.",
       "Opt-in signed point V3 is verified separately in local backend tests; no app or deployment acceptance."
     ],
-    "uiDescription": "Submit the exact started assessment/START/FINISH and three distinct verified photo sets, 3–5 per purpose. Started BEFORE/MEASUREMENT pins cannot be replaced."
+    "uiDescription": "Commit the requested point action using its current strong ETag and stable retry key. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-249",
@@ -31121,7 +33008,283 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointActionView"
+            },
+            {
+              "type": "object",
+              "required": [
+                "entryId",
+                "point",
+                "reasonCodes"
+              ],
+              "properties": {
+                "entryId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "point": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "flowVersion",
+                    "authorityMode",
+                    "subjectKind",
+                    "subjectVersion",
+                    "state",
+                    "version",
+                    "assignmentMode"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "parentTaskId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assignmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "crewId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "policySetRevisionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestAssessmentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestSubmissionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestReviewId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "startOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "finishOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "subjectKind": {
+                      "type": "string"
+                    },
+                    "assignmentMode": {
+                      "type": "string"
+                    },
+                    "executionTimeBasis": {
+                      "type": "string"
+                    },
+                    "flowVersion": {
+                      "type": "integer",
+                      "enum": [
+                        3
+                      ]
+                    },
+                    "authorityMode": {
+                      "type": "string",
+                      "enum": [
+                        "PROJECT_POLICY"
+                      ]
+                    },
+                    "sourceState": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "sourceVersion": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "subjectVersion": {
+                      "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                    },
+                    "evaluation": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "measurementReadiness": {
+                          "type": "string",
+                          "enum": [
+                            "READY",
+                            "NEEDS_SUPPLEMENT",
+                            "CONFIGURATION_BLOCKED"
+                          ]
+                        },
+                        "fastTrackDisposition": {
+                          "type": "string",
+                          "enum": [
+                            "ELIGIBLE",
+                            "NORMAL_CANDIDATE",
+                            "BLOCKED"
+                          ]
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "reasonCodes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "executionAdmission": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_GRANTED_UNTIL_START",
+                            "COMMITTED"
+                          ]
+                        }
+                      }
+                    },
+                    "normalReferral": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "measuredSubmissionId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING_REVIEW",
+                            "ACCEPTED",
+                            "SUPPLEMENT_REQUIRED",
+                            "REJECTED"
+                          ]
+                        },
+                        "defectId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "measurementAccepted": {
+                          "type": "boolean"
+                        },
+                        "contentHash": {
+                          "type": "string",
+                          "minLength": 64,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": false
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "finishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "windowExpiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "confirmedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedStartedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedFinishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "measurement": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                        },
+                        "photos": {
+                          "type": "array",
+                          "items": {
+                            "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reasonCodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -31180,7 +33343,7 @@
       "Local implementation, not deployed.",
       "Opt-in signed point V3 is verified separately in local backend tests; no app or deployment acceptance."
     ],
-    "uiDescription": "PM reviews the current result independently from source verification. ACCEPT requires retained verified source, execution window and evidence; REQUEST_SUPPLEMENT retains history. SUP cannot approve FastTrack."
+    "uiDescription": "Commit the requested point action using its current strong ETag and stable retry key. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-250",
@@ -31230,7 +33393,283 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointActionView"
+            },
+            {
+              "type": "object",
+              "required": [
+                "entryId",
+                "point",
+                "reasonCodes"
+              ],
+              "properties": {
+                "entryId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "point": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "flowVersion",
+                    "authorityMode",
+                    "subjectKind",
+                    "subjectVersion",
+                    "state",
+                    "version",
+                    "assignmentMode"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "parentTaskId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assignmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "crewId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "policySetRevisionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestAssessmentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestSubmissionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestReviewId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "startOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "finishOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "subjectKind": {
+                      "type": "string"
+                    },
+                    "assignmentMode": {
+                      "type": "string"
+                    },
+                    "executionTimeBasis": {
+                      "type": "string"
+                    },
+                    "flowVersion": {
+                      "type": "integer",
+                      "enum": [
+                        3
+                      ]
+                    },
+                    "authorityMode": {
+                      "type": "string",
+                      "enum": [
+                        "PROJECT_POLICY"
+                      ]
+                    },
+                    "sourceState": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "sourceVersion": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "subjectVersion": {
+                      "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                    },
+                    "evaluation": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "measurementReadiness": {
+                          "type": "string",
+                          "enum": [
+                            "READY",
+                            "NEEDS_SUPPLEMENT",
+                            "CONFIGURATION_BLOCKED"
+                          ]
+                        },
+                        "fastTrackDisposition": {
+                          "type": "string",
+                          "enum": [
+                            "ELIGIBLE",
+                            "NORMAL_CANDIDATE",
+                            "BLOCKED"
+                          ]
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "reasonCodes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "executionAdmission": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_GRANTED_UNTIL_START",
+                            "COMMITTED"
+                          ]
+                        }
+                      }
+                    },
+                    "normalReferral": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "measuredSubmissionId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING_REVIEW",
+                            "ACCEPTED",
+                            "SUPPLEMENT_REQUIRED",
+                            "REJECTED"
+                          ]
+                        },
+                        "defectId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "measurementAccepted": {
+                          "type": "boolean"
+                        },
+                        "contentHash": {
+                          "type": "string",
+                          "minLength": 64,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": false
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "finishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "windowExpiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "confirmedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedStartedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedFinishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "measurement": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                        },
+                        "photos": {
+                          "type": "array",
+                          "items": {
+                            "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reasonCodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -31281,7 +33720,7 @@
       "Local implementation, not deployed.",
       "Opt-in signed point V3 is verified separately in local backend tests; no app or deployment acceptance."
     ],
-    "uiDescription": "PM finalizes the accepted current review. The point result remains distinct from native item decisions, Case closure and Defect closure; duplicate formal work on the same accepted point scope is blocked."
+    "uiDescription": "Commit the requested point action using its current strong ETag and stable retry key. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-251",
@@ -31307,7 +33746,279 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointHistoryView"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "point": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "flowVersion",
+                    "authorityMode",
+                    "subjectKind",
+                    "subjectVersion",
+                    "state",
+                    "version",
+                    "assignmentMode"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "parentTaskId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assignmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "crewId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "policySetRevisionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestAssessmentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestSubmissionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestReviewId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "startOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "finishOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "subjectKind": {
+                      "type": "string"
+                    },
+                    "assignmentMode": {
+                      "type": "string"
+                    },
+                    "executionTimeBasis": {
+                      "type": "string"
+                    },
+                    "flowVersion": {
+                      "type": "integer",
+                      "enum": [
+                        3
+                      ]
+                    },
+                    "authorityMode": {
+                      "type": "string",
+                      "enum": [
+                        "PROJECT_POLICY"
+                      ]
+                    },
+                    "sourceState": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "sourceVersion": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "subjectVersion": {
+                      "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                    },
+                    "evaluation": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "measurementReadiness": {
+                          "type": "string",
+                          "enum": [
+                            "READY",
+                            "NEEDS_SUPPLEMENT",
+                            "CONFIGURATION_BLOCKED"
+                          ]
+                        },
+                        "fastTrackDisposition": {
+                          "type": "string",
+                          "enum": [
+                            "ELIGIBLE",
+                            "NORMAL_CANDIDATE",
+                            "BLOCKED"
+                          ]
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "reasonCodes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "executionAdmission": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_GRANTED_UNTIL_START",
+                            "COMMITTED"
+                          ]
+                        }
+                      }
+                    },
+                    "normalReferral": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "measuredSubmissionId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING_REVIEW",
+                            "ACCEPTED",
+                            "SUPPLEMENT_REQUIRED",
+                            "REJECTED"
+                          ]
+                        },
+                        "defectId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "measurementAccepted": {
+                          "type": "boolean"
+                        },
+                        "contentHash": {
+                          "type": "string",
+                          "minLength": 64,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": false
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "finishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "windowExpiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "confirmedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedStartedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedFinishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "measurement": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                        },
+                        "photos": {
+                          "type": "array",
+                          "items": {
+                            "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "entries": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "nextAfterEntryId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -31349,7 +34060,7 @@
       "Local implementation, not deployed.",
       "Opt-in signed point V3 is verified separately in local backend tests; no app or deployment acceptance."
     ],
-    "uiDescription": "PM/original Crew read paged immutable entries, actual file/capture/version pins, reasonCodes and original window. afterEntryId must belong to this point. History ETag is for the page; use point.version for commands. SUP uses confirmed point summary, not this history reader."
+    "uiDescription": "Read point details, list or history in current scope. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-252",
@@ -32023,7 +34734,283 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointActionView"
+            },
+            {
+              "type": "object",
+              "required": [
+                "entryId",
+                "point",
+                "reasonCodes"
+              ],
+              "properties": {
+                "entryId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "point": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "flowVersion",
+                    "authorityMode",
+                    "subjectKind",
+                    "subjectVersion",
+                    "state",
+                    "version",
+                    "assignmentMode"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "parentTaskId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assignmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "crewId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "policySetRevisionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestAssessmentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestSubmissionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestReviewId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "startOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "finishOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "subjectKind": {
+                      "type": "string"
+                    },
+                    "assignmentMode": {
+                      "type": "string"
+                    },
+                    "executionTimeBasis": {
+                      "type": "string"
+                    },
+                    "flowVersion": {
+                      "type": "integer",
+                      "enum": [
+                        3
+                      ]
+                    },
+                    "authorityMode": {
+                      "type": "string",
+                      "enum": [
+                        "PROJECT_POLICY"
+                      ]
+                    },
+                    "sourceState": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "sourceVersion": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "subjectVersion": {
+                      "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                    },
+                    "evaluation": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "measurementReadiness": {
+                          "type": "string",
+                          "enum": [
+                            "READY",
+                            "NEEDS_SUPPLEMENT",
+                            "CONFIGURATION_BLOCKED"
+                          ]
+                        },
+                        "fastTrackDisposition": {
+                          "type": "string",
+                          "enum": [
+                            "ELIGIBLE",
+                            "NORMAL_CANDIDATE",
+                            "BLOCKED"
+                          ]
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "reasonCodes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "executionAdmission": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_GRANTED_UNTIL_START",
+                            "COMMITTED"
+                          ]
+                        }
+                      }
+                    },
+                    "normalReferral": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "measuredSubmissionId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING_REVIEW",
+                            "ACCEPTED",
+                            "SUPPLEMENT_REQUIRED",
+                            "REJECTED"
+                          ]
+                        },
+                        "defectId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "measurementAccepted": {
+                          "type": "boolean"
+                        },
+                        "contentHash": {
+                          "type": "string",
+                          "minLength": 64,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": false
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "finishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "windowExpiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "confirmedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedStartedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedFinishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "measurement": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                        },
+                        "photos": {
+                          "type": "array",
+                          "items": {
+                            "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reasonCodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -32078,7 +35065,7 @@
       "Local implementation, not deployed.",
       "Opt-in signed point V3 is verified separately in local backend tests; no app or deployment acceptance."
     ],
-    "uiDescription": "Crew stops the actual started point with a reason and optional 0–5 verified AFTER photos. Does not manufacture FINISH, completion or new authority; the parent remains blocked pending explicit PM disposition."
+    "uiDescription": "Commit the requested point action using its current strong ETag and stable retry key. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-261",
@@ -32128,7 +35115,283 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointActionView"
+            },
+            {
+              "type": "object",
+              "required": [
+                "entryId",
+                "point",
+                "reasonCodes"
+              ],
+              "properties": {
+                "entryId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "point": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "flowVersion",
+                    "authorityMode",
+                    "subjectKind",
+                    "subjectVersion",
+                    "state",
+                    "version",
+                    "assignmentMode"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "parentTaskId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assignmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "crewId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "policySetRevisionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestAssessmentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestSubmissionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestReviewId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "startOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "finishOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "subjectKind": {
+                      "type": "string"
+                    },
+                    "assignmentMode": {
+                      "type": "string"
+                    },
+                    "executionTimeBasis": {
+                      "type": "string"
+                    },
+                    "flowVersion": {
+                      "type": "integer",
+                      "enum": [
+                        3
+                      ]
+                    },
+                    "authorityMode": {
+                      "type": "string",
+                      "enum": [
+                        "PROJECT_POLICY"
+                      ]
+                    },
+                    "sourceState": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "sourceVersion": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "subjectVersion": {
+                      "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                    },
+                    "evaluation": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "measurementReadiness": {
+                          "type": "string",
+                          "enum": [
+                            "READY",
+                            "NEEDS_SUPPLEMENT",
+                            "CONFIGURATION_BLOCKED"
+                          ]
+                        },
+                        "fastTrackDisposition": {
+                          "type": "string",
+                          "enum": [
+                            "ELIGIBLE",
+                            "NORMAL_CANDIDATE",
+                            "BLOCKED"
+                          ]
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "reasonCodes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "executionAdmission": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_GRANTED_UNTIL_START",
+                            "COMMITTED"
+                          ]
+                        }
+                      }
+                    },
+                    "normalReferral": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "measuredSubmissionId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING_REVIEW",
+                            "ACCEPTED",
+                            "SUPPLEMENT_REQUIRED",
+                            "REJECTED"
+                          ]
+                        },
+                        "defectId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "measurementAccepted": {
+                          "type": "boolean"
+                        },
+                        "contentHash": {
+                          "type": "string",
+                          "minLength": 64,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": false
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "finishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "windowExpiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "confirmedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedStartedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedFinishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "measurement": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                        },
+                        "photos": {
+                          "type": "array",
+                          "items": {
+                            "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reasonCodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -32183,7 +35446,7 @@
       "Local implementation, not deployed.",
       "Opt-in signed point V3 is verified separately in local backend tests; no app or deployment acceptance."
     ],
-    "uiDescription": "PM records NORMAL_REQUIRED for an accepted source or SOURCE_REJECTED for a rejected source, using the incident ID and current sourceVersion. Ends this execution without accepting it. NORMAL continuation keeps proposal, SUP approval and assignment."
+    "uiDescription": "Commit the requested point action using its current strong ETag and stable retry key. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-262",
@@ -32233,7 +35496,283 @@
         ],
         "mediaTypes": [
           "application/json"
-        ]
+        ],
+        "schema": {
+          "anyOf": [
+            {
+              "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointActionView"
+            },
+            {
+              "type": "object",
+              "required": [
+                "entryId",
+                "point",
+                "reasonCodes"
+              ],
+              "properties": {
+                "entryId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "point": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "flowVersion",
+                    "authorityMode",
+                    "subjectKind",
+                    "subjectVersion",
+                    "state",
+                    "version",
+                    "assignmentMode"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "parentTaskId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assignmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "crewId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "policySetRevisionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestAssessmentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestSubmissionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "latestReviewId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "startOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "finishOriginId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "subjectKind": {
+                      "type": "string"
+                    },
+                    "assignmentMode": {
+                      "type": "string"
+                    },
+                    "executionTimeBasis": {
+                      "type": "string"
+                    },
+                    "flowVersion": {
+                      "type": "integer",
+                      "enum": [
+                        3
+                      ]
+                    },
+                    "authorityMode": {
+                      "type": "string",
+                      "enum": [
+                        "PROJECT_POLICY"
+                      ]
+                    },
+                    "sourceState": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "sourceVersion": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "subjectVersion": {
+                      "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                    },
+                    "evaluation": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "measurementReadiness": {
+                          "type": "string",
+                          "enum": [
+                            "READY",
+                            "NEEDS_SUPPLEMENT",
+                            "CONFIGURATION_BLOCKED"
+                          ]
+                        },
+                        "fastTrackDisposition": {
+                          "type": "string",
+                          "enum": [
+                            "ELIGIBLE",
+                            "NORMAL_CANDIDATE",
+                            "BLOCKED"
+                          ]
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "reasonCodes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "executionAdmission": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_GRANTED_UNTIL_START",
+                            "COMMITTED"
+                          ]
+                        }
+                      }
+                    },
+                    "normalReferral": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "measuredSubmissionId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING_REVIEW",
+                            "ACCEPTED",
+                            "SUPPLEMENT_REQUIRED",
+                            "REJECTED"
+                          ]
+                        },
+                        "defectId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "measurementAccepted": {
+                          "type": "boolean"
+                        },
+                        "contentHash": {
+                          "type": "string",
+                          "minLength": 64,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": false
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "finishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "windowExpiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "confirmedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedStartedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "claimedFinishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "measurement": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "assessmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicyAssessmentFacts"
+                        },
+                        "photos": {
+                          "type": "array",
+                          "items": {
+                            "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPointPhotoInput"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reasonCodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     ],
     "errors": [
@@ -32288,7 +35827,7 @@
       "Local implementation, not deployed.",
       "Opt-in signed point V3 is verified separately in local backend tests; no app or deployment acceptance."
     ],
-    "uiDescription": "PM stops actual started point work with its start origin and a reason. Records a distinct STOP_ORDER under the PM actor and notifies Crew. No Crew signature, FINISH or accepted result is fabricated. The source and non-success disposition still require separate current decisions."
+    "uiDescription": "Commit the requested point action using its current strong ETag and stable retry key. Explicit flowVersion=3 uses typed policy subjects; omitted mode preserves legacy. Source decisions, measured dossiers and repair acceptance stay separate."
   },
   {
     "id": "SWG-263",
@@ -32499,5 +36038,1857 @@
       "Opt-in signed point V3 is verified separately in local backend tests; no app or deployment acceptance."
     ],
     "uiDescription": "PM chooses KEEP_NEW, LINK_EXISTING, REJECT or REQUEST_SUPPLEMENT for a published Crew source. Requires source ETag; new-point LINK_EXISTING also needs defectVersion. Source decisions neither accept repair results nor renew execution authority."
+  },
+  {
+    "id": "SWG-265",
+    "method": "POST",
+    "route": "/api/v1/projects/{projectId}/field-policy-sets",
+    "headers": [
+      {
+        "name": "Idempotency-Key",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 150,
+        "pattern": "^[\\x21-\\x2B\\x2D-\\x7E]+$",
+        "requirement": "Always",
+        "uiDescription": "Stable exact-request retry key."
+      }
+    ],
+    "bodyRequired": true,
+    "bodyDescription": "Required typed JSON.",
+    "successResponses": [
+      {
+        "status": 201,
+        "type": "RoadGuardSystem.Repositories.Inspections.FieldPolicySetView",
+        "description": "Committed result.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          },
+          {
+            "name": "ETag",
+            "uiDescription": "Strong representation version; see precondition source above."
+          },
+          {
+            "name": "Idempotency-Replayed",
+            "uiDescription": "true on committed replay."
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden",
+          "csrf_failed"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found"
+        ]
+      },
+      {
+        "status": 409,
+        "codes": [
+          "concurrency_conflict",
+          "idempotency_key_reused",
+          "origin_content_conflict",
+          "policy_application_ambiguous",
+          "policy_unavailable",
+          "policy_set_not_active",
+          "point_subject_changed",
+          "point_measurement_incomplete",
+          "point_measurement_not_current",
+          "point_source_decision_required",
+          "point_measurement_already_submitted",
+          "invalid_state_transition"
+        ]
+      },
+      {
+        "status": 428,
+        "codes": [
+          "precondition_required",
+          "target_version_required"
+        ]
+      }
+    ],
+    "instructions": "Publish an immutable project/type/scope policy set. PM; feature must be enabled.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local source only; not pushed or deployed."
+    ],
+    "uiDescription": "Publish an immutable project/type/scope policy set. PM; feature must be enabled."
+  },
+  {
+    "id": "SWG-266",
+    "method": "GET",
+    "route": "/api/v1/projects/{projectId}/field-policy-sets/{setId}",
+    "headers": [],
+    "bodyRequired": false,
+    "bodyDescription": "",
+    "successResponses": [
+      {
+        "status": 200,
+        "type": "RoadGuardSystem.Repositories.Inspections.FieldPolicySetView",
+        "description": "Committed result.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          },
+          {
+            "name": "ETag",
+            "uiDescription": "Strong representation version; see precondition source above."
+          },
+          {
+            "name": "Idempotency-Replayed",
+            "uiDescription": "true on committed replay."
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden",
+          "csrf_failed"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found"
+        ]
+      },
+      {
+        "status": 409,
+        "codes": [
+          "concurrency_conflict",
+          "idempotency_key_reused",
+          "origin_content_conflict",
+          "policy_application_ambiguous",
+          "policy_unavailable",
+          "policy_set_not_active",
+          "point_subject_changed",
+          "point_measurement_incomplete",
+          "point_measurement_not_current",
+          "point_source_decision_required",
+          "point_measurement_already_submitted",
+          "invalid_state_transition"
+        ]
+      },
+      {
+        "status": 428,
+        "codes": [
+          "precondition_required",
+          "target_version_required"
+        ]
+      }
+    ],
+    "instructions": "Read published immutable policy set; current project authority and Crew assignment scope apply.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local source only; not pushed or deployed."
+    ],
+    "uiDescription": "Read published immutable policy set; current project authority and Crew assignment scope apply."
+  },
+  {
+    "id": "SWG-267",
+    "method": "POST",
+    "route": "/api/v1/projects/{projectId}/field-policy-sets/{setId}/revocations",
+    "headers": [
+      {
+        "name": "Idempotency-Key",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 150,
+        "pattern": "^[\\x21-\\x2B\\x2D-\\x7E]+$",
+        "requirement": "Always",
+        "uiDescription": "Stable exact-request retry key."
+      },
+      {
+        "name": "If-Match",
+        "required": true,
+        "requirement": "Always",
+        "uiDescription": "Strong quoted current source ETag. Never strip W/ from a weak ETag."
+      }
+    ],
+    "bodyRequired": true,
+    "bodyDescription": "Required typed JSON.",
+    "successResponses": [
+      {
+        "status": 201,
+        "type": "RoadGuardSystem.Repositories.Inspections.FieldPolicySetView",
+        "description": "Committed result.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          },
+          {
+            "name": "ETag",
+            "uiDescription": "Strong representation version; see precondition source above."
+          },
+          {
+            "name": "Idempotency-Replayed",
+            "uiDescription": "true on committed replay."
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden",
+          "csrf_failed"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found"
+        ]
+      },
+      {
+        "status": 409,
+        "codes": [
+          "concurrency_conflict",
+          "idempotency_key_reused",
+          "origin_content_conflict",
+          "policy_application_ambiguous",
+          "policy_unavailable",
+          "policy_set_not_active",
+          "point_subject_changed",
+          "point_measurement_incomplete",
+          "point_measurement_not_current",
+          "point_source_decision_required",
+          "point_measurement_already_submitted",
+          "invalid_state_transition"
+        ]
+      },
+      {
+        "status": 428,
+        "codes": [
+          "precondition_required",
+          "target_version_required"
+        ]
+      }
+    ],
+    "instructions": "Revoke future policy starts. Existing performed facts remain immutable.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local source only; not pushed or deployed."
+    ],
+    "uiDescription": "Revoke future policy starts. Existing performed facts remain immutable."
+  },
+  {
+    "id": "SWG-268",
+    "method": "POST",
+    "route": "/api/v1/projects/{projectId}/field-repair-points/{pointId}/normal-referrals",
+    "headers": [
+      {
+        "name": "Idempotency-Key",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 150,
+        "pattern": "^[\\x21-\\x2B\\x2D-\\x7E]+$",
+        "requirement": "Always",
+        "uiDescription": "Stable exact-request retry key."
+      },
+      {
+        "name": "If-Match",
+        "required": true,
+        "requirement": "Always",
+        "uiDescription": "Strong quoted current source ETag. Never strip W/ from a weak ETag."
+      }
+    ],
+    "bodyRequired": true,
+    "bodyDescription": "Required typed JSON.",
+    "successResponses": [
+      {
+        "status": 201,
+        "description": "Committed result.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          },
+          {
+            "name": "ETag",
+            "uiDescription": "Strong representation version; see precondition source above."
+          },
+          {
+            "name": "Idempotency-Replayed",
+            "uiDescription": "true on committed replay."
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ],
+        "schema": {
+          "type": "object",
+          "required": [
+            "entryId",
+            "point",
+            "reasonCodes"
+          ],
+          "properties": {
+            "entryId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "point": {
+              "type": "object",
+              "required": [
+                "id",
+                "flowVersion",
+                "authorityMode",
+                "subjectKind",
+                "subjectVersion",
+                "state",
+                "version",
+                "assignmentMode"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "parentTaskId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "assignmentId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "crewId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "defectId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "policySetRevisionId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "latestAssessmentId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "latestSubmissionId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "latestReviewId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "startOriginId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "finishOriginId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "state": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "subjectKind": {
+                  "type": "string"
+                },
+                "assignmentMode": {
+                  "type": "string"
+                },
+                "executionTimeBasis": {
+                  "type": "string"
+                },
+                "flowVersion": {
+                  "type": "integer",
+                  "enum": [
+                    3
+                  ]
+                },
+                "authorityMode": {
+                  "type": "string",
+                  "enum": [
+                    "PROJECT_POLICY"
+                  ]
+                },
+                "sourceState": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "sourceVersion": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "subjectVersion": {
+                  "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                },
+                "evaluation": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "measurementReadiness": {
+                      "type": "string",
+                      "enum": [
+                        "READY",
+                        "NEEDS_SUPPLEMENT",
+                        "CONFIGURATION_BLOCKED"
+                      ]
+                    },
+                    "fastTrackDisposition": {
+                      "type": "string",
+                      "enum": [
+                        "ELIGIBLE",
+                        "NORMAL_CANDIDATE",
+                        "BLOCKED"
+                      ]
+                    },
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "reasonCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "normalReferral": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "measuredSubmissionId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assessmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "PENDING_REVIEW",
+                        "ACCEPTED",
+                        "SUPPLEMENT_REQUIRED",
+                        "REJECTED"
+                      ]
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "measurementAccepted": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": false
+                },
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "finishedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "windowExpiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "confirmedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "claimedStartedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "claimedFinishedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                }
+              }
+            },
+            "reasonCodes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden",
+          "csrf_failed"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found"
+        ]
+      },
+      {
+        "status": 409,
+        "codes": [
+          "concurrency_conflict",
+          "idempotency_key_reused",
+          "origin_content_conflict",
+          "policy_application_ambiguous",
+          "policy_unavailable",
+          "policy_set_not_active",
+          "point_subject_changed",
+          "point_measurement_incomplete",
+          "point_measurement_not_current",
+          "point_source_decision_required",
+          "point_measurement_already_submitted",
+          "invalid_state_transition"
+        ]
+      },
+      {
+        "status": 428,
+        "codes": [
+          "precondition_required",
+          "target_version_required"
+        ]
+      }
+    ],
+    "instructions": "Seal actual complete unstarted measurement into a NORMAL referral. Does not create a native FIELD CONFIRM or grant repair.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local source only; not pushed or deployed."
+    ],
+    "uiDescription": "Seal actual complete unstarted measurement into a NORMAL referral. Does not create a native FIELD CONFIRM or grant repair."
+  },
+  {
+    "id": "SWG-269",
+    "method": "POST",
+    "route": "/api/v1/projects/{projectId}/field-repair-points/{pointId}/measurement-reviews",
+    "headers": [
+      {
+        "name": "Idempotency-Key",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 150,
+        "pattern": "^[\\x21-\\x2B\\x2D-\\x7E]+$",
+        "requirement": "Always",
+        "uiDescription": "Stable exact-request retry key."
+      },
+      {
+        "name": "If-Match",
+        "required": true,
+        "requirement": "Always",
+        "uiDescription": "Strong quoted current source ETag. Never strip W/ from a weak ETag."
+      }
+    ],
+    "bodyRequired": true,
+    "bodyDescription": "Required typed JSON.",
+    "successResponses": [
+      {
+        "status": 201,
+        "description": "Committed result.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          },
+          {
+            "name": "ETag",
+            "uiDescription": "Strong representation version; see precondition source above."
+          },
+          {
+            "name": "Idempotency-Replayed",
+            "uiDescription": "true on committed replay."
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ],
+        "schema": {
+          "type": "object",
+          "required": [
+            "entryId",
+            "point",
+            "reasonCodes"
+          ],
+          "properties": {
+            "entryId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "point": {
+              "type": "object",
+              "required": [
+                "id",
+                "flowVersion",
+                "authorityMode",
+                "subjectKind",
+                "subjectVersion",
+                "state",
+                "version",
+                "assignmentMode"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "parentTaskId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "assignmentId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "crewId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "defectId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "policySetRevisionId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "latestAssessmentId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "latestSubmissionId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "latestReviewId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "startOriginId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "finishOriginId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "state": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "subjectKind": {
+                  "type": "string"
+                },
+                "assignmentMode": {
+                  "type": "string"
+                },
+                "executionTimeBasis": {
+                  "type": "string"
+                },
+                "flowVersion": {
+                  "type": "integer",
+                  "enum": [
+                    3
+                  ]
+                },
+                "authorityMode": {
+                  "type": "string",
+                  "enum": [
+                    "PROJECT_POLICY"
+                  ]
+                },
+                "sourceState": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "sourceVersion": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "subjectVersion": {
+                  "clrType": "RoadGuardSystem.Repositories.Inspections.FieldPolicySubjectVersion"
+                },
+                "evaluation": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "measurementReadiness": {
+                      "type": "string",
+                      "enum": [
+                        "READY",
+                        "NEEDS_SUPPLEMENT",
+                        "CONFIGURATION_BLOCKED"
+                      ]
+                    },
+                    "fastTrackDisposition": {
+                      "type": "string",
+                      "enum": [
+                        "ELIGIBLE",
+                        "NORMAL_CANDIDATE",
+                        "BLOCKED"
+                      ]
+                    },
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "reasonCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "normalReferral": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "measuredSubmissionId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "assessmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "PENDING_REVIEW",
+                        "ACCEPTED",
+                        "SUPPLEMENT_REQUIRED",
+                        "REJECTED"
+                      ]
+                    },
+                    "defectId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "measurementAccepted": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": false
+                },
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "finishedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "windowExpiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "confirmedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "claimedStartedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "claimedFinishedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                }
+              }
+            },
+            "reasonCodes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden",
+          "csrf_failed"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found"
+        ]
+      },
+      {
+        "status": 409,
+        "codes": [
+          "concurrency_conflict",
+          "idempotency_key_reused",
+          "origin_content_conflict",
+          "policy_application_ambiguous",
+          "policy_unavailable",
+          "policy_set_not_active",
+          "point_subject_changed",
+          "point_measurement_incomplete",
+          "point_measurement_not_current",
+          "point_source_decision_required",
+          "point_measurement_already_submitted",
+          "invalid_state_transition"
+        ]
+      },
+      {
+        "status": 428,
+        "codes": [
+          "precondition_required",
+          "target_version_required"
+        ]
+      }
+    ],
+    "instructions": "PM separately CONFIRM/REQUEST_SUPPLEMENT/REJECT measured dossier; CONFIRM requires a genuine accepted same-project/type source.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local source only; not pushed or deployed."
+    ],
+    "uiDescription": "PM separately CONFIRM/REQUEST_SUPPLEMENT/REJECT measured dossier; CONFIRM requires a genuine accepted same-project/type source."
+  },
+  {
+    "id": "SWG-270",
+    "method": "GET",
+    "route": "/api/v1/projects/{projectId}/field-policy-sets",
+    "headers": [],
+    "bodyRequired": false,
+    "bodyDescription": "",
+    "successResponses": [
+      {
+        "status": 200,
+        "type": "RoadGuardSystem.Repositories.Inspections.FieldPolicySetPage",
+        "description": "Project policy sets in ascending SQL identifier order.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "feature_disabled"
+        ]
+      }
+    ],
+    "instructions": "List project policy sets for PM and Supervisor. Filter by state or name (search), use nextAfterId as afterId and limit 1-100. ACTIVE describes the set validity window only.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local source only; not pushed or deployed."
+    ],
+    "uiDescription": "List project policy sets for PM and Supervisor. Filter by state or name (search), use nextAfterId as afterId and limit 1-100. ACTIVE describes the set validity window only."
+  },
+  {
+    "id": "SWG-271",
+    "method": "GET",
+    "route": "/api/v1/projects/{projectId}/normal-repair-options",
+    "headers": [],
+    "bodyRequired": false,
+    "bodyDescription": "No body.",
+    "successResponses": [
+      {
+        "status": 200,
+        "type": "RoadGuardSystem.Repositories.Repairs.NormalLotOption[]",
+        "description": "Scoped read.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found"
+        ]
+      }
+    ],
+    "instructions": "PM and Supervisor list effective scoped catalog entries. Empty means no available configuration.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local only. New submissions require NormalRepairLotsEnabled and effective project options."
+    ],
+    "uiDescription": "PM and Supervisor list effective scoped catalog entries. Empty means no available configuration."
+  },
+  {
+    "id": "SWG-272",
+    "method": "POST",
+    "route": "/api/v1/projects/{projectId}/normal-repair-lots/preview",
+    "headers": [],
+    "bodyRequired": true,
+    "bodyDescription": "Required typed JSON.",
+    "successResponses": [
+      {
+        "status": 200,
+        "type": "RoadGuardSystem.Repositories.Repairs.LotPreview",
+        "description": "Scoped read.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found",
+          "feature_disabled"
+        ]
+      },
+      {
+        "status": 412,
+        "codes": [
+          "concurrency_conflict"
+        ]
+      },
+      {
+        "status": 409,
+        "codes": [
+          "lot_member_mismatch"
+        ]
+      }
+    ],
+    "instructions": "PM validates 2–100 measured members without reservations. Resolve blockingReasons before submitting previewHash.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local only. New submissions require NormalRepairLotsEnabled and effective project options."
+    ],
+    "uiDescription": "PM validates 2–100 measured members without reservations. Resolve blockingReasons before submitting previewHash."
+  },
+  {
+    "id": "SWG-273",
+    "method": "POST",
+    "route": "/api/v1/projects/{projectId}/normal-repair-lots",
+    "headers": [
+      {
+        "name": "Idempotency-Key",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 150,
+        "pattern": "^[\\x21-\\x2B\\x2D-\\x7E]+$",
+        "requirement": "Always",
+        "uiDescription": "Stable exact-request retry key."
+      }
+    ],
+    "bodyRequired": true,
+    "bodyDescription": "Required typed JSON.",
+    "successResponses": [
+      {
+        "status": 201,
+        "type": "RoadGuardSystem.Repositories.Repairs.LotDetail",
+        "description": "Committed result.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          },
+          {
+            "name": "ETag",
+            "uiDescription": "Strong representation version; see precondition source above."
+          },
+          {
+            "name": "Idempotency-Replayed",
+            "uiDescription": "true on committed replay."
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden",
+          "csrf_failed"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found",
+          "feature_disabled"
+        ]
+      },
+      {
+        "status": 409,
+        "codes": [
+          "concurrency_conflict",
+          "idempotency_key_reused",
+          "invalid_state_transition",
+          "lot_blocked",
+          "lot_reservation_conflict",
+          "approved_scope_changed"
+        ]
+      },
+      {
+        "status": 428,
+        "codes": [
+          "precondition_required"
+        ]
+      },
+      {
+        "status": 412,
+        "codes": [
+          "concurrency_conflict"
+        ]
+      }
+    ],
+    "instructions": "PM submits the checked proposal and previewHash. Use the returned lotId and ETag.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local only. New submissions require NormalRepairLotsEnabled and effective project options."
+    ],
+    "uiDescription": "PM submits the checked proposal and previewHash. Use the returned lotId and ETag."
+  },
+  {
+    "id": "SWG-274",
+    "method": "GET",
+    "route": "/api/v1/projects/{projectId}/normal-repair-lots",
+    "headers": [],
+    "bodyRequired": false,
+    "bodyDescription": "No body.",
+    "successResponses": [
+      {
+        "status": 200,
+        "type": "RoadGuardSystem.Repositories.Repairs.LotPage",
+        "description": "Scoped read.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found"
+        ]
+      }
+    ],
+    "instructions": "PM and Supervisor list latest revisions by state or measurementBatchId. Use nextAfterId for afterId, limit 1–50.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local only. New submissions require NormalRepairLotsEnabled and effective project options."
+    ],
+    "uiDescription": "PM and Supervisor list latest revisions by state or measurementBatchId. Use nextAfterId for afterId, limit 1–50."
+  },
+  {
+    "id": "SWG-275",
+    "method": "GET",
+    "route": "/api/v1/projects/{projectId}/normal-repair-lots/{lotId}",
+    "headers": [],
+    "bodyRequired": false,
+    "bodyDescription": "No body.",
+    "successResponses": [
+      {
+        "status": 200,
+        "type": "RoadGuardSystem.Repositories.Repairs.LotDetail",
+        "description": "Scoped read.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          },
+          {
+            "name": "ETag",
+            "uiDescription": "Strong representation version; see precondition source above."
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found"
+        ]
+      }
+    ],
+    "instructions": "PM and Supervisor read the current revision or history by revision. Use allowedActions and the current ETag.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local only. New submissions require NormalRepairLotsEnabled and effective project options."
+    ],
+    "uiDescription": "PM and Supervisor read the current revision or history by revision. Use allowedActions and the current ETag."
+  },
+  {
+    "id": "SWG-276",
+    "method": "POST",
+    "route": "/api/v1/projects/{projectId}/normal-repair-lots/{lotId}/revisions",
+    "headers": [
+      {
+        "name": "Idempotency-Key",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 150,
+        "pattern": "^[\\x21-\\x2B\\x2D-\\x7E]+$",
+        "requirement": "Always",
+        "uiDescription": "Stable exact-request retry key."
+      },
+      {
+        "name": "If-Match",
+        "required": true,
+        "requirement": "Always",
+        "uiDescription": "Strong quoted ETag of the latest lot revision."
+      }
+    ],
+    "bodyRequired": true,
+    "bodyDescription": "Required typed JSON.",
+    "successResponses": [
+      {
+        "status": 201,
+        "type": "RoadGuardSystem.Repositories.Repairs.LotDetail",
+        "description": "Committed result.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          },
+          {
+            "name": "ETag",
+            "uiDescription": "Strong representation version; see precondition source above."
+          },
+          {
+            "name": "Idempotency-Replayed",
+            "uiDescription": "true on committed replay."
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden",
+          "csrf_failed"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found",
+          "feature_disabled"
+        ]
+      },
+      {
+        "status": 409,
+        "codes": [
+          "concurrency_conflict",
+          "idempotency_key_reused",
+          "invalid_state_transition",
+          "lot_blocked",
+          "lot_reservation_conflict",
+          "approved_scope_changed"
+        ]
+      },
+      {
+        "status": 428,
+        "codes": [
+          "precondition_required"
+        ]
+      },
+      {
+        "status": 412,
+        "codes": [
+          "concurrency_conflict"
+        ]
+      }
+    ],
+    "instructions": "PM resubmits the whole corrected proposal after return. Recompute previewHash first.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local only. New submissions require NormalRepairLotsEnabled and effective project options."
+    ],
+    "uiDescription": "PM resubmits the whole corrected proposal after return. Recompute previewHash first."
+  },
+  {
+    "id": "SWG-277",
+    "method": "POST",
+    "route": "/api/v1/projects/{projectId}/normal-repair-lots/{lotId}/approve",
+    "headers": [
+      {
+        "name": "Idempotency-Key",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 150,
+        "pattern": "^[\\x21-\\x2B\\x2D-\\x7E]+$",
+        "requirement": "Always",
+        "uiDescription": "Stable exact-request retry key."
+      },
+      {
+        "name": "If-Match",
+        "required": true,
+        "requirement": "Always",
+        "uiDescription": "Strong quoted ETag of the latest lot revision."
+      }
+    ],
+    "bodyRequired": true,
+    "bodyDescription": "Required typed JSON.",
+    "successResponses": [
+      {
+        "status": 201,
+        "type": "RoadGuardSystem.Repositories.Repairs.LotDetail",
+        "description": "Committed result.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          },
+          {
+            "name": "ETag",
+            "uiDescription": "Strong representation version; see precondition source above."
+          },
+          {
+            "name": "Idempotency-Replayed",
+            "uiDescription": "true on committed replay."
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden",
+          "csrf_failed"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found"
+        ]
+      },
+      {
+        "status": 409,
+        "codes": [
+          "concurrency_conflict",
+          "idempotency_key_reused",
+          "invalid_state_transition",
+          "lot_blocked",
+          "lot_reservation_conflict",
+          "approved_scope_changed"
+        ]
+      },
+      {
+        "status": 428,
+        "codes": [
+          "precondition_required"
+        ]
+      },
+      {
+        "status": 412,
+        "codes": [
+          "concurrency_conflict"
+        ]
+      }
+    ],
+    "instructions": "Supervisor approves the pinned lot with one reason. This creates no Crew assignment.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local only. New submissions require NormalRepairLotsEnabled and effective project options."
+    ],
+    "uiDescription": "Supervisor approves the pinned lot with one reason. This creates no Crew assignment."
+  },
+  {
+    "id": "SWG-278",
+    "method": "POST",
+    "route": "/api/v1/projects/{projectId}/normal-repair-lots/{lotId}/request-revision",
+    "headers": [
+      {
+        "name": "Idempotency-Key",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 150,
+        "pattern": "^[\\x21-\\x2B\\x2D-\\x7E]+$",
+        "requirement": "Always",
+        "uiDescription": "Stable exact-request retry key."
+      },
+      {
+        "name": "If-Match",
+        "required": true,
+        "requirement": "Always",
+        "uiDescription": "Strong quoted ETag of the latest lot revision."
+      }
+    ],
+    "bodyRequired": true,
+    "bodyDescription": "Required typed JSON.",
+    "successResponses": [
+      {
+        "status": 201,
+        "type": "RoadGuardSystem.Repositories.Repairs.LotDetail",
+        "description": "Committed result.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          },
+          {
+            "name": "ETag",
+            "uiDescription": "Strong representation version; see precondition source above."
+          },
+          {
+            "name": "Idempotency-Replayed",
+            "uiDescription": "true on committed replay."
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden",
+          "csrf_failed"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found"
+        ]
+      },
+      {
+        "status": 409,
+        "codes": [
+          "concurrency_conflict",
+          "idempotency_key_reused",
+          "invalid_state_transition",
+          "lot_blocked",
+          "lot_reservation_conflict",
+          "approved_scope_changed"
+        ]
+      },
+      {
+        "status": 428,
+        "codes": [
+          "precondition_required"
+        ]
+      },
+      {
+        "status": 412,
+        "codes": [
+          "concurrency_conflict"
+        ]
+      }
+    ],
+    "instructions": "Supervisor returns the entire revision with a reason and optional affectedMemberIds (batch items).",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local only. New submissions require NormalRepairLotsEnabled and effective project options."
+    ],
+    "uiDescription": "Supervisor returns the entire revision with a reason and optional affectedMemberIds (batch items)."
+  },
+  {
+    "id": "SWG-279",
+    "method": "POST",
+    "route": "/api/v1/projects/{projectId}/normal-repair-lots/{lotId}/dispatches",
+    "headers": [
+      {
+        "name": "Idempotency-Key",
+        "required": true,
+        "minLength": 1,
+        "maxLength": 150,
+        "pattern": "^[\\x21-\\x2B\\x2D-\\x7E]+$",
+        "requirement": "Always",
+        "uiDescription": "Stable exact-request retry key."
+      },
+      {
+        "name": "If-Match",
+        "required": true,
+        "requirement": "Always",
+        "uiDescription": "Strong quoted ETag of the latest lot revision."
+      }
+    ],
+    "bodyRequired": true,
+    "bodyDescription": "Required typed JSON.",
+    "successResponses": [
+      {
+        "status": 201,
+        "type": "RoadGuardSystem.Repositories.Repairs.NormalGroupDispatchReceipt",
+        "description": "Committed result.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          },
+          {
+            "name": "Idempotency-Replayed",
+            "uiDescription": "true on committed replay."
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden",
+          "csrf_failed"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found"
+        ]
+      },
+      {
+        "status": 409,
+        "codes": [
+          "concurrency_conflict",
+          "idempotency_key_reused",
+          "invalid_state_transition",
+          "lot_blocked",
+          "lot_reservation_conflict",
+          "approved_scope_changed"
+        ]
+      },
+      {
+        "status": 428,
+        "codes": [
+          "precondition_required"
+        ]
+      },
+      {
+        "status": 412,
+        "codes": [
+          "concurrency_conflict"
+        ]
+      }
+    ],
+    "instructions": "PM assigns the approved group once with crewId, dueAt and instructions. Recover via lot detail and dispatch progress.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local only. New submissions require NormalRepairLotsEnabled and effective project options."
+    ],
+    "uiDescription": "PM assigns the approved group once with crewId, dueAt and instructions. Recover via lot detail and dispatch progress."
+  },
+  {
+    "id": "SWG-280",
+    "method": "GET",
+    "route": "/api/v1/projects/{projectId}/measurement-batches/{batchId}/normal-reconciliation",
+    "headers": [],
+    "bodyRequired": false,
+    "bodyDescription": "No body.",
+    "successResponses": [
+      {
+        "status": 200,
+        "type": "RoadGuardSystem.Repositories.Repairs.LotPreview",
+        "description": "Scoped read.",
+        "headers": [
+          {
+            "name": "Cache-Control",
+            "uiDescription": "private, no-store"
+          }
+        ],
+        "mediaTypes": [
+          "application/json"
+        ]
+      }
+    ],
+    "errors": [
+      {
+        "status": 400,
+        "codes": [
+          "validation_error"
+        ],
+        "description": "Malformed input."
+      },
+      {
+        "status": 401,
+        "codes": [
+          "unauthorized"
+        ]
+      },
+      {
+        "status": 403,
+        "codes": [
+          "access_forbidden"
+        ]
+      },
+      {
+        "status": 404,
+        "codes": [
+          "not_found"
+        ]
+      }
+    ],
+    "instructions": "PM and Supervisor inspect existing sources and missing prerequisites. Read only.",
+    "conditionalInputs": [],
+    "wireLimitations": [
+      "Local only. New submissions require NormalRepairLotsEnabled and effective project options."
+    ],
+    "uiDescription": "PM and Supervisor inspect existing sources and missing prerequisites. Read only."
   }
 ]

@@ -21,6 +21,8 @@ public sealed partial class FieldDiscoveryRepository
         if (!FieldDiscovery.IsPhotoPurpose(purpose)) return false;
         var locked = mutation && context.Database.CurrentTransaction is not null;
         if (locked) await Anh02ReceiptAuthority.LockAsync(context, actor, project, token);
+        if (await CanAccessPolicyPhotoAsync(context, actor, role, project, observation, purpose, mutation, at, token) is bool policyAllowed)
+            return policyAllowed;
         var points = context.Set<FieldRepairPoint>();
         var point = await (locked ? points.FromSqlInterpolated(
             $"SELECT * FROM [FieldRepairPoints] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={observation}") : points).AsNoTracking()
@@ -74,6 +76,7 @@ public sealed partial class FieldDiscoveryRepository
     // PM reviews retained point facts; SUP receives only the effective confirmed submission's files.
     public async Task<bool> IsSubmittedPhotoAsync(UserRoleCode role, Guid project, Guid observation, Guid file, CancellationToken token)
     {
+        if (await IsPolicyPhotoSubmittedAsync(role, project, observation, file, token) is bool policyAllowed) return policyAllowed;
         var point = await Points.AsNoTracking().SingleOrDefaultAsync(x => x.Id == observation && x.ProjectId == project, token);
         if (point is null) return await IsSubmittedPhotoAsync(project, observation, file, token);
         if (role is not (UserRoleCode.ProjectManager or UserRoleCode.Supervisor)) return false;

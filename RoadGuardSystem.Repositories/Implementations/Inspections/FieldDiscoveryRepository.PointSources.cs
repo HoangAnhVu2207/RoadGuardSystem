@@ -71,5 +71,11 @@ public sealed partial class FieldDiscoveryRepository
     {
         var point = await Points.SingleOrDefaultAsync(x => x.ProjectId == project && x.Id == observation, token);
         if (point is not null) db.Entry(point).Property(x => x.State).IsModified = true;
+        var policyPoint = await PolicyPoints.SingleOrDefaultAsync(x => x.ProjectId == project && x.Id == observation, token);
+        if (policyPoint is not null)
+        {
+            if (policyPoint.State is "CONFIRMED" or "NORMAL_REQUIRED" or "SOURCE_REJECTED") Deny(409, "point_source_immutable");
+            db.Entry(policyPoint).Property(x => x.State).IsModified = true;
+        }
     }
 }

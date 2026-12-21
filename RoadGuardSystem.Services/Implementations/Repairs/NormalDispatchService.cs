@@ -9,6 +9,19 @@ public sealed class NormalDispatchService(INormalDispatchRepository repository, 
 {
     public Task<RepairWorkflowResult> ListAsync(Guid actor, UserRoleCode role, Guid project, Guid? afterGroupId, int limit, CancellationToken token)
         => Scoped(actor, role, project, () => repository.ListAsync(actor, role, project, afterGroupId, limit, token));
+    public Task<RepairWorkflowResult> LotAsync(LotCommand command, CancellationToken token)
+    {
+        bool writes = command.Action is "submit" or "revise" or "approve" or "return" or "dispatch";
+        var allowed = command.Action switch
+        {
+            "options" or "list" or "detail" or "reconcile" => command.Role is UserRoleCode.ProjectManager or UserRoleCode.Supervisor,
+            "approve" or "return" => command.Role == UserRoleCode.Supervisor,
+            _ => command.Role == UserRoleCode.ProjectManager
+        };
+        if (!allowed) return Task.FromResult(new RepairWorkflowResult(403, "access_forbidden"));
+        return Scoped(command.Actor, command.Role, command.Project, () => repository.LotAsync(command, token),
+            writes ? command.Key : null, writes && command.LotId.HasValue ? command.Version : null, writes);
+    }
     private async Task<RepairWorkflowResult> Scoped(Guid actor, UserRoleCode role, Guid project,
         Func<Task<RepairWorkflowResult>> apply, string? key = null, string? version = null, bool writes = false)
     {

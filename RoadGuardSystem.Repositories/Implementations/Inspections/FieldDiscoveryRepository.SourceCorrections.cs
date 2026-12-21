@@ -33,16 +33,21 @@ public sealed partial class FieldDiscoveryRepository
                 var source = (await FindAsync(project, pointId, true, ct))!;
                 var point = await Points.FromSqlInterpolated($"SELECT * FROM [FieldRepairPoints] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={pointId}")
                     .SingleOrDefaultAsync(x => x.ProjectId == project, ct);
-                if (point is null) Deny(404, "not_found");
-                RequireVersion(pointVersion, point.RowVersion); RequireVersion(input.SourceVersion, source.RowVersion);
+                var policyPoint = point is null ? await PolicyPoints.FromSqlInterpolated(
+                    $"SELECT * FROM [FieldPolicyPointExecutions] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={pointId}")
+                    .SingleOrDefaultAsync(x => x.ProjectId == project, ct) : null;
+                if (point is null && policyPoint is null) Deny(404, "not_found");
+                var pointState = point?.State ?? policyPoint!.State;
+                var startOrigin = point?.StartOriginId ?? policyPoint?.StartOriginId;
+                RequireVersion(pointVersion, point?.RowVersion ?? policyPoint!.RowVersion); RequireVersion(input.SourceVersion, source.RowVersion);
                 if (!await db.Projects.AnyAsync(x => x.Id == project && x.Status == ProjectStatus.Active, ct))
                     Deny(409, "project_not_active");
                 if (input.SupersedesDecisionId == Guid.Empty || !HasText(input.Reason, 1000) ||
                     input.Action is not ("UNLINK" or "RELINK" or "REJECT") ||
                     (input.Action == "RELINK" ? input.DefectId is null || input.DefectId == Guid.Empty : input.DefectId is not null || input.DefectVersion is not null))
                     Deny(400, "validation_error");
-                if (point.State == "CONFIRMED") Deny(409, "point_confirmed_source_immutable");
-                if (point.StartOriginId is not null && point.State != "INCIDENT_REVIEW") Deny(409, "point_source_stop_required");
+                if (pointState == "CONFIRMED") Deny(409, "point_confirmed_source_immutable");
+                if (startOrigin is not null && pointState != "INCIDENT_REVIEW") Deny(409, "point_source_stop_required");
                 if (source.State is not ("KEEP_NEW" or "LINK_EXISTING") || source.DefectId is null || source.RepairItemId is not null)
                     Deny(409, "invalid_state_transition");
                 var superseded = await Entries.AsNoTracking().SingleOrDefaultAsync(x => x.Id == input.SupersedesDecisionId &&

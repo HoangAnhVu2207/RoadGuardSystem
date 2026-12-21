@@ -81,7 +81,12 @@ public sealed partial class NormalDispatchRepository
     public Task<RepairWorkflowResult> CreateAsync(Guid actor, UserRoleCode role, Guid project, NormalGroupCreateInput input,
         string key, CancellationToken token)
         => Write(actor, role, UserRoleCode.ProjectManager, project, "create", key, input, _ => Task.CompletedTask, async ct =>
-        {
+            {
+                return await CreateCore(actor, role, project, input, ct);
+            }, token);
+
+    private async Task<Saved> CreateCore(Guid actor, UserRoleCode role, Guid project, NormalGroupCreateInput input, CancellationToken ct, bool fromLot = false)
+    {
             if (string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 200 || input.Members is null ||
                 input.Members.Length is < 2 or > 100 || input.Members.Any(x => x is null) ||
                 input.Members.Select(x => x.ItemId).Distinct().Count() != input.Members.Length)
@@ -89,6 +94,7 @@ public sealed partial class NormalDispatchRepository
             // Stable item order serializes competing selections before checking filtered unique reservations.
             foreach (var selection in input.Members.OrderBy(x => x.ItemId))
             {
+                if (!fromLot && await IsLotItem(selection.ItemId, ct)) Reject(409, "normal_lot_reserved");
                 var context = await db.Set<NormalGroupingContext>().AsNoTracking().SingleOrDefaultAsync(x =>
                     x.Id == selection.ContextId && x.ItemId == selection.ItemId && x.ProjectId == project, ct);
                 if (context is null) Reject(409, "normal_group_context_changed");
@@ -116,7 +122,7 @@ public sealed partial class NormalDispatchRepository
             await db.SaveChangesAsync(ct);
             var view = await View(actor, role, groupId, ct);
             return new Saved(groupId.Id, 201, view, view.Version);
-        }, token);
+    }
 
     public Task<RepairWorkflowResult> CloseAsync(Guid actor, UserRoleCode role, Guid project, Guid groupId,
         NormalGroupCloseInput input, string key, string version, CancellationToken token)

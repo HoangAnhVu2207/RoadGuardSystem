@@ -84,7 +84,8 @@ public sealed record RepairReviewHistoryFact(Guid Id, Guid AttemptId, Guid Intak
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairItemAssignData(RepairFieldTaskData Task, Guid? PolicyRevisionId, string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record RepairItemProposeData(Guid ObligationId, string Mode, string RepairPlan, string ChecklistVersion, string Reason);
+public sealed record RepairItemProposeData(Guid ObligationId, string Mode, string RepairPlan, string ChecklistVersion, string Reason,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] PointMeasuredSource? MeasuredSource = null);
 public sealed record RepairCurrentBindingFact(Guid Id, Guid TaskId, Guid AssignmentId, Guid? PolicyRevisionId,
     string? PolicyContentHash, string PlanHash, string ChecklistVersion);
 public sealed record RepairItemFact(Guid Id, Guid ProjectId, Guid DefectId, Guid ObligationId, string Mode,
@@ -100,7 +101,8 @@ public sealed record RepairItemSourceFact(Guid OriginProjectId, Guid Responsibil
 public sealed record RepairMeasurementAssessmentData(Guid OriginId, Guid FieldFirstStartId,
     RepairFieldMeasurementData[]? Measurements, RepairFieldEvidenceData[]? Evidence,
     RepairFieldPositionData? LocationProof, Guid? DeviceId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, bool?>? StopConditions = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, bool?>? StopConditions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PointMeasuredSource? MeasuredSource = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairObligationData(string Kind, bool Mandatory, RepairActualScopeData Scope, string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

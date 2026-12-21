@@ -12,7 +12,9 @@ public sealed record RepairObligationInput(string Kind, bool Mandatory, RepairAc
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairPackageCreateInput(Guid DefectId, string DefectVersion, RepairObligationInput[] Obligations, string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record RepairItemProposeInput(Guid ObligationId, string Mode, string RepairPlan, string ChecklistVersion, string Reason);
+public sealed record RepairItemProposeInput(Guid ObligationId, string Mode, string RepairPlan, string ChecklistVersion, string Reason,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] PointMeasuredSourceInput? MeasuredSource = null);
+public sealed record PointMeasuredSourceInput(string Kind, Guid Id, string Version, string ContentHash);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairDecisionInput(string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -21,7 +23,8 @@ public sealed record RepairItemAssignInput(FieldTaskCreateInput Task, Guid? Poli
 public sealed record RepairMeasurementAssessmentInput(Guid OriginId, Guid FieldFirstStartId,
     FieldMeasurementInput[]? Measurements, FieldEvidenceDeclaration[]? Evidence,
     FieldPositionProofInput? LocationProof, Guid? DeviceId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, bool?>? StopConditions = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, bool?>? StopConditions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PointMeasuredSourceInput? MeasuredSource = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairExecutionStartInput(Guid OriginId, Guid FieldFirstStartId, DateTimeOffset ClaimedAt, Guid AssessmentId,
     Guid? DeviceId = null, long? MonotonicMilliseconds = null, string? BootId = null);

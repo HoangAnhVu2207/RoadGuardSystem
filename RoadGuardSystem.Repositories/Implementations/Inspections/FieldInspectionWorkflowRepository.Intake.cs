@@ -277,14 +277,19 @@ public sealed partial class FieldInspectionWorkflowRepository
         var scope = await db.FileScopes.AsNoTracking().SingleOrDefaultAsync(x => x.FileId == id, token);
         if (file is null || scope is null) Deny(404, "evidence_not_found");
         var normalizedChecksum = declaration.ChecksumSha256.ToLowerInvariant();
-        var reuse = declaration.Purpose == "BEFORE" && await db.Set<FieldInspectionEvidenceReuseDecision>().AnyAsync(x => x.TaskId == task.Id && x.FileId == id && x.FileChecksum == normalizedChecksum, token);
+        var reuseDecisions = await db.Set<FieldInspectionEvidenceReuseDecision>().AsNoTracking().Where(x => x.TaskId == task.Id &&
+            x.FileId == id && x.FileChecksum == normalizedChecksum).OrderByDescending(x => x.OccurredAt).ToArrayAsync(token);
+        var selectedReuse = reuseDecisions.FirstOrDefault(x => x.SourceKind == "POINT_MEASUREMENT"
+            ? declaration.Purpose is "BEFORE" or "MEASUREMENT" &&
+                JsonSerializer.Deserialize<JsonElement>(x.ProvenanceJson).GetProperty("source").GetProperty("purpose").GetString() == declaration.Purpose
+            : declaration.Purpose == "BEFORE");
+        var reuse = selectedReuse is not null;
         if (reuse)
         {
             // A reuse is not a new device capture. Preserve the source snapshot and refuse
             // the reuser's current GPS rather than attaching it to somebody else's image.
             if (declaration.Coordinates is not null) throw new ArgumentException("Reused evidence cannot declare new capture GPS.");
-            var decision = await db.Set<FieldInspectionEvidenceReuseDecision>().AsNoTracking().Where(x => x.TaskId == task.Id && x.FileId == id && x.FileChecksum == normalizedChecksum).OrderByDescending(x => x.OccurredAt).FirstAsync(token);
-            await ValidateHistoricalReuseAsync(task, decision, file, token);
+            await ValidateHistoricalReuseAsync(task, selectedReuse!, file, token);
         }
         if (!reuse)
         {

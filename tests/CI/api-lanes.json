@@ -818,7 +818,23 @@
         "V2-P1-002: expired refresh token has a distinct stable error",
         "V2-P1-002: unknown refresh token returns the invalid-token code",
         "WebApplicationFactory creates HTTP client without throwing during startup",
-        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"232906D16973723C\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/report-link-suggestio\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)"
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"232906D16973723C\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/report-link-suggestio\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"12D5952DDB01F0BB\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/field-policy-sets/{se\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"166A4A8220647645\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/field-policy-sets/{se\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"A361BA44A1904806\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/field-policy-sets\", requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"64DCED14C3215E68\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/field-policy-sets\", requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"90FCAB593B9C5498\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/field-repair-points/{\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"D397AB8189B76357\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/field-repair-points/{\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"C6CAA2E898C130F1\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/normal-repair-options\", requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"80EF7F884770BE8C\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/normal-repair-lots/pr\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"D2714E20E5E1BD4D\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/normal-repair-lots\", requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"CDE2725BCFE3196C\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/normal-repair-lots\", requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"519CE93B18AFF171\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/normal-repair-lots/{l\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"20027F515BA11D33\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/normal-repair-lots/{l\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"5AB51AEBAD422092\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/normal-repair-lots/{l\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"CDA511A6E8D01F11\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/normal-repair-lots/{l\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"29131347F65E6C69\", method: \"POST\", contractRoute: \"/api/v1/projects/{projectId}/normal-repair-lots/{l\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)",
+        "RoadGuardSystem.ApiTests.Authentication.Milestone2AnonymousBoundaryHttpTests.AdvertisedProtectedOperationRejectsAnonymousAndInvalidBearer(operationKey: \"DAD5B43C7A9027D4\", method: \"GET\", contractRoute: \"/api/v1/projects/{projectId}/measurement-batches/{\"···, requestRoute: \"/api/v1/projects/00000000-0000-0000-0000-000000000\"···)"
       ]
     },
     {
@@ -2171,7 +2187,8 @@
         "RoadGuardSystem.ApiTests.Reports.SurveyAiCaseDefectReportingSqlTests",
         "RoadGuardSystem.ApiTests.Sandbox.SandboxMailpitTests",
         "RoadGuardSystem.ApiTests.Sandbox.SandboxNotificationBoundaryTests",
-        "RoadGuardSystem.ApiTests.Sandbox.SandboxRouteAdmissionTests"
+        "RoadGuardSystem.ApiTests.Sandbox.SandboxRouteAdmissionTests",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests"
       ],
       "expectedNames": [
         "RoadGuardSystem.ApiTests.Exports.Anh02ExportHttpTests.Actual_reporting_admission_protected_artifact_replay_expiry_and_revocation",
@@ -2338,7 +2355,28 @@
         "RoadGuardSystem.ApiTests.Sandbox.SandboxRouteAdmissionTests.W07RejectsAnonymousAndInvalidBearer",
         "RoadGuardSystem.ApiTests.Sandbox.SandboxRouteAdmissionTests.W08RejectsAnonymousAndInvalidBearer",
         "RoadGuardSystem.ApiTests.Sandbox.SandboxRouteAdmissionTests.W09RejectsAnonymousAndInvalidBearer",
-        "RoadGuardSystem.ApiTests.Sandbox.SandboxRouteAdmissionTests.W10RejectsAnonymousAndInvalidBearer"
+        "RoadGuardSystem.ApiTests.Sandbox.SandboxRouteAdmissionTests.W10RejectsAnonymousAndInvalidBearer",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.MeasurementBatchKeepsEachIntentAndSupplementWhileConditionalWithoutPolicyIsAtomic",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.PolicySetListEnforcesProjectRoleStatusSearchAndPageBoundaries",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.PolicyMeasurementIntentIsPersistedAndConditionalAssignmentRequiresPublishedPolicy",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.PolicyMigrationsRoundTripEmptyOwnedDatabaseAndKeepModelParity",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.PolicyPointsUseActualSubjectsAndRealPrivateUploadsWithoutManualGrants(condition: \"assigned\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.PolicyPointsUseActualSubjectsAndRealPrivateUploadsWithoutManualGrants(condition: \"conditional-batch\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.PolicyPointsUseActualSubjectsAndRealPrivateUploadsWithoutManualGrants(condition: \"cross-point-photo\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.PolicyPointsUseActualSubjectsAndRealPrivateUploadsWithoutManualGrants(condition: \"discovered\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.PolicyPointsUseActualSubjectsAndRealPrivateUploadsWithoutManualGrants(condition: \"measure-only\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.PolicyPointsUseActualSubjectsAndRealPrivateUploadsWithoutManualGrants(condition: \"over-threshold\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.PolicyPointsUseActualSubjectsAndRealPrivateUploadsWithoutManualGrants(condition: \"revoked\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.PolicyPointsUseActualSubjectsAndRealPrivateUploadsWithoutManualGrants(condition: \"stale-version\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.SignedPolicyPointUsesPinnedAuthorityRealCapturesAndDurableReceipts(scenario: \"handover\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.SignedPolicyPointUsesPinnedAuthorityRealCapturesAndDurableReceipts(scenario: \"late-start\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.SignedPolicyPointUsesPinnedAuthorityRealCapturesAndDurableReceipts(scenario: \"referral\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.SignedPolicyPointUsesPinnedAuthorityRealCapturesAndDurableReceipts(scenario: \"single-batch\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.SignedPolicyPointUsesPinnedAuthorityRealCapturesAndDurableReceipts(scenario: \"valid\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.PolicyPointsUseActualSubjectsAndRealPrivateUploadsWithoutManualGrants(condition: \"coverage-missing\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.SignedPolicyPointUsesPinnedAuthorityRealCapturesAndDurableReceipts(scenario: \"late-finish\")",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.NormalLotRoundTrip(size: 3)",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.NormalLotRoundTrip(size: 100)"
       ]
     }
   ]

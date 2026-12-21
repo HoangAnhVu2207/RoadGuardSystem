@@ -28,6 +28,8 @@ public sealed partial class FieldDiscoveryRepository : IFieldRepairPointReposito
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Point writes require the caller transaction.");
         if (transport is null) await GuardPointOnlineOriginAsync(project, input.ClientObservationId, ct);
         if (input.ClientObservationId == Guid.Empty || input.AssignmentId == Guid.Empty) Deny(400, "validation_error");
+        if (await PolicyPoints.AnyAsync(x => x.Id == input.ClientObservationId, ct))
+            Deny(409, "point_identity_conflict");
         var (parent, assignment) = await CrewParentAsync(actor, project, task, input.AssignmentId, ct);
         RequireVersion(parentVersion, parent.RowVersion);
         if (!CanReport(parent.Status)) Deny(409, "invalid_state_transition");

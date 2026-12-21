@@ -16,6 +16,67 @@ namespace RoadGuardSystem.API.Controllers;
 [Route("api/v{version:apiVersion}/projects/{projectId:guid}")]
 public sealed class NormalDispatchController(INormalDispatchService service) : ControllerBase
 {
+    [HttpGet("normal-repair-options")]
+    [ProducesResponseType<NormalLotOption[]>(200)]
+    public Task<IActionResult> Options(Guid projectId, CancellationToken token)
+        => Invoke((actor, role, key, version) => service.LotAsync(new(actor, role, projectId, "options", null,
+            new LotRead(null, null, null, 1), key, version), token), false, false);
+
+    [HttpPost("normal-repair-lots/preview")]
+    [ProducesResponseType<LotPreview>(200)]
+    public Task<IActionResult> PreviewLot(Guid projectId, LotProposal input, CancellationToken token)
+        => Invoke((actor, role, key, version) => service.LotAsync(new(actor, role, projectId, "preview", null,
+            input, key, version), token), false, false);
+
+    [HttpPost("normal-repair-lots")]
+    [ProducesResponseType<LotDetail>(201)]
+    public Task<IActionResult> SubmitLot(Guid projectId, LotProposal input, CancellationToken token)
+        => Invoke((actor, role, key, version) => service.LotAsync(new(actor, role, projectId, "submit", null,
+            input, key, version), token), true, false);
+
+    [HttpGet("normal-repair-lots")]
+    [ProducesResponseType<LotPage>(200)]
+    public Task<IActionResult> Lots(Guid projectId, CancellationToken token,
+        [FromQuery] Guid? measurementBatchId = null, [FromQuery] string? state = null, [FromQuery] Guid? afterId = null, [FromQuery] int limit = 20)
+        => Invoke((actor, role, key, version) => service.LotAsync(new(actor, role, projectId, "list", null,
+            new LotRead(measurementBatchId, state, afterId, limit), key, version), token), false, false);
+
+    [HttpGet("normal-repair-lots/{lotId:guid}")]
+    [ProducesResponseType<LotDetail>(200)]
+    public Task<IActionResult> Lot(Guid projectId, Guid lotId, CancellationToken token, [FromQuery] int? revision = null)
+        => Invoke((actor, role, key, version) => service.LotAsync(new(actor, role, projectId, "detail", lotId,
+            new LotRead(null, null, null, 1, revision), key, version), token), false, false);
+
+    [HttpPost("normal-repair-lots/{lotId:guid}/revisions")]
+    [ProducesResponseType<LotDetail>(201)]
+    public Task<IActionResult> ReviseLot(Guid projectId, Guid lotId, LotProposal input, CancellationToken token)
+        => Invoke((actor, role, key, version) => service.LotAsync(new(actor, role, projectId, "revise", lotId,
+            input, key, version), token), true, true);
+
+    [HttpPost("normal-repair-lots/{lotId:guid}/approve")]
+    [ProducesResponseType<LotDetail>(201)]
+    public Task<IActionResult> ApproveLot(Guid projectId, Guid lotId, LotDecision input, CancellationToken token)
+        => Invoke((actor, role, key, version) => service.LotAsync(new(actor, role, projectId, "approve", lotId,
+            input, key, version), token), true, true);
+
+    [HttpPost("normal-repair-lots/{lotId:guid}/request-revision")]
+    [ProducesResponseType<LotDetail>(201)]
+    public Task<IActionResult> ReturnLot(Guid projectId, Guid lotId, LotDecision input, CancellationToken token)
+        => Invoke((actor, role, key, version) => service.LotAsync(new(actor, role, projectId, "return", lotId,
+            input, key, version), token), true, true);
+
+    [HttpPost("normal-repair-lots/{lotId:guid}/dispatches")]
+    [ProducesResponseType<NormalGroupDispatchReceipt>(201)]
+    public Task<IActionResult> DispatchLot(Guid projectId, Guid lotId, LotDispatch input, CancellationToken token)
+        => Invoke((actor, role, key, version) => service.LotAsync(new(actor, role, projectId, "dispatch", lotId,
+            input, key, version), token), true, true);
+
+    [HttpGet("measurement-batches/{batchId:guid}/normal-reconciliation")]
+    [ProducesResponseType<LotPreview>(200)]
+    public Task<IActionResult> ReconcileLot(Guid projectId, Guid batchId, CancellationToken token)
+        => Invoke((actor, role, key, version) => service.LotAsync(new(actor, role, projectId, "reconcile", null,
+            batchId, key, version), token), false, false);
+
     [HttpGet("normal-dispatch-groups")]
     [ProducesResponseType<NormalGroupPageFact>(200)]
     public Task<IActionResult> List(Guid projectId, CancellationToken token, [FromQuery] Guid? afterGroupId = null, [FromQuery] int limit = 20)
@@ -75,7 +136,13 @@ public sealed class NormalDispatchController(INormalDispatchService service) : C
             version = etag[1..^1];
         }
         var result = await apply(actor, role, key ?? "", version);
-        if (result.Status >= 400) return Error(result.Status, result.Code ?? "validation_error");
+        if (result.Status >= 400)
+        {
+            var response = Error(result.Status, result.Code ?? "validation_error");
+            if (response.Value is ProblemDetails problem && result.Value is LotProblem[] reasons)
+                problem.Extensions["blockingReasons"] = reasons;
+            return response;
+        }
         if (result.Version is not null) Response.Headers.ETag = $"\"{result.Version}\"";
         if (result.Replayed) Response.Headers["Idempotency-Replayed"] = "true";
         return StatusCode(result.Status, result.Value);

@@ -22,7 +22,8 @@ namespace RoadGuardSystem.Repositories.Implementations.Inspections;
 
 public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext db, IdempotencyOperationService receipts,
     TimeProvider clock, IOfflineFieldAdmissionValidator? offlineAdmission = null,
-    IOfflineEvidenceAdmissionValidator? evidenceAdmission = null) : IFieldInspectionWorkflowRepository
+    IOfflineEvidenceAdmissionValidator? evidenceAdmission = null,
+    Microsoft.Extensions.Configuration.IConfiguration? policyConfiguration = null) : IFieldInspectionWorkflowRepository
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed class Denied(int status, string code) : Exception { public FieldWorkflowResultFact Result { get; } = new(status, code); }
@@ -317,10 +318,12 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
         var assignment = await CurrentAssignmentAsync(task.Id, token);
         var start = await db.Set<FieldTaskStartOrigin>().AsNoTracking().Where(x => x.TaskId == task.Id).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(token);
         var latest = await db.Set<FieldInspectionSubmission>().AsNoTracking().Where(x => x.TaskId == task.Id).OrderByDescending(x => x.Revision).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(token);
+        var policyIntent = await db.Set<RoadGuardSystem.BusinessObjects.Repairs.FieldPolicyTaskIntent>().AsNoTracking()
+            .SingleOrDefaultAsync(x => x.TaskId == task.Id && x.ProjectId == task.ProjectId, token);
         return new(task.Id, task.ProjectId, task.DefectId, task.SurveyId, task.SourceKind, task.RoadSectionVersionId, task.SegmentSetId, task.LayoutRevisionId,
             task.SlabId, task.Purpose.ToString(), task.TaskMode, task.Status.ToString(), assignment?.Id, assignment?.AssignedToUserId,
             Convert.ToBase64String(task.RowVersion), start, latest, task.MapPublicationId, task.CrsProfileRevisionId, task.RequiredMeasurementType, task.MeasurementScope, task.Instructions, task.DueAt,
-            TaskCode: includeTaskCode ? task.TaskCode : null, FieldDiscoveryId: task.FieldDiscoveryId);
+            TaskCode: includeTaskCode ? task.TaskCode : null, FieldDiscoveryId: task.FieldDiscoveryId, MeasurementExecutionMode: policyIntent?.Mode, PolicySetRevisionId: policyIntent?.PolicySetId);
     }
     private async Task<FieldSubmissionViewFact> SubmissionViewAsync(FieldInspectionSubmission row, CancellationToken token,
         bool includeCurrent = false, bool includeLocationComparison = false)

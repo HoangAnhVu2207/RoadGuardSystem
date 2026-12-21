@@ -27,6 +27,7 @@ public sealed partial class FieldDiscoveryRepository
 
     public async Task<OfflinePointEffect> ApplyInTransactionAsync(OfflinePointCoreCommand command, CancellationToken token)
     {
+        if (command.Operation.SchemaVersion == 4) return await ApplyPolicyInTransactionAsync(command, token);
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Point sync shares the admitted item transaction.");
         var operation = command.Operation;
         var validator = new OfflineAdmissionValidator(db, clock);

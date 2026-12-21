@@ -11,7 +11,9 @@ public sealed record DefectGroupMembersInput(IReadOnlyList<DefectGroupMemberInpu
 public sealed record DefectGroupReasonInput(string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record MeasurementBatchInput(Guid AssignedToUserId, DateTimeOffset DueAt,
-    string? Instructions, IReadOnlyList<MeasurementBatchPointInput> Items, Guid? ParentBatchId = null);
+    string? Instructions, IReadOnlyList<MeasurementBatchPointInput> Items, Guid? ParentBatchId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? MeasurementExecutionMode = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? PolicySetRevisionId = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record MeasurementBatchPointInput(Guid DefectId, string DefectVersion, Guid? SurveyId,
     string SourceKind, Guid RouteVersionId, Guid? SegmentSetId, Guid? LayoutRevisionId, string? SlabId,
@@ -41,7 +43,9 @@ public sealed record MeasurementBatchProgressDto(int AssignedCount, int Submitte
     int PmConfirmedCount, int ReworkCount, int CompletedCount, int CancelledCount);
 public sealed record MeasurementBatchTaskDto(Guid Id, Guid DefectId, Guid FieldTaskId, string DefectVersionAtDispatch,
     string Status, byte RequiredMeasurementType, string MeasurementScope, string? Instructions, string Version,
-    string Purpose, string SourceKind, Guid? FieldDiscoveryId, Guid? AssignedToUserId, string FieldTaskPath, string DefectPath);
+    string Purpose, string SourceKind, Guid? FieldDiscoveryId, Guid? AssignedToUserId, string FieldTaskPath, string DefectPath,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MeasurementExecutionMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PolicySetRevisionId = null);
 public sealed record DefectGroupPageDto(IReadOnlyList<DefectGroupViewDto> Items, Guid? NextCursor);
 public sealed record MeasurementBatchPageDto(IReadOnlyList<MeasurementBatchViewDto> Items, Guid? NextCursor);
 public sealed record DefectGroupHistoryDto(Guid Id, Guid GroupId, Guid? BatchId, Guid ActorId, string Action,

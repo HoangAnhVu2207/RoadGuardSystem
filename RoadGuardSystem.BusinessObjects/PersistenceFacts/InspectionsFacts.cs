@@ -60,7 +60,9 @@ public sealed record FieldTaskCreateInputFact(Guid DefectId, string DefectVersio
     Guid RouteVersionId, Guid? SegmentSetId, Guid? LayoutRevisionId, string? SlabId, string Purpose,
     byte RequiredMeasurementType, string MeasurementScope, string? Instructions, Guid AssignedToUserId,
     DateTimeOffset DueAt, Guid? MapPublicationId = null, Guid? CrsProfileRevisionId = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? FieldDiscoveryId = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? FieldDiscoveryId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? MeasurementExecutionMode = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? PolicySetRevisionId = null);
 
 public sealed record FieldTaskViewFact(Guid Id, Guid ProjectId, Guid DefectId, Guid? SurveyId, string SourceKind,
     Guid RouteVersionId, Guid? SegmentSetId, Guid? LayoutRevisionId, string? SlabId, string Purpose,
@@ -69,7 +71,9 @@ public sealed record FieldTaskViewFact(Guid Id, Guid ProjectId, Guid DefectId, G
     byte RequiredMeasurementType = 0, string? MeasurementScope = null, string? Instructions = null, DateTimeOffset? DueAt = null,
     CrewRepairContextFact? RepairContext = null, DefectTargetPointFact? DefectTarget = null, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? TaskCode = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? FieldDiscoveryId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldTaskLocationReferencesFact? LocationReferences = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldTaskLocationReferencesFact? LocationReferences = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MeasurementExecutionMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PolicySetRevisionId = null);
 
 public sealed record DefectTargetPointFact(double Longitude, double Latitude);
 

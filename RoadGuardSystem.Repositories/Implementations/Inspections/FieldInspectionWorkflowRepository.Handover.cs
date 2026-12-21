@@ -15,6 +15,10 @@ public sealed partial class FieldInspectionWorkflowRepository
             x.ParentTaskId == task && x.State != "RECORDED" && x.State != "ASSESSED" && x.State != "CONFIRMED" &&
                 x.State != "NORMAL_REQUIRED" && x.State != "SOURCE_REJECTED", token))
             Deny(409, "field_point_work_pending");
+        if (await db.Set<RoadGuardSystem.BusinessObjects.Repairs.FieldPolicyPointExecution>().AnyAsync(x =>
+            x.ParentTaskId == task && x.StartOriginId != null && x.State != "CONFIRMED" &&
+            x.State != "NORMAL_REQUIRED" && x.State != "SOURCE_REJECTED", token))
+            Deny(409, "field_point_work_pending");
     }
     private async Task<object> HandoverFactsAsync(FieldInspectionTask task, FieldTaskActionInputFact? action, CancellationToken token, bool optional = false)
     {

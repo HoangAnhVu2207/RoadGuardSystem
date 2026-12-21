@@ -3,7 +3,9 @@ using System.Text.Json.Serialization;
 namespace RoadGuardSystem.DTOs.Inspections;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record FieldRepairPointCreateDto(Guid ClientObservationId, Guid AssignmentId);
+public sealed record FieldRepairPointCreateDto(Guid ClientObservationId, Guid AssignmentId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? FlowVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SubjectKind = null);
 public sealed record FieldRepairPointViewDto(Guid Id, Guid ProjectId, Guid ParentTaskId, Guid AssignmentId,
     Guid CrewId, int FlowVersion, string State, string SourceState, Guid? DefectId, string Version,
     DateTimeOffset CreatedAt, Guid? LatestAssessmentId, Guid? LatestSubmissionId,

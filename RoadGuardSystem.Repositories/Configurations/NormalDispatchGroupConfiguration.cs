@@ -9,7 +9,13 @@ public sealed class NormalGroupingContextConfiguration : IEntityTypeConfiguratio
 {
     public void Configure(EntityTypeBuilder<NormalGroupingContext> builder)
     {
-        builder.ToTable("NormalGroupingContexts", t => t.HasTrigger("TR_NormalGroupingContexts_Immutable"));
+        builder.ToTable("NormalGroupingContexts", t =>
+        {
+            t.HasTrigger("TR_NormalGroupingContexts_Immutable");
+            t.HasCheckConstraint("CK_NormalGroupingContext_Source", "([SourceSubmissionId] IS NOT NULL AND [MeasuredSourceId] IS NULL AND [MeasuredSourceVersion] IS NULL) OR ([SourceSubmissionId] IS NULL AND [MeasuredSourceId] IS NOT NULL AND [MeasuredSourceVersion] IS NOT NULL)");
+        });
+        builder.Property(x => x.MeasuredSourceVersion).HasMaxLength(24).IsUnicode(false);
+        builder.HasOne<FieldPolicyNormalReferral>().WithMany().HasForeignKey(x => x.MeasuredSourceId).OnDelete(DeleteBehavior.Restrict);
         builder.HasKey(x => x.Id); builder.Property(x => x.Id).ValueGeneratedNever();
         builder.HasAlternateKey(x => new { x.Id, x.ProjectId, x.ItemId, x.PackageId, x.DefectId });
         builder.HasIndex(x => new { x.ItemId, x.Revision }).IsUnique();

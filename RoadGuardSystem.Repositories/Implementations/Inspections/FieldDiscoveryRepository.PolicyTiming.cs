@@ -1,0 +1,62 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using RoadGuardSystem.BusinessObjects.Inspections;
+using RoadGuardSystem.BusinessObjects.Offline;
+using RoadGuardSystem.BusinessObjects.Repairs;
+using RoadGuardSystem.Repositories.Inspections;
+using RoadGuardSystem.Repositories.Offline;
+
+namespace RoadGuardSystem.Repositories.Implementations.Inspections;
+
+public sealed partial class FieldDiscoveryRepository
+{
+    private async Task<OfflineOperationBinding?> PolicyPointExecutionBindingAsync(FieldPolicyPointExecution point, Guid? origin, string kind,
+        CancellationToken token)
+    {
+        if (!origin.HasValue) return null;
+        return await (from binding in db.Set<OfflineOperationBinding>().AsNoTracking()
+                      join entry in db.Set<FieldPolicyPointEntry>().AsNoTracking() on binding.EffectId equals entry.Id
+                      where binding.ProjectId == point.ProjectId && entry.ProjectId == point.ProjectId &&
+                          binding.OriginId == origin && entry.OriginId == origin && entry.PointId == point.Id && binding.Kind == kind &&
+                          entry.Kind == (kind == "POINT_START" ? "START" : "FINISH") &&
+                          binding.TaskId == point.ParentTaskId && binding.AssignmentId == point.AssignmentId &&
+                          binding.OriginalActorId == point.CrewId && entry.ActorId == point.CrewId && entry.ContentHash == binding.CorePayloadHash
+                      select binding).SingleOrDefaultAsync(token);
+    }
+
+    private async Task PolicyPointOfflineAcceptanceAsync(FieldPolicyPointExecution point, FastTrackOfflineAcceptance? acceptance, string reason,
+        CancellationToken token)
+    {
+        var start = await PolicyPointExecutionBindingAsync(point, point.StartOriginId, "POINT_START", token);
+        var finish = await PolicyPointExecutionBindingAsync(point, point.FinishOriginId, "POINT_FINISH", token);
+        if (start is null && finish is null)
+        {
+            if (acceptance is not null) Deny(400, "point_offline_acceptance_not_applicable");
+            return;
+        }
+        if (start is null || finish is null || start.SourceDeviceRegistrationId != finish.SourceDeviceRegistrationId) Deny(409, "point_mixed_transport_not_supported");
+        if (acceptance is null || !acceptance.IsValid("ACCEPT", reason)) Deny(409, "point_offline_acceptance_required");
+        var claimedStart = JsonSerializer.Deserialize<OfflineOperationData>(start.EnvelopeJson, Json)?.Point;
+        var claimedFinish = JsonSerializer.Deserialize<OfflineOperationData>(finish.EnvelopeJson, Json)?.Point;
+        if (claimedStart?.PointId != point.Id || claimedFinish?.PointId != point.Id ||
+            claimedStart.OccurredAt is not DateTimeOffset from || claimedFinish.OccurredAt is not DateTimeOffset to ||
+            point.OriginalStartedAt is not DateTimeOffset root || point.WindowExpiresAt is not DateTimeOffset expiry ||
+            point.StartedAt is not DateTimeOffset startReceived || point.FinishedAt is not DateTimeOffset finishReceived)
+            Deny(409, "point_offline_time_bounds_unavailable");
+        var reconciliation = FastTrackTimeReconciler.EvaluateFacts(point.OriginalStartedAt, point.WindowExpiresAt,
+            new(RepairTimeProvenance.Uncertain, null, point.StartedAt!.Value, claimedStart!.OccurredAt!.Value),
+            new(RepairTimeProvenance.Uncertain, null, point.FinishedAt!.Value, claimedFinish!.OccurredAt!.Value), true);
+        if (reconciliation.Status is not ("ADMISSIONS_IN_WINDOW" or "FINISH_RECEIVED_AFTER_WINDOW"))
+            Deny(409, "point_offline_time_bounds_unavailable");
+        if (reconciliation.Status == "FINISH_RECEIVED_AFTER_WINDOW" && acceptance!.Basis != FastTrackOfflineAcceptance.ReconciledPolicy)
+            Deny(409, "point_offline_timing_exception_required");
+        var ids = new[] { start.Id, finish.Id };
+        var committed = await (from result in db.Set<OfflineOperationResult>().AsNoTracking()
+                               join admission in db.Set<OfflineOperationAdmission>().AsNoTracking() on result.AdmissionId equals admission.Id
+                               where ids.Contains(admission.BindingId) && admission.ProjectId == point.ProjectId &&
+                                   result.ProjectId == point.ProjectId && result.DurableAck
+                               select admission.BindingId).Distinct().CountAsync(token);
+        if (committed != 2) Deny(409, "point_offline_receipt_required");
+    }
+
+}

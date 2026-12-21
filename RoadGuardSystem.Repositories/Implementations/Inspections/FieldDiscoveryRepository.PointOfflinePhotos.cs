@@ -53,6 +53,10 @@ public sealed partial class FieldDiscoveryRepository
         var id = payload?.PointId ?? Guid.Empty;
         var established = await Points.AsNoTracking().AnyAsync(x => x.Id == id && x.ProjectId == row.Capture.ProjectId &&
             x.ParentTaskId == row.Binding.TaskId && x.ParentAssignmentId == row.Binding.AssignmentId && x.CrewId == row.Binding.OriginalActorId, token);
+        if (!established)
+            established = await PolicyPoints.AsNoTracking().AnyAsync(x => x.Id == id && x.ProjectId == row.Capture.ProjectId &&
+                x.ParentTaskId == row.Binding.TaskId && x.AssignmentId == row.Binding.AssignmentId &&
+                x.CrewId == row.Binding.OriginalActorId, token);
         return new(row.Capture.ProjectId, id, row.Binding.OriginalActorId, row.Capture.Purpose, established);
     }
 

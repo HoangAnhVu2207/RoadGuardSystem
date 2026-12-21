@@ -29,6 +29,8 @@ public sealed partial class OfflineAdmissionValidator
         FieldAdmissionContext admission, bool committedCaptureContinuation, CancellationToken token)
     {
         RequireTransaction();
+        if (operation.SchemaVersion == 4)
+            return await ValidatePolicyPointCoreAsync(operation, projectId, admission, committedCaptureContinuation, token);
         if (operation.SchemaVersion != OfflineFieldPointProtocol.Version || operation.Point is not { } point ||
             operation.Repair is not null || operation.FieldAction is not null || operation.FieldStart is not null ||
             operation.FieldSubmission is not null || operation.TimeObservation is not null)
@@ -89,7 +91,7 @@ public sealed partial class OfflineAdmissionValidator
             x.Id == capture.BindingId && x.ProjectId == capture.ProjectId, token);
         var originalOperation = JsonSerializer.Deserialize<OfflineOperationData>(original.EnvelopeJson, Json);
         var payload = originalOperation?.Point;
-        if (payload is null || originalOperation!.SourceDeviceId != operation.SourceDeviceId || payload.PointId != operation.Point.PointId || original.TaskId != operation.TaskId ||
+        if (payload is null || originalOperation!.SchemaVersion != operation.SchemaVersion || originalOperation.SourceDeviceId != operation.SourceDeviceId || payload.PointId != operation.Point.PointId || original.TaskId != operation.TaskId ||
             original.AssignmentId != operation.AssignmentId || original.OriginalActorId != operation.OriginalActorId)
             throw new OfflineAdmissionRejectedException(403, "evidence_access_forbidden");
         var from = payload.Captures.SingleOrDefault(x => x.CaptureOriginId == capture.CaptureOriginId);

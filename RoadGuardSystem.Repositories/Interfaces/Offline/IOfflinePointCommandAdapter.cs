@@ -3,7 +3,7 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 namespace RoadGuardSystem.Repositories.Offline;
 
 public sealed record OfflinePointSnapshotQuery(Guid ProjectId, Guid TaskId, Guid AssignmentId, Guid ActorId,
-    Guid DeviceRegistrationId, Guid SnapshotId, DateTimeOffset IssuedAt);
+    Guid DeviceRegistrationId, Guid SnapshotId, DateTimeOffset IssuedAt, int ProtocolVersion = 3);
 public sealed record OfflinePointCoreCommand(OfflineOperationData Operation, Guid ProjectId, Guid CallerId,
     UserRoleCode CallerRole, OfflineFieldAdmissionFacts Admission, string ExpectedVersion);
 public sealed record OfflinePointEffect(int Status, string? Code, Guid? EffectId, Guid? CanonicalOriginId,

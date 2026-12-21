@@ -34,6 +34,14 @@ public sealed class H6FieldNotificationSourceAdapter(RoadGuardDbContext db) : IH
                 AssignedProjectId = point.ProjectId,
                 AssignedUserId = point.CrewId,
                 ProjectAuthorityVerified = false
+            })).Concat(db.Set<FieldPolicyPointExecution>().Select(point => new H6SourceScope
+            {
+                SourceKind = "FieldRepairPoint",
+                SourceId = point.Id,
+                ProjectId = point.ProjectId,
+                AssignedProjectId = point.ProjectId,
+                AssignedUserId = point.CrewId,
+                ProjectAuthorityVerified = false
             })).Concat(db.Set<FieldDiscovery>().Select(source => new H6SourceScope
             {
                 SourceKind = "FieldObservation",
@@ -107,7 +115,24 @@ public sealed class H6FieldNotificationSourceAdapter(RoadGuardDbContext db) : IH
         var point = await db.Set<FieldRepairPoint>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == source.SourceId && x.ProjectId == source.ProjectId, token);
         var entry = await db.Set<FieldRepairPointEntry>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == source.EventId &&
             x.PointId == source.SourceId && x.ProjectId == source.ProjectId && x.Kind == kind && x.RecordedAt == source.OccurredAtUtc, token);
-        if (point is null || entry is null || (kind is "SUBMISSION" or "INCIDENT" && entry.ActorId != point.CrewId) ||
+        if (point is null)
+        {
+            var policy = await db.Set<FieldPolicyPointExecution>().AsNoTracking().SingleOrDefaultAsync(x =>
+                x.Id == source.SourceId && x.ProjectId == source.ProjectId, token);
+            var effect = await db.Set<FieldPolicyPointEntry>().AsNoTracking().SingleOrDefaultAsync(x =>
+                x.Id == source.EventId && x.PointId == source.SourceId && x.ProjectId == source.ProjectId &&
+                (x.Kind == kind || kind == "SUBMISSION" && x.Kind == "NORMAL_REFERRAL") && x.RecordedAt == source.OccurredAtUtc, token);
+            if (policy is null || effect is null || kind is "SUBMISSION" or "INCIDENT" && effect.ActorId != policy.CrewId ||
+                (kind is "SUPPLEMENT_REQUIRED" or "RESULT_REJECTED" or "DISPOSITION" or "STOP_ORDER"
+                    ? source.ResponsibleUserId != policy.CrewId : source.ResponsibleUserId is not null) ||
+                kind == "CONFIRMED" && (policy.State != "CONFIRMED" || policy.ConfirmedAt != effect.RecordedAt))
+                return new("REJECTED", "notification_source_relation_invalid");
+            return new("VERIFIED", TaskId: policy.ParentTaskId, AssignmentId: policy.AssignmentId,
+                ResponsibleUserId: kind is "SUPPLEMENT_REQUIRED" or "RESULT_REJECTED" or "DISPOSITION" or "STOP_ORDER" ? policy.CrewId : null,
+                ResponsibleRole: kind is "SUPPLEMENT_REQUIRED" or "RESULT_REJECTED" or "DISPOSITION" or "STOP_ORDER" ? UserRoleCode.RepairCrew : null,
+                ResponsibleIsSupervisor: kind == "CONFIRMED");
+        }
+        if (entry is null || (kind is "SUBMISSION" or "INCIDENT" && entry.ActorId != point.CrewId) ||
             (kind is "SUPPLEMENT_REQUIRED" or "RESULT_REJECTED" or "DISPOSITION" or "STOP_ORDER" ? source.ResponsibleUserId != point.CrewId : source.ResponsibleUserId is not null) ||
             (kind == "CONFIRMED" && (point.State != "CONFIRMED" || point.ConfirmedAt != entry.RecordedAt || point.ConfirmedBy != entry.ActorId)))
             return new("REJECTED", "notification_source_relation_invalid");

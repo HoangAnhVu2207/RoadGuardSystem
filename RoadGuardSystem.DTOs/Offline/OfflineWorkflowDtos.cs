@@ -12,7 +12,8 @@ public sealed record OfflineDeviceRevokeInput(string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineSnapshotInput(Guid DeviceRegistrationId, Guid TaskId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PrepareFastTrackOffline = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PrepareFieldPoints = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PrepareFieldPoints = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PrepareFieldPolicyPoints = false);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineGrantItemScope(Guid OriginId, string Kind, string CorePayloadHash, string EnvelopeHash,
     Guid TaskId, Guid AssignmentId, Guid SnapshotId, Guid? RepairResourceId = null,

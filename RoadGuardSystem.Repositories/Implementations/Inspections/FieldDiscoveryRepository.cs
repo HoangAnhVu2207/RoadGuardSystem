@@ -17,7 +17,7 @@ using RoadGuardSystem.Repositories.Repairs;
 namespace RoadGuardSystem.Repositories.Implementations.Inspections;
 
 public sealed partial class FieldDiscoveryRepository(RoadGuardDbContext db, IdempotencyOperationService receipts,
-    RepairWorkflowRepository repairs, TimeProvider clock) : IFieldDiscoveryRepository
+    RepairWorkflowRepository repairs, TimeProvider clock, Microsoft.Extensions.Configuration.IConfiguration? policyConfiguration = null) : IFieldDiscoveryRepository
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] States = ["DRAFT", "PENDING_PM", "SUPPLEMENT_REQUIRED", "FAST_TRACK_READY",

@@ -7,6 +7,15 @@ namespace RoadGuardSystem.Services.Inspections;
 
 public interface IFieldRepairPointService
 {
+    Task<RepairWorkflowResult> PublishPolicySetAsync(Guid actor, UserRoleCode role, Guid project,
+        FieldPolicySetPublishInput input, string? key, CancellationToken token);
+    Task<RepairWorkflowResult> ListPolicySetsAsync(Guid actor, UserRoleCode role, Guid project,
+        string? state, string? search, Guid? afterId, int limit, CancellationToken token);
+    Task<RepairWorkflowResult> ReadPolicySetAsync(Guid actor, UserRoleCode role, Guid project, Guid policySetId, CancellationToken token);
+    Task<RepairWorkflowResult> RevokePolicySetAsync(Guid actor, UserRoleCode role, Guid project, Guid policySetId,
+        FieldPolicySetRevokeInput input, string? key, string? etag, CancellationToken token);
+    Task<RepairWorkflowResult> ReadPolicyAsync(Guid actor, UserRoleCode role, Guid project, Guid? parentTaskId,
+        string? state, int limit, string? cursor, CancellationToken token);
     Task<RepairWorkflowResult> CorrectSourceAsync(Guid actor, UserRoleCode role, Guid project, Guid point,
         FieldPointSourceCorrectionInput input, string? key, string? pointEtag, CancellationToken token);
     Task<RepairWorkflowResult> HistoryAsync(Guid actor, UserRoleCode role, Guid project, Guid pointId,

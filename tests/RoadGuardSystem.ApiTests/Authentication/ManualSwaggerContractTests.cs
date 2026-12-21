@@ -859,7 +859,7 @@ public sealed class ManualSwaggerContractTests
             .SelectMany(path => path.Value.EnumerateObject())
             .Where(method => method.Value.TryGetProperty("x-roadguard-api-id", out _))
             .Select(method => method.Value).ToArray();
-        operations.Should().HaveCount(264);
+        operations.Should().HaveCount(280);
         foreach (var operation in operations)
         {
             var id = operation.GetProperty("x-roadguard-api-id").GetString();
@@ -930,8 +930,8 @@ public sealed class ManualSwaggerContractTests
         using var expected = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Contracts", "swagger-source-expectations.json")));
         using var document = await Document();
         var rows = expected.RootElement.EnumerateArray().ToArray();
-        rows.Should().HaveCount(264);
-        rows.Select(x => x.GetProperty("id").GetString()).Distinct().Should().HaveCount(264);
+        rows.Should().HaveCount(280);
+        rows.Select(x => x.GetProperty("id").GetString()).Distinct().Should().HaveCount(280);
         var paths = document.RootElement.GetProperty("paths");
         foreach (var row in rows)
         {
@@ -1129,7 +1129,7 @@ public sealed class ManualSwaggerContractTests
         rows.GroupBy(x => x.GetProperty("owner").GetString()).ToDictionary(x => x.Key!, x => x.Count())
             .Should().BeEquivalentTo(new Dictionary<string, int>
             {
-                ["HUY"] = 148,
+                ["HUY"] = 164,
                 ["ANH"] = 93,
                 ["SHARED_SETUP"] = 19,
                 ["SPECIAL_EXTERNAL_OR_NONMANUAL"] = 4
@@ -1139,8 +1139,8 @@ public sealed class ManualSwaggerContractTests
                 .Where(method => method.Value.TryGetProperty("x-roadguard-api-id", out _))
                 .Select(method => (Route: path.Name, Method: method.Name.ToUpperInvariant(), Id: method.Value.GetProperty("x-roadguard-api-id").GetString()!)))
             .ToArray();
-        live.Should().HaveCount(264);
-        live.Select(x => x.Id).Distinct().Should().HaveCount(264);
+        live.Should().HaveCount(280);
+        live.Select(x => x.Id).Distinct().Should().HaveCount(280);
         live.Select(x => (x.Route, x.Method, x.Id))
             .Should().BeEquivalentTo(rows.Select(x => (Route: x.GetProperty("route").GetString()!, Method: x.GetProperty("method").GetString()!, Id: x.GetProperty("id").GetString()!)));
 

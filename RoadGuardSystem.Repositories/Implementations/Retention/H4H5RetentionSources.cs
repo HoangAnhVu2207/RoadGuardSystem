@@ -22,6 +22,13 @@ internal static class H4H5RetentionSources
           (SELECT e.*,p.ContentHash,p.Kind FOR JSON PATH,WITHOUT_ARRAY_WRAPPER) FactsJson,e.ChecksumSha256 DeclaredChecksum
         FROM FieldRepairPointEvidence e JOIN FieldRepairPointEntries p ON p.Id=e.EntryId AND p.ProjectId=e.ProjectId AND p.PointId=e.PointId
         UNION ALL
+        SELECT e.FileId,p.Id,p.ProjectId,'FIELD_POLICY_POINT_EVIDENCE',
+          (SELECT p.PointId,p.Kind,p.ContentHash,e.* FOR JSON PATH,WITHOUT_ARRAY_WRAPPER),e.Checksum
+        FROM FieldPolicyPointEntries p
+        CROSS APPLY OPENJSON(p.PayloadJson,'$.photos')
+          WITH (FileId uniqueidentifier '$.fileId',Checksum nvarchar(64) '$.checksumSha256',FileVersion nvarchar(24) '$.fileVersion') e
+        WHERE p.Kind IN ('ASSESSMENT','SUBMISSION','INCIDENT')
+        UNION ALL
         SELECT e.FileId,p.Id,p.ProjectId,'FIELD_DISCOVERY_EVIDENCE',
           (SELECT e.*,p.ObservationId,p.ContentHash,p.Kind FOR JSON PATH,WITHOUT_ARRAY_WRAPPER),e.Checksum
         FROM FieldDiscoveryEvidence e JOIN FieldDiscoveryEntries p ON p.Id=e.EntryId

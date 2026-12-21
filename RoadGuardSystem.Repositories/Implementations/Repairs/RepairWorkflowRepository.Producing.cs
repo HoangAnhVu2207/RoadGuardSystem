@@ -1,4 +1,4 @@
-﻿using RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs;
+using RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs;
 using RoadGuardSystem.Repositories.Messaging;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -487,6 +487,13 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
         => ProduceAsync(command.ActorId, command.Role, UserRoleCode.ProjectManager, command.ProjectId, command.Key, PackageCreateOperation, command,
             ct => GuardDefectResource(command.ProjectId, command.Input.DefectId, ct), async ct =>
             {
+                if (await db.Set<NormalRepairLotMember>().AnyAsync(x => x.Reserved && x.DefectId == command.Input.DefectId, ct))
+                    Deny(409, "normal_lot_reserved");
+                return await CreatePackageCore(command, ct);
+            }, cancellationToken);
+
+    private async Task<(Guid Id, ProducingOutcome<RepairPackageFact> Outcome)> CreatePackageCore(RepairPackageCreateCommand command, CancellationToken ct)
+    {
                 var defect = await FreshAnchor(command.ProjectId, command.Input.DefectId, ct);
                 if (VersionOf(defect) != command.ExpectedDefectVersion || command.Input.DefectVersion != command.ExpectedDefectVersion)
                     Deny(409, "concurrency_conflict");
@@ -523,12 +530,19 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                     new { package.ProjectId, package.DefectId, sourceStatus = defect.Status.ToString(), obligations = obligations.Select(row => row.Id) });
                 await db.SaveChangesAsync(ct); var version = VersionOf(package);
                 return (package.Id, new ProducingOutcome<RepairPackageFact>(PackageView(package, version), version));
-            }, cancellationToken);
+    }
 
     public Task<RepairWorkflowResult> ProposeItemAsync(RepairItemProposeCommand command, CancellationToken cancellationToken)
         => ProduceAsync(command.ActorId, command.Role, UserRoleCode.ProjectManager, command.ProjectId, command.Key, ProposeOperation, command,
             ct => GuardPackageResource(command.ProjectId, command.PackageId, ct), async ct =>
             {
+                if (await db.Set<NormalRepairLotMember>().AnyAsync(x => x.Reserved && db.RepairObligations.Any(o => o.Id == command.Input.ObligationId && o.DefectId == x.DefectId), ct))
+                    Deny(409, "normal_lot_reserved");
+                return await ProposeItemCore(command, ct);
+            }, cancellationToken);
+
+    private async Task<(Guid Id, ProducingOutcome<RepairItemFact> Outcome)> ProposeItemCore(RepairItemProposeCommand command, CancellationToken ct)
+    {
                 var package = await LockedPackage(command.PackageId, ct); await FreshAnchor(command.ProjectId, package.DefectId, ct);
                 if (VersionOf(package) != command.ExpectedPackageVersion) Deny(409, "concurrency_conflict");
                 var obligation = package.Obligations.SingleOrDefault(row => row.Id == command.Input.ObligationId);
@@ -541,9 +555,19 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                     .Where(row => row.DefectId == package.DefectId && row.Kind == RepairObligationKind.FormalRepair).ToArrayAsync(ct);
                 var conflict = FormalRepairScopeAdmission.Evaluate(obligation.Scope, formalScopes, obligation.Id);
                 if (conflict is not null) Deny(409, conflict.Code);
+                if (command.Input.MeasuredSource is { } measured)
+                {
+                    if (mode != RepairMode.Normal) Deny(400, "point_measurement_normal_only");
+                    var accepted = await AcceptedPointMeasurementSource.ReadAsync(db, command.ProjectId, package.DefectId, measured, ct);
+                    if (accepted is null || !PointMeasurementCovers(accepted, obligation.Scope))
+                        Deny(409, "accepted_measurement_source_required");
+                }
                 var now = clock.GetUtcNow(); var item = RepairItem.ProposeWithPlan(Guid.NewGuid(), obligation, mode,
                     command.ActorId, command.Role, now, new(command.Input.RepairPlan, command.Input.ChecklistVersion));
                 package.AddItem(item); Touch(package); await db.SaveChangesAsync(ct);
+                if (command.Input.MeasuredSource is { } pin)
+                    db.Add(new FieldPolicyNormalPlanSource(item.Id, command.ProjectId, item.DefectId,
+                        pin.Id, pin.Version, pin.ContentHash, command.ActorId, now));
                 db.Entry(obligation).Property(row => row.CurrentRepairItemId).CurrentValue = item.Id;
                 var source = Lifecycle(item, command.ActorId, command.Role, "PROPOSED", command.Input.Reason, command.ExpectedPackageVersion, now);
                 if (mode == RepairMode.Normal)
@@ -556,17 +580,25 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                     new { item.ObligationId, mode = item.Mode.ToString(), item.ProposalPlanHash, item.ChecklistVersion });
                 await db.SaveChangesAsync(ct); var version = VersionOf(item);
                 return (item.Id, new ProducingOutcome<RepairItemFact>(ItemView(item, version), version));
-            }, cancellationToken);
+    }
 
     public Task<RepairWorkflowResult> ApproveItemAsync(RepairItemApprovalCommand command, CancellationToken cancellationToken)
         => ProduceAsync(command.ActorId, command.Role, UserRoleCode.Supervisor, command.ProjectId, command.Key, ApproveOperation, command,
             ct => GuardItemResource(command.ProjectId, command.PackageId, command.ItemId, ct), async ct =>
             {
+                if (await db.Set<NormalRepairLotMember>().AnyAsync(x => x.Reserved && x.ItemId == command.ItemId, ct))
+                    Deny(409, "normal_lot_reserved");
+                return await ApproveItemCore(command, ct);
+            }, cancellationToken);
+
+    private async Task<(Guid Id, ProducingOutcome<RepairItemFact> Outcome)> ApproveItemCore(RepairItemApprovalCommand command, CancellationToken ct)
+    {
                 var package = await LockedPackage(command.PackageId, ct); await FreshAnchor(package.ProjectId, package.DefectId, ct, command.ItemId);
                 var item = package.Items.Single(row => row.Id == command.ItemId); var obligation = package.Obligations.Single(row => row.Id == item.ObligationId);
                 if (VersionOf(item) != command.ExpectedItemVersion) Deny(409, "concurrency_conflict");
                 if (item.Mode != RepairMode.Normal || item.State != RepairItemState.AwaitingApproval ||
                     obligation.CurrentRepairItemId != item.Id) Deny(409, "invalid_state_transition");
+                await RecheckPointPlanSourceAsync(item, obligation, ct);
                 var now = clock.GetUtcNow(); item.Approve(command.ActorId, command.Role, now); Touch(package);
                 var source = Lifecycle(item, command.ActorId, command.Role, "APPROVED", command.Input.Reason, command.ExpectedItemVersion, now);
                 var deadline = await db.Set<DeadlineClock>().SingleOrDefaultAsync(row => row.TargetId == item.Id &&
@@ -576,7 +608,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                     new { item.ApprovedPlanHash, item.ApprovedBy, item.ApprovedAt });
                 await db.SaveChangesAsync(ct); var version = VersionOf(item);
                 return (source.Id, new ProducingOutcome<RepairItemFact>(ItemView(item, version), version));
-            }, cancellationToken);
+    }
 
     public Task<RepairWorkflowResult> AssignItemAsync(RepairItemAssignCommand command, CancellationToken cancellationToken)
     {
@@ -584,6 +616,8 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
         return ProduceAsync(command.ActorId, command.Role, UserRoleCode.ProjectManager, command.ProjectId, command.Key, AssignOperation, command,
             ct => GuardItemResource(command.ProjectId, command.PackageId, command.ItemId, ct), async ct =>
             {
+                if (await db.Set<NormalRepairLotMember>().AnyAsync(x => x.Reserved && x.ItemId == command.ItemId, ct))
+                    Deny(409, "normal_lot_reserved");
                 var effect = await AssignItemCoreAsync(command, receivedAt, ct);
                 return (effect.Id, new ProducingOutcome<RepairTaskBindingFact>(effect.Value, effect.Version));
             }, cancellationToken);
@@ -595,6 +629,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
         var package = await LockedPackage(command.PackageId, ct); var defect = await FreshAnchor(package.ProjectId, package.DefectId, ct, command.ItemId);
         var item = package.Items.Single(row => row.Id == command.ItemId); var obligation = package.Obligations.Single(row => row.Id == item.ObligationId);
         if (VersionOf(item) != command.ExpectedItemVersion) Deny(409, "concurrency_conflict");
+        await RecheckPointPlanSourceAsync(item, obligation, ct);
         var input = command.Input.Task;
         if (item.State != RepairItemState.ReadyToAssign || item.CurrentBindingId is not null || obligation.CurrentRepairItemId != item.Id)
             Deny(409, "invalid_state_transition");
@@ -627,6 +662,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
         else if (command.Input.PolicyRevisionId is not null) Deny(400, "validation_error");
         var (binding, task, version) = await BindAssignedRepairAsync(package, obligation, item, defect, input,
             policy, command.ActorId, command.Input.Reason, command.ExpectedItemVersion, clock.GetUtcNow(), ct);
+        await AuthorizePointPlanReuseAsync(item, task, command.ActorId, ct);
         var view = new RepairTaskBindingFact(item.Id, obligation.Id, task.Id, binding.AssignmentId, task.TaskMode,
             binding.AuthorizationId, binding.PolicyRevisionId, task.RoadSectionVersionId, task.SegmentSetId,
             task.LayoutRevisionId, task.MapPublicationId, task.CrsProfileRevisionId, task.SlabId, obligation.OriginalCrewFirstStartId);

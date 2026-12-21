@@ -28,7 +28,7 @@ public static class OfflineContractMapping
             new OfflineDeviceRegisterData(value.DeviceId, value.EncryptionPublicKey, value.SigningPublicKey),
         "device-revoke" when input is OfflineDeviceRevokeInput value => new OfflineDeviceRevokeData(value.Reason),
         "snapshot-create" when input is OfflineSnapshotInput value =>
-            new OfflineSnapshotData(value.DeviceRegistrationId, value.TaskId, value.PrepareFastTrackOffline, value.PrepareFieldPoints),
+            new OfflineSnapshotData(value.DeviceRegistrationId, value.TaskId, value.PrepareFastTrackOffline, value.PrepareFieldPoints, value.PrepareFieldPolicyPoints),
         "grant-issue" when input is OfflineHandoverGrantInput value =>
             new OfflineHandoverGrantData(value.PackageId, value.RecipientDeviceRegistrationId,
                 value.Items.Select(item => new OfflineGrantItemData(item.OriginId, item.Kind,

@@ -90,6 +90,10 @@ public sealed class NormalDispatchSqlTests(IdentitySqlServerFixture sql) : IClas
         var downgrade = await Assert.ThrowsAsync<SqlException>(() => db.Database.GetService<IMigrator>()
             .MigrateAsync("20261219212317_FieldPointGrantCapabilities"));
         Assert.Equal(53322, downgrade.Number);
+        // EF commits eligible empty later migrations before the populated legacy guard stops downgrade.
+        // Restore the current schema before exercising the current runtime; the guarded group remains intact.
+        Assert.Equal(2, await db.Set<NormalDispatchGroupMember>().CountAsync(x => x.GroupId == group.Id));
+        await db.Database.MigrateAsync();
         var taskCount = await db.FieldInspectionTasks.CountAsync();
         var dispatch = new NormalGroupDispatchInput(source.Crew, [await Assignment(db, source, first), await Assignment(db, second, other)]);
         var dispatchKey = Guid.NewGuid().ToString();

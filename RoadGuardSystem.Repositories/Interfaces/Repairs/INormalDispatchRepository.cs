@@ -5,8 +5,11 @@ using RoadGuardSystem.BusinessObjects.Repairs;
 namespace RoadGuardSystem.Repositories.Repairs;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record PointMeasuredSource(string Kind, Guid Id, string Version, string ContentHash);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record NormalGroupingContextInput(Guid? ExpectedLatestContextId, Guid SourceSubmissionId, string SourceHash,
-    string RoadPart, string MethodCode, bool IsUrgent, string Reason);
+    string RoadPart, string MethodCode, bool IsUrgent, string Reason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PointMeasuredSource? MeasuredSource = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record NormalGroupSelection(Guid ItemId, Guid ContextId, string ItemVersion);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -32,6 +35,7 @@ public sealed record NormalGroupDispatchProgress(Guid IntentId, Guid GroupId, st
 
 public interface INormalDispatchRepository
 {
+    Task<RepairWorkflowResult> LotAsync(LotCommand command, CancellationToken token);
     Task<RepairWorkflowResult> ListAsync(Guid actor, UserRoleCode role, Guid project, Guid? afterGroupId, int limit, CancellationToken token);
     Task<RepairWorkflowResult> CandidatesAsync(Guid actor, UserRoleCode role, Guid project, CancellationToken token);
     Task<RepairWorkflowResult> ContextAsync(Guid actor, UserRoleCode role, Guid project, Guid packageId, Guid itemId,

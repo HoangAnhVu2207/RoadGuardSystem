@@ -44,6 +44,19 @@ public sealed partial class ReportingRepository
                 "FIELD_POINT_SOURCE." + entry.Kind, new("FieldDiscovery", entry.ObservationId, entry.ContentHash),
                 "Point source event recorded independently from repair result review.", entry.ActorId)));
         }
+        var policyPoints = db.Set<FieldPolicyPointExecution>().AsNoTracking().Where(x => x.ProjectId == project &&
+            (role == UserRoleCode.ProjectManager || x.State == "CONFIRMED") &&
+            (x.SubjectKind == FieldPolicyPointRules.AssignedDefect ||
+                db.Set<FieldDiscovery>().Any(source => source.Id == x.SourceId && source.ProjectId == project && source.State != "DRAFT")));
+        var policyEntries = await (from entry in db.Set<FieldPolicyPointEntry>().AsNoTracking()
+                                   join point in policyPoints on entry.PointId equals point.Id
+                                   where entry.ProjectId == project && (role == UserRoleCode.ProjectManager || entry.Kind == "CONFIRMED") &&
+                                       (filters.From == null || entry.RecordedAt >= filters.From) &&
+                                       (filters.To == null || entry.RecordedAt < filters.To)
+                                   select entry).ToArrayAsync(token);
+        extra.AddRange(policyEntries.Select(entry => new ReportingTimelineItemFact(entry.Id, entry.RecordedAt, null,
+            "FIELD_POINT." + entry.Kind, new("FieldRepairPoint", entry.PointId, entry.ContentHash),
+            "Policy point event; original measurement/source and execution remain separately auditable.", entry.ActorId)));
         var groups = db.Set<NormalDispatchGroup>().AsNoTracking().Where(x => x.ProjectId == project);
         var groupAudits = await db.AuditLogs.AsNoTracking().Where(x => x.EntityType == "NormalDispatchGroup" &&
             groups.Any(g => g.Id == x.EntityId) && (filters.From == null || x.OccurredAtUtc >= filters.From) &&

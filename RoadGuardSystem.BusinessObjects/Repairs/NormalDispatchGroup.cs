@@ -3,9 +3,11 @@ namespace RoadGuardSystem.BusinessObjects.Repairs;
 // Coordination metadata attested by SUP against a specific approved plan and accepted FIELD source.
 // It neither changes the plan nor replaces the source measurement.
 public sealed record NormalGroupingContext(Guid Id, Guid ProjectId, Guid PackageId, Guid ItemId, Guid DefectId,
-    long Revision, Guid PhysicalRoadId, Guid RouteVersionId, Guid SourceSubmissionId, string SourceHash,
+    long Revision, Guid PhysicalRoadId, Guid RouteVersionId, Guid? SourceSubmissionId, string SourceHash,
     decimal ChainageMeters, string RoadPart, string MethodCode, string ApprovedPlanHash, bool IsUrgent,
-    Guid DeclaredBy, DateTimeOffset DeclaredAt);
+    Guid DeclaredBy, DateTimeOffset DeclaredAt,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? MeasuredSourceId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? MeasuredSourceVersion = null);
 
 public sealed class NormalDispatchGroup
 {

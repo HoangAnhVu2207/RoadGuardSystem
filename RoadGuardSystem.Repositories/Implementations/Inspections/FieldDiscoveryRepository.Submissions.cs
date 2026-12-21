@@ -24,7 +24,8 @@ public sealed partial class FieldDiscoveryRepository
             {
                 // Point flow owns its assessment/execution/evidence. The legacy command creates a child task.
                 // Reject before origin replay as well: a point may never enter that different workflow.
-                if (await db.Set<FieldRepairPoint>().AnyAsync(x => x.Id == observation && x.ProjectId == project, ct))
+                if (await db.Set<FieldRepairPoint>().AnyAsync(x => x.Id == observation && x.ProjectId == project, ct) ||
+                    await PolicyPoints.AnyAsync(x => x.Id == observation && x.ProjectId == project, ct))
                     Deny(409, "field_point_requires_point_workflow");
                 var hash = RoadCoverageResolver.Hash(new { kind = "SUBMISSION", actor, observation, input });
                 if (await OriginAsync(project, input.OriginId, hash, ct) is { } original) return original;
@@ -101,7 +102,8 @@ public sealed partial class FieldDiscoveryRepository
                         $"SELECT * FROM [Defects] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={defectId}")
                         .AsNoTracking().SingleOrDefaultAsync(x => x.ProjectId == project, ct);
                     if (defect is null) Deny(404, "not_found");
-                    var isPoint = await Points.AnyAsync(x => x.ProjectId == project && x.Id == observation, ct);
+                    var isPoint = await Points.AnyAsync(x => x.ProjectId == project && x.Id == observation, ct) ||
+                        await PolicyPoints.AnyAsync(x => x.ProjectId == project && x.Id == observation, ct);
                     if (isPoint && string.IsNullOrWhiteSpace(input.DefectVersion)) Deny(428, "target_version_required");
                     if (input.DefectVersion is { } expected)
                     {
@@ -125,6 +127,16 @@ public sealed partial class FieldDiscoveryRepository
                         {
                             var native = await VerifiedNativePointPhotoAsync(sourcePoint, photo.FileId, FieldPointEvidencePurpose.Before, ct);
                             if (native is not null && native.Checksum == photo.Checksum && native.Version == photo.Version) { hasBeforePhoto = true; break; }
+                        }
+                    }
+                    if (!hasBeforePhoto && await PolicyPoints.AsNoTracking().SingleOrDefaultAsync(x => x.Id == observation && x.ProjectId == project, ct) is { } policySource)
+                    {
+                        var retained = await db.Set<FieldDiscoveryEvidence>().AsNoTracking().Where(x => x.EntryId == submission.Id).ToArrayAsync(ct);
+                        foreach (var photo in retained)
+                        {
+                            var native = await VerifiedPolicyNativePhotoAsync(policySource, photo.FileId, FieldPointEvidencePurpose.Before, ct);
+                            if (native is not null && native.Checksum == photo.Checksum && native.Version == photo.Version)
+                            { hasBeforePhoto = true; break; }
                         }
                     }
                     if (!hasBeforePhoto) Deny(409, "field_observation_before_photo_required");

@@ -137,7 +137,11 @@ public sealed partial class FieldInspectionWorkflowRepository
         var target = await DefectTargetAsync(db, task, token);
         var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId, c.Admission.CallerId, now,
             null, FieldInspectionAssignmentStatus.Active, null, target?.Longitude, target?.Latitude);
-        db.AddRange(task, assignment); Emit(c, task, assignment, "ASSIGNED", "FIELD measurement assignment", now);
+        db.AddRange(task, assignment);
+        if (input.MeasurementExecutionMode is { } mode)
+            db.Add(RoadGuardSystem.BusinessObjects.Repairs.FieldPolicyTaskIntent.Create(task.Id, c.ProjectId,
+                mode, input.PolicySetRevisionId, now));
+        Emit(c, task, assignment, "ASSIGNED", "FIELD measurement assignment", now);
         return new(201, Value: task);
     }
     private async Task<FieldInspectionTask> PrepareCreateAsync(FieldWorkflowCommand c, DateTimeOffset receivedAt, CancellationToken token)
@@ -149,6 +153,10 @@ public sealed partial class FieldInspectionWorkflowRepository
         if (defect is null || defect.ProjectId != c.ProjectId) Deny(404, "not_found");
         if (defect.Status != DefectStatus.Open || defect.RoadSectionVersionId != input.RouteVersionId) Deny(409, "source_not_ready");
         if (input.DefectVersion != Convert.ToBase64String(db.Entry(defect).Property<byte[]>("RowVersion").CurrentValue!)) Deny(409, "concurrency_conflict");
+        var policyError = await FieldPolicyAssignmentAdmission.ValidateAsync(db, c.ProjectId, defect.DefectTypeCode,
+            input, clock.GetUtcNow(), policyConfiguration is not null &&
+            Microsoft.Extensions.Configuration.ConfigurationBinder.GetValue<bool>(policyConfiguration, FieldPolicyAssignmentAdmission.FeatureKey), token);
+        if (policyError is not null) Deny(policyError == "feature_disabled" ? 404 : 409, policyError);
         await ValidateSourceAsync(c.ProjectId, input, defect.SourceAIDetectionId, token);
         await ValidatePinsAsync(c.ProjectId, input, token);
         await GuardCrewAsync(c.ProjectId, input.AssignedToUserId, token);

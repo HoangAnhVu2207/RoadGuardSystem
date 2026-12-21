@@ -53,7 +53,7 @@ public sealed partial class OfflineWorkflowRepository
                 var snapshotJson = await db.Set<OfflineTaskSnapshot>().AsNoTracking().Where(x => x.Id == operation.SnapshotId && x.ProjectId == command.ProjectId)
                     .Select(x => x.SnapshotJson).SingleAsync(token);
                 using var snapshot = JsonDocument.Parse(snapshotJson);
-                var point = snapshot.RootElement.GetProperty(OfflineFieldPointProtocol.SnapshotProperty).GetProperty("points")
+                var point = snapshot.RootElement.GetProperty(operation.SchemaVersion == 4 ? OfflineFieldPolicyPointProtocol.SnapshotProperty : OfflineFieldPointProtocol.SnapshotProperty).GetProperty("points")
                     .EnumerateArray().SingleOrDefault(x => x.GetProperty("id").GetGuid() == operation.Point.PointId);
                 expected = point.ValueKind == JsonValueKind.Object ? point.GetProperty("version").GetString() : null;
             }

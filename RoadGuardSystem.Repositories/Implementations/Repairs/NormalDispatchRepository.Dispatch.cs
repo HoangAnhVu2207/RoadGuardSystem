@@ -13,6 +13,12 @@ public sealed partial class NormalDispatchRepository
         => Write(actor, role, UserRoleCode.ProjectManager, project, "dispatch", key, new { groupId, input, version },
             async ct => { await Group(project, groupId, ct); }, async ct =>
             {
+                if (await Lots.AnyAsync(x => x.GroupId == groupId, ct)) Reject(409, "normal_lot_dispatch_required");
+                return await DispatchCore(actor, role, project, groupId, input, version, ct);
+            }, token);
+
+    private async Task<Saved> DispatchCore(Guid actor, UserRoleCode role, Guid project, Guid groupId, NormalGroupDispatchInput input, string version, CancellationToken ct)
+    {
                 var row = await Group(project, groupId, ct);
                 var view = await View(actor, role, row, ct);
                 if (view.Version != version) Reject(409, "concurrency_conflict");
@@ -48,7 +54,7 @@ public sealed partial class NormalDispatchRepository
                 }
                 Audit(actor, "normal_group_dispatched", groupId, new { intent.Id, intent.CrewId, input.Members }, "Atomic native NORMAL assignments");
                 return new Saved(intent.Id, 201, new NormalGroupDispatchReceipt(intent.Id, groupId, "COMMITTED"), null);
-            }, token);
+    }
 
     private async Task<NormalGroupDispatchIntent> Intent(Guid project, Guid groupId, Guid intent, CancellationToken token)
     {

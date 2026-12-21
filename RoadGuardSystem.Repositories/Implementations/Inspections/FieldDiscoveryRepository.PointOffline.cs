@@ -11,6 +11,8 @@ public sealed partial class FieldDiscoveryRepository : IOfflinePointCommandAdapt
 {
     public async Task<object> ReadAuthorityInTransactionAsync(OfflinePointSnapshotQuery query, CancellationToken token)
     {
+        if (query.ProtocolVersion == 4) return await ReadPolicyAuthorityInTransactionAsync(query, token);
+        if (query.ProtocolVersion != 3) throw new ArgumentException("Unsupported point snapshot version.");
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Point authority requires the snapshot transaction.");
         if (query.SnapshotId == Guid.Empty || !await HasAuthorityAsync(db, query.ActorId, UserRoleCode.RepairCrew,
             query.ProjectId, query.IssuedAt, token)) throw new OfflineAdmissionRejectedException(403, "access_forbidden");

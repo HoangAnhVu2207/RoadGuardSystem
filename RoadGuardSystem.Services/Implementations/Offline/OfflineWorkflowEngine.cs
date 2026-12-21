@@ -63,8 +63,8 @@ public static class OfflineWorkflowEngine
     public static OfflineOperationDescriptor Describe(OfflineOperationInput operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
-        if (operation.SchemaVersion is not (1 or 2 or 3) ||
-            (operation.SchemaVersion == 3) != (operation.Point is not null) || operation.SchemaVersion == 1 && operation.TimeObservation is not null ||
+        if (operation.SchemaVersion is not (1 or 2 or 3 or 4) ||
+            (operation.SchemaVersion is 3 or 4) != (operation.Point is not null) || operation.SchemaVersion == 1 && operation.TimeObservation is not null ||
             operation.OriginId == Guid.Empty || operation.EffectId != operation.OriginId ||
             operation.OriginalActorId == Guid.Empty || operation.SourceDeviceId == Guid.Empty || operation.TaskId == Guid.Empty ||
             operation.AssignmentId == Guid.Empty || operation.SnapshotId == Guid.Empty || operation.Dependencies is null ||
@@ -81,12 +81,17 @@ public static class OfflineWorkflowEngine
         catch (FormatException exception) { throw new ArgumentException("Task version is malformed.", nameof(operation), exception); }
         if (operation.Point is { } point)
         {
-            if (operation.SchemaVersion != OfflineFieldPointProtocol.Version || operation.Repair is not null ||
+            if (operation.SchemaVersion is not (3 or 4) || operation.Repair is not null ||
                 operation.FieldAction is not null || operation.FieldStart is not null || operation.FieldSubmission is not null ||
                 operation.TimeObservation is not null || operation.ClaimedFinishedAt is not null)
                 throw new ArgumentException("V3 points have exactly one matched body; legacy bodies/time observations cannot be mixed.");
-            OfflineFieldPointProtocol.ValidateShape(point, operation.Kind, operation.OriginId, operation.AssignmentId);
-            if (operation.CorePayloadHash != OfflineFieldPointProtocol.CoreHash(operation.TaskId, operation.AssignmentId, operation.OriginalActorId, point))
+            if (operation.SchemaVersion == 4)
+                OfflineFieldPolicyPointProtocol.ValidateShape(point, operation.Kind, operation.OriginId, operation.AssignmentId);
+            else OfflineFieldPointProtocol.ValidateShape(point, operation.Kind, operation.OriginId, operation.AssignmentId);
+            var pointHash = operation.SchemaVersion == 4
+                ? OfflineFieldPolicyPointProtocol.CoreHash(operation.TaskId, operation.AssignmentId, operation.OriginalActorId, point)
+                : OfflineFieldPointProtocol.CoreHash(operation.TaskId, operation.AssignmentId, operation.OriginalActorId, point);
+            if (operation.CorePayloadHash != pointHash)
                 throw new ArgumentException("Point body differs from the signed core hash.");
         }
         else if (operation.Kind is "FIELD_ACCEPT" or "FIELD_START" or "FIELD_SUBMISSION")

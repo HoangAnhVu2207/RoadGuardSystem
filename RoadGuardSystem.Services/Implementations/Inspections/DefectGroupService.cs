@@ -43,7 +43,7 @@ public sealed class DefectGroupService(IDefectGroupRepository repository, IProje
                     point.DefectId, point.DefectVersion, point.SurveyId, point.SourceKind, point.RouteVersionId,
                     point.SegmentSetId, point.LayoutRevisionId, point.SlabId, point.Purpose, point.RequiredMeasurementType,
                     point.MeasurementScope, point.Instructions, point.MapPublicationId, point.CrsProfileRevisionId,
-                    point.FieldDiscoveryId)).ToArray()!, value.ParentBatchId),
+                    point.FieldDiscoveryId)).ToArray()!, value.ParentBatchId, value.MeasurementExecutionMode, value.PolicySetRevisionId),
             null => null,
             _ => throw new ArgumentException("Unsupported group command input.")
         };

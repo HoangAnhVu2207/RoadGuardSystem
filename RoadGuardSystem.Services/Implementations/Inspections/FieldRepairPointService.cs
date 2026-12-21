@@ -10,8 +10,8 @@ using RoadGuardSystem.Services.Inspections;
 
 namespace RoadGuardSystem.Services.Implementations.Inspections;
 
-public sealed class FieldRepairPointService(IFieldRepairPointRepository repository, IProjectScopeGuard scope,
-    IRoutingCursorCodec cursors) : IFieldRepairPointService
+public sealed partial class FieldRepairPointService(IFieldRepairPointRepository repository, IProjectScopeGuard scope,
+    IRoutingCursorCodec cursors, IFieldPolicyPointRepository? policy = null) : IFieldRepairPointService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed record Cursor(int Schema, Guid Actor, UserRoleCode Role, Guid Project,
@@ -39,8 +39,7 @@ public sealed class FieldRepairPointService(IFieldRepairPointRepository reposito
             return Task.FromResult(new RepairWorkflowResult(400, "validation_error"));
         if (role is not (UserRoleCode.ProjectManager or UserRoleCode.RepairCrew))
             return Task.FromResult(new RepairWorkflowResult(403, "access_forbidden"));
-        return repository.ReadPointHistoryAsync(actor, role, project, pointId, afterEntryId,
-            async ct => await scope.AuthorizeAsync(actor, role, project, ct) is not null, token);
+        return HistoryCoreAsync(actor, role, project, pointId, afterEntryId, token);
     }
 
     public async Task<RepairWorkflowResult> ListGrantsAsync(Guid actor, UserRoleCode role, Guid project, Guid task, CancellationToken token)
@@ -67,12 +66,20 @@ public sealed class FieldRepairPointService(IFieldRepairPointRepository reposito
     {
         if (actor == Guid.Empty || project == Guid.Empty || point == Guid.Empty || command.OriginId == Guid.Empty)
             return new(400, "validation_error");
-        if (role != (command.Action is "review" or "confirm" or "dispose" or "stop" ? UserRoleCode.ProjectManager : UserRoleCode.RepairCrew))
+        if (role != (command.Action is "review" or "confirm" or "dispose" or "stop" or "measurement-review" ? UserRoleCode.ProjectManager : UserRoleCode.RepairCrew))
             return new(403, "access_forbidden");
         if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(etag)) return new(428, "precondition_required");
         if (key.Length > 150 || key.Any(c => c is < '!' or > '~' or ',') || !TryVersion(etag, out var version))
             return new(400, "validation_error");
         if (await scope.AuthorizeAsync(actor, role, project, token) is null) return new(403, "access_forbidden");
+        if (policy is not null && await policy.IsPolicyPointAsync(project, point, token))
+        {
+            if (command.Action == "assess" && command.Input is not FieldPolicyPointAssessmentInput)
+                return new(400, "policy_facts_required");
+            return await policy.ExecutePolicyPointAsync(actor, role, project, point, command, key, version, token);
+        }
+        if (command.Action is "normal-referral" or "measurement-review" ||
+            command.Input is FieldPolicyPointAssessmentInput or FieldPointAssessmentRequest) return new(409, "policy_point_required");
         var result = await repository.ExecutePointAsync(actor, role, project, point, command, key, version, token);
         return result.Status < 400 && result.Value is JsonElement json
             ? result with { Value = json.Deserialize<FieldPointActionView>(Json) ?? throw new InvalidOperationException("Missing committed point result.") }
@@ -89,6 +96,8 @@ public sealed class FieldRepairPointService(IFieldRepairPointRepository reposito
         if (key.Length > 150 || key.Any(c => c is < '!' or > '~' or ',') || !TryVersion(sourceEtag, out var version))
             return new(400, "validation_error");
         if (await scope.AuthorizeAsync(actor, role, project, token) is null) return new(403, "access_forbidden");
+        if (policy is not null && await policy.IsPolicyPointAsync(project, point, token))
+            return await policy.SubmitPolicyPointSourceAsync(actor, role, project, point, input, key, version, token);
         var result = await repository.SubmitPointSourceAsync(actor, role, project, point, input, key, version, token);
         if (result.Status >= 400) return result;
         return result.Value is JsonElement json
@@ -106,6 +115,13 @@ public sealed class FieldRepairPointService(IFieldRepairPointRepository reposito
         if (key.Length > 150 || key.Any(c => c is < '!' or > '~' or ',')) return new(400, "validation_error");
         if (!TryVersion(parentEtag, out var version)) return new(400, "validation_error");
         if (await scope.AuthorizeAsync(actor, role, project, token) is null) return new(403, "access_forbidden");
+        if (input.FlowVersion is not null || input.SubjectKind is not null)
+        {
+            if (input.FlowVersion != 3 || input.SubjectKind is not ("ASSIGNED_DEFECT" or "DISCOVERED_SOURCE") || policy is null)
+                return new(400, "validation_error");
+            return await policy.RecordPolicyPointAsync(actor, role, project, task,
+                new(input.ClientObservationId, input.AssignmentId, input.SubjectKind), key, version, token);
+        }
         var result = await repository.RecordPointAsync(actor, role, project, task,
             new(input.ClientObservationId, input.AssignmentId), key, version, token);
         if (result.Status >= 400) return result;
@@ -132,6 +148,8 @@ public sealed class FieldRepairPointService(IFieldRepairPointRepository reposito
                 decoded.Limit != limit || decoded.AfterId == Guid.Empty || point is not null) return new(400, "validation_error");
             after = decoded.AfterId;
         }
+        if (point is Guid policyId && policy is not null && await policy.IsPolicyPointAsync(project, policyId, token))
+            return await policy.ReadPolicyPointAsync(actor, role, project, point, parentTaskId, state, limit, after, token);
         var result = await repository.ReadPointAsync(actor, role, project, point, parentTaskId, state, limit, after,
             async ct => await scope.AuthorizeAsync(actor, role, project, ct) is not null, token);
         if (result.Status >= 400) return result;

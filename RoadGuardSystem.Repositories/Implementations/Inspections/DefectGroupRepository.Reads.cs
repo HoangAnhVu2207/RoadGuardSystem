@@ -158,6 +158,9 @@ public sealed partial class DefectGroupRepository
                                   a.Status == FieldInspectionAssignmentStatus.Active && a.EndedAt == null).Select(a => (Guid?)a.AssignedToUserId).SingleOrDefault()
                           }).ToArrayAsync(token);
         if (c.Role == UserRoleCode.RepairCrew && rows.Length == 0) Deny(403, "access_forbidden");
+        var taskIds = rows.Select(x => x.FieldTaskId).ToArray();
+        var intents = await db.Set<FieldPolicyTaskIntent>().AsNoTracking().Where(x => x.ProjectId == c.ProjectId &&
+            taskIds.Contains(x.TaskId)).ToDictionaryAsync(x => x.TaskId, token);
         return new
         {
             batch.Id,
@@ -195,6 +198,8 @@ public sealed partial class DefectGroupRepository
                 x.SourceKind,
                 x.FieldDiscoveryId,
                 x.assignedToUserId,
+                measurementExecutionMode = intents.GetValueOrDefault(x.FieldTaskId)?.Mode,
+                policySetRevisionId = intents.GetValueOrDefault(x.FieldTaskId)?.PolicySetId,
                 fieldTaskPath = $"/api/v1/projects/{batch.ProjectId}/field-inspection-tasks/{x.FieldTaskId}",
                 defectPath = $"/api/v1/projects/{batch.ProjectId}/defects/{x.DefectId}"
             })

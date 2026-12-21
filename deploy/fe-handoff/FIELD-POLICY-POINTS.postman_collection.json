@@ -1,0 +1,541 @@
+{
+  "info": {
+    "_postman_id": "ef57787e-ec2c-48fd-8a61-71a2107da34e",
+    "name": "RoadGuard FIELD policy points R2 — local source",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Use existing task/batch/upload/NORMAL screens and APIs. Explicit flow3/signed4 only. Not deployed; no credentials or signed URL."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base",
+      "value": "https://localhost:5001/api/v1"
+    },
+    {
+      "key": "project",
+      "value": "REPLACE_PROJECT_UUID"
+    },
+    {
+      "key": "task",
+      "value": "REPLACE_TASK_UUID"
+    },
+    {
+      "key": "point",
+      "value": "REPLACE_POINT_UUID"
+    },
+    {
+      "key": "assignment",
+      "value": "REPLACE_ASSIGNMENT_UUID"
+    },
+    {
+      "key": "set",
+      "value": "REPLACE_SET_UUID"
+    },
+    {
+      "key": "policy",
+      "value": "REPLACE_POLICY_REVISION_UUID"
+    },
+    {
+      "key": "accessToken",
+      "value": "REPLACE_IN_LOCAL_CLIENT_ONLY"
+    },
+    {
+      "key": "taskVersion",
+      "value": "REPLACE_RAW_TASK_ETAG_VALUE"
+    },
+    {
+      "key": "pointVersion",
+      "value": "REPLACE_RAW_POINT_ETAG_VALUE"
+    },
+    {
+      "key": "sourceVersion",
+      "value": "REPLACE_RAW_DISCOVERED_SOURCE_ETAG_VALUE"
+    },
+    {
+      "key": "setVersion",
+      "value": "REPLACE_RAW_SET_ETAG_VALUE"
+    }
+  ],
+  "item": [
+    {
+      "name": "Publish bindings for already published per-type policies (PM)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "REPLACE_STABLE_PUBLISH_KEY",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/field-policy-sets",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "field-policy-sets"
+          ]
+        },
+        "description": "Local contract example. Replace IDs/current versions and provide credentials only in a private client environment. No request was executed by this collection.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"originId\": \"{{set}}\",\n  \"name\": \"Owned local conditional repair policy set\",\n  \"effectiveFrom\": \"REPLACE_UTC\",\n  \"effectiveTo\": \"REPLACE_FUTURE_UTC\",\n  \"rules\": [{\n    \"policyRevisionId\": \"{{policy}}\",\n    \"routeVersionId\": \"REPLACE_ROUTE_VERSION_UUID\",\n    \"segmentId\": \"REPLACE_SEGMENT_UUID\",\n    \"fromMeters\": 100,\n    \"toMeters\": 200,\n    \"offsetFromMeters\": 0,\n    \"offsetToMeters\": 3\n  }]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "List active policy sets (PM or Supervisor)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/field-policy-sets?state=ACTIVE&limit=50",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "field-policy-sets"
+          ],
+          "query": [
+            {
+              "key": "state",
+              "value": "ACTIVE"
+            },
+            {
+              "key": "limit",
+              "value": "50"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Read immutable set (in current scope)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/field-policy-sets/{{set}}",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "field-policy-sets",
+            "{{set}}"
+          ]
+        },
+        "description": "Local contract example. Replace IDs/current versions and provide credentials only in a private client environment. No request was executed by this collection."
+      },
+      "response": []
+    },
+    {
+      "name": "Get the actual task ETag before record.",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/field-inspection-tasks/{{task}}",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "field-inspection-tasks",
+            "{{task}}"
+          ]
+        },
+        "description": "Local contract example. Replace IDs/current versions and provide credentials only in a private client environment. No request was executed by this collection."
+      },
+      "response": []
+    },
+    {
+      "name": "Record actual assigned Defect; omit flowVersion/subjectKind to retain legacy",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "REPLACE_STABLE_RECORD_KEY",
+            "type": "text"
+          },
+          {
+            "key": "If-Match",
+            "value": "\"{{taskVersion}}\"",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/field-inspection-tasks/{{task}}/repair-points",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "field-inspection-tasks",
+            "{{task}}",
+            "repair-points"
+          ]
+        },
+        "description": "Local contract example. Replace IDs/current versions and provide credentials only in a private client environment. No request was executed by this collection.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientObservationId\":\"{{point}}\",\"assignmentId\":\"{{assignment}}\",\"flowVersion\":3,\"subjectKind\":\"ASSIGNED_DEFECT\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Read policy point and actual subjectVersion",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/field-repair-points/{{point}}",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "field-repair-points",
+            "{{point}}"
+          ]
+        },
+        "description": "Local contract example. Replace IDs/current versions and provide credentials only in a private client environment. No request was executed by this collection."
+      },
+      "response": []
+    },
+    {
+      "name": "Explicit policy list; cursors are bound to actor/project/filter/flow",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/field-repair-points?flowVersion=3&parentTaskId={{task}}&limit=50",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "field-repair-points"
+          ],
+          "query": [
+            {
+              "key": "flowVersion",
+              "value": "3"
+            },
+            {
+              "key": "parentTaskId",
+              "value": "{{task}}"
+            },
+            {
+              "key": "limit",
+              "value": "50"
+            }
+          ]
+        },
+        "description": "Local contract example. Replace IDs/current versions and provide credentials only in a private client environment. No request was executed by this collection."
+      },
+      "response": []
+    },
+    {
+      "name": "Start current eligible assessment (Crew); BE rechecks all guards",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "REPLACE_STABLE_START_KEY",
+            "type": "text"
+          },
+          {
+            "key": "If-Match",
+            "value": "\"{{pointVersion}}\"",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/field-repair-points/{{point}}/starts",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "field-repair-points",
+            "{{point}}",
+            "starts"
+          ]
+        },
+        "description": "Local contract example. Replace IDs/current versions and provide credentials only in a private client environment. No request was executed by this collection.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"originId\":\"REPLACE_START_ORIGIN_UUID\",\"dependencyId\":\"REPLACE_CURRENT_ASSESSMENT_UUID\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Unstarted, complete measurement referral (Crew)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "REPLACE_STABLE_REFERRAL_KEY",
+            "type": "text"
+          },
+          {
+            "key": "If-Match",
+            "value": "\"{{pointVersion}}\"",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/field-repair-points/{{point}}/normal-referrals",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "field-repair-points",
+            "{{point}}",
+            "normal-referrals"
+          ]
+        },
+        "description": "Local contract example. Replace IDs/current versions and provide credentials only in a private client environment. No request was executed by this collection.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"originId\":\"REPLACE_REFERRAL_ORIGIN_UUID\",\n  \"assessmentId\":\"REPLACE_CURRENT_ASSESSMENT_UUID\",\n  \"subjectVersion\":{\"kind\":\"ASSIGNED_DEFECT\",\"id\":\"REPLACE_ACTUAL_DEFECT_UUID\",\"version\":\"REPLACE_RAW_SUBJECT_VERSION\"}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "PM measurement review queue (filter normalReferral.state on each page)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/field-repair-points?flowVersion=3&state=NORMAL_REFERRED&limit=50",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "field-repair-points"
+          ],
+          "query": [
+            {
+              "key": "flowVersion",
+              "value": "3"
+            },
+            {
+              "key": "state",
+              "value": "NORMAL_REFERRED"
+            },
+            {
+              "key": "limit",
+              "value": "50"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "PM accepts actual measured dossier separately from source/repair result",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "REPLACE_STABLE_MEASUREMENT_REVIEW_KEY",
+            "type": "text"
+          },
+          {
+            "key": "If-Match",
+            "value": "\"{{pointVersion}}\"",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/field-repair-points/{{point}}/measurement-reviews",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "field-repair-points",
+            "{{point}}",
+            "measurement-reviews"
+          ]
+        },
+        "description": "Local contract example. Replace IDs/current versions and provide credentials only in a private client environment. No request was executed by this collection.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"originId\":\"REPLACE_REVIEW_ORIGIN_UUID\",\n  \"measuredSubmissionId\":\"REPLACE_REFERRAL_UUID\",\n  \"decision\":\"CONFIRM\",\n  \"subjectVersion\":{\"kind\":\"ASSIGNED_DEFECT\",\"id\":\"REPLACE_ACTUAL_DEFECT_UUID\",\"version\":\"REPLACE_CURRENT_RAW_SUBJECT_VERSION\"},\n  \"reason\":\"Actual PM inspection of the retained measurements, scope and evidence\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Prepare V4 snapshot on existing offline route (current registered Crew device)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "REPLACE_STABLE_SNAPSHOT_KEY",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/offline/snapshots",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "offline",
+            "snapshots"
+          ]
+        },
+        "description": "Local contract example. Replace IDs/current versions and provide credentials only in a private client environment. No request was executed by this collection.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"deviceRegistrationId\":\"REPLACE_CURRENT_REGISTRATION_UUID\",\"taskId\":\"{{task}}\",\"prepareFieldPolicyPoints\":true}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Revoke future starts, preserving history/performed work (PM)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "REPLACE_STABLE_REVOCATION_KEY",
+            "type": "text"
+          },
+          {
+            "key": "If-Match",
+            "value": "\"{{setVersion}}\"",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base}}/projects/{{project}}/field-policy-sets/{{set}}/revocations",
+          "host": [
+            "{{base}}"
+          ],
+          "path": [
+            "projects",
+            "{{project}}",
+            "field-policy-sets",
+            "{{set}}",
+            "revocations"
+          ]
+        },
+        "description": "Local contract example. Replace IDs/current versions and provide credentials only in a private client environment. No request was executed by this collection.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"reason\":\"Actual PM policy revocation; no retrospective time/source changes\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    }
+  ]
+}

@@ -10,7 +10,8 @@ public sealed record OfflineDeviceRevokeData(string Reason);
 public sealed record OfflineSnapshotData(Guid DeviceRegistrationId, Guid TaskId,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     bool PrepareFastTrackOffline = false,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool PrepareFieldPoints = false);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool PrepareFieldPoints = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool PrepareFieldPolicyPoints = false);
 public sealed record OfflineGrantItemData(Guid OriginId, string Kind, string CorePayloadHash, string EnvelopeHash,
     Guid TaskId, Guid AssignmentId, Guid SnapshotId, Guid? RepairResourceId = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? PointResourceId = null);

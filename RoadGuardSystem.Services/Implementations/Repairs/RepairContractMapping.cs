@@ -211,7 +211,8 @@ internal static class RepairContractMapping
         value.Mode,
         value.RepairPlan,
         value.ChecklistVersion,
-        value.Reason);
+        value.Reason, value.MeasuredSource is null ? null : new(value.MeasuredSource.Kind, value.MeasuredSource.Id,
+            value.MeasuredSource.Version, value.MeasuredSource.ContentHash));
     public static RepairItemView ToWire(RepairItemFact value) => new(value.Id,
         value.ProjectId,
         value.DefectId,
@@ -240,7 +241,8 @@ internal static class RepairContractMapping
         value.Measurements is null ? null : value.Measurements.Select(element => element is null ? null! : ToData(element)).ToArray(),
         value.Evidence is null ? null : value.Evidence.Select(element => element is null ? null! : ToData(element)).ToArray(),
         value.LocationProof is null ? null : ToData(value.LocationProof),
-        value.DeviceId, value.StopConditions);
+        value.DeviceId, value.StopConditions, value.MeasuredSource is null ? null :
+            new(value.MeasuredSource.Kind, value.MeasuredSource.Id, value.MeasuredSource.Version, value.MeasuredSource.ContentHash));
     public static RepairObligationData ToData(RepairObligationInput value) => new(value.Kind,
         value.Mandatory,
         value.Scope is null ? null! : ToData(value.Scope),

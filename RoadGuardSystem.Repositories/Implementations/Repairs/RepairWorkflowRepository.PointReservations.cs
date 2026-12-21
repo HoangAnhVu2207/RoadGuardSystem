@@ -41,6 +41,35 @@ public sealed partial class RepairWorkflowRepository
             if (requested.Compare(existing) != RepairScopeComparison.Disjoint)
                 return row.State == "CONFIRMED" ? "completed_scope_conflict" : "field_point_active_scope_conflict";
         }
+        var policyStarted = from point in context.Set<FieldPolicyPointExecution>().AsNoTracking()
+                            join entry in context.Set<FieldPolicyPointEntry>().AsNoTracking() on point.LatestAssessmentId equals (Guid?)entry.Id
+                            join parent in context.FieldInspectionTasks.AsNoTracking() on point.ParentTaskId equals parent.Id
+                            where point.ProjectId == project && entry.ProjectId == project && entry.PointId == point.Id &&
+                                entry.Kind == "ASSESSMENT" && point.StartOriginId != null &&
+                                point.State != "NORMAL_REQUIRED" && point.State != "SOURCE_REJECTED" &&
+                                (excludePointId == null || point.Id != excludePointId) &&
+                                (point.State != "CONFIRMED" || defectId != null && point.DefectId == defectId)
+                            select new { point.State, entry.PayloadJson, parent.CrsProfileRevisionId };
+        await foreach (var row in policyStarted.AsAsyncEnumerable().WithCancellation(token))
+        {
+            using var document = JsonDocument.Parse(row.PayloadJson);
+            var physical = document.RootElement.GetProperty("facts").GetProperty("scope")
+                .Deserialize<RoadGuardSystem.Repositories.Repairs.RepairActualScopeData>(Json)
+                ?? throw new InvalidOperationException("Started policy point has no pinned scope.");
+            if (physical.PhysicalRoadId != requested.PhysicalRoadId) continue;
+            var frame = "h4-frame-v1:" + SourceHash(new
+            {
+                routeVersionId = physical.RouteVersionId,
+                physical.SegmentSetId,
+                physical.LayoutRevisionId,
+                physical.SlabId,
+                crsProfileRevisionId = row.CrsProfileRevisionId
+            });
+            var existing = RepairActualScope.Create(Guid.NewGuid(), physical.PhysicalRoadId, frame, "Pinned policy point scope",
+                physical.FromMeters, physical.ToMeters, physical.OffsetFromMeters, physical.OffsetToMeters);
+            if (requested.Compare(existing) != RepairScopeComparison.Disjoint)
+                return row.State == "CONFIRMED" ? "completed_scope_conflict" : "field_point_active_scope_conflict";
+        }
         return null;
     }
 }

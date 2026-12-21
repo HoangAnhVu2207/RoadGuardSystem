@@ -133,8 +133,8 @@ public sealed partial class OfflineAdmissionValidator : IOfflineFieldAdmissionVa
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var operation = JsonSerializer.Deserialize<OfflineOperationData>(binding.EnvelopeJson, Json)
             ?? throw new OfflineAdmissionRejectedException(403, "offline_admission_proof_unavailable");
-        if (expectedKind is null || expectedKind != binding.Kind || operation.Kind != binding.Kind || operation.SchemaVersion is not (1 or 2 or 3) ||
-            (operation.SchemaVersion == 3) != (operation.Point is not null) ||
+        if (expectedKind is null || expectedKind != binding.Kind || operation.Kind != binding.Kind || operation.SchemaVersion is not (1 or 2 or 3 or 4) ||
+            (operation.SchemaVersion is 3 or 4) != (operation.Point is not null) ||
             operation.OriginId != binding.OriginId || operation.EffectId != binding.EffectId || operation.TaskId != binding.TaskId ||
             operation.AssignmentId != binding.AssignmentId || operation.OriginalActorId != binding.OriginalActorId ||
             operation.SourceDeviceId != source.DeviceId || operation.SnapshotId != snapshot.Id || operation.TaskVersion != snapshot.TaskVersion ||
@@ -253,6 +253,8 @@ public sealed partial class OfflineAdmissionValidator : IOfflineFieldAdmissionVa
 
     private async Task<bool> HasDurableEffectAsync(OfflineOperationBinding binding, CancellationToken cancellationToken)
     {
+        if (JsonSerializer.Deserialize<OfflineOperationData>(binding.EnvelopeJson, Json)?.SchemaVersion == 4)
+            return await HasDurablePolicyPointEffectAsync(binding, cancellationToken);
         if (binding.Kind.StartsWith("POINT_", StringComparison.Ordinal))
         {
             var point = JsonSerializer.Deserialize<OfflineOperationData>(binding.EnvelopeJson, Json)?.Point;

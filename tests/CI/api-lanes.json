@@ -1272,6 +1272,7 @@
         "RoadGuardSystem.ApiTests.Projects.StaffMembershipReadHttpTests.UnsupportedRolesCannotReadDirectoryOrContact(role: RepairCrew)",
         "RoadGuardSystem.ApiTests.Projects.StaffMembershipReadHttpTests.UnsupportedRolesCannotReadDirectoryOrContact(role: Reporter)",
         "RoadGuardSystem.ApiTests.Projects.StaffReadCredentialBoundaryHttpTests.AllFourStaffReadsEnforceBothCredentialLifetimesAndInvalidBearerPrecedence",
+        "RoadGuardSystem.ApiTests.Projects.StaffReadCredentialBoundaryHttpTests.SupervisorCanGrantSupervisorMembershipWithAuditAndIdempotentReplay",
         "RoadGuardSystem.ApiTests.Projects.StepTwoWebWritesHttpTests.ProjectUpdateUsesBodyVersionAndOperationId",
         "RoadGuardSystem.ApiTests.Projects.StepTwoWebWritesHttpTests.RoadWritesUseBodyOperationIdAndVersionPin",
         "RoadGuardSystem.ApiTests.Projects.StepTwoWebWritesHttpTests.StaffWritesRequireCurrentSupervisorAndCsrfAndKeepBearerReplay",

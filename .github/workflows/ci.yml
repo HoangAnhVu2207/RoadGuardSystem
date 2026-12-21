@@ -363,6 +363,7 @@ jobs:
           $dotnetEf = Join-Path $toolPath 'dotnet-ef'
           dotnet restore RoadGuardSystem.Repositories/RoadGuardSystem.cRepositories.csproj
           dotnet restore tools/RoadGuardSystem.Seeder/RoadGuardSystem.Seeder.csproj
+          dotnet build RoadGuardSystem.Repositories/RoadGuardSystem.cRepositories.csproj --no-restore
           & $dotnetEf migrations has-pending-model-changes `
             --project RoadGuardSystem.Repositories/RoadGuardSystem.cRepositories.csproj `
             --context RoadGuardDbContext `

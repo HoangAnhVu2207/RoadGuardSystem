@@ -12,6 +12,7 @@ public sealed record ProjectMemberResponseDto(Guid MembershipId, Guid UserId, st
 
 public sealed record EligibleProjectMemberDto(Guid UserId, string DisplayName, string Role);
 public sealed record AddProjectMemberRequestDto(Guid UserId);
+public sealed record AddSupervisorProjectMemberRequestDto(Guid UserId);
 
 public sealed record PrimaryProjectManagerResponseDto(PrimaryProjectManagerReadDto? PrimaryProjectManager);
 

@@ -66,6 +66,31 @@ public sealed class StaffReadCredentialBoundaryHttpTests(AuthenticationSqlServer
         Assert.Empty(await state.ProjectMembers.Where(x => x.UserId == supervisor.Id).ToArrayAsync());
     }
 
+    [Fact]
+    public async Task SupervisorCanGrantSupervisorMembershipWithAuditAndIdempotentReplay()
+    {
+        var actor = await sql.CreateUserAsync("STAFF-GRANTOR-" + Guid.NewGuid().ToString("N"), "Current1!", UserRoleCode.Supervisor);
+        var target = await sql.CreateUserAsync("STAFF-TARGET-" + Guid.NewGuid().ToString("N"), "Current1!", UserRoleCode.Supervisor);
+        var project = Project.Create(Guid.NewGuid(), "STAFF-GRANT-P-" + Guid.NewGuid().ToString("N"), "Supervisor membership fixture", null, null, null, null, DateTimeOffset.UtcNow);
+        await using (var db = sql.CreateDbContext()) { db.Add(project); await db.SaveChangesAsync(); }
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
+        using var client = await WebCookieTestClient.Login(factory, actor.Email!);
+        var path = $"/api/v1/projects/{project.Id}/supervisor-members";
+        const string key = "staff-supervisor-grant-v1";
+        client.DefaultRequestHeaders.Add("Idempotency-Key", key);
+        using var first = await client.PostAsJsonAsync(path, new { userId = target.Id });
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var firstBody = await first.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(target.Id, firstBody.GetProperty("userId").GetGuid());
+        using var replay = await client.PostAsJsonAsync(path, new { userId = target.Id });
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        await using var verify = sql.CreateDbContext();
+        var members = await verify.ProjectMembers.Where(x => x.ProjectId == project.Id && x.UserId == target.Id).ToArrayAsync();
+        Assert.Single(members);
+        Assert.Equal(UserRoleCode.Supervisor, members[0].RoleCode);
+        Assert.Equal(1, await verify.AuditLogs.CountAsync(x => x.EventType == "project_supervisor_member_added" && x.EntityId == members[0].Id));
+    }
+
     private static async Task Denied(HttpClient client, string path)
     {
         using var response = await client.GetAsync(path);

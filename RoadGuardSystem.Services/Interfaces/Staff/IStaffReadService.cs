@@ -18,4 +18,6 @@ public interface IStaffReadService
         Guid project, string? search, string? filterRole, int limit, string? cursor, CancellationToken token);
     Task<StaffReadResult<ProjectMemberResponseDto>> AddMemberAsync(Guid actor, UserRoleCode role,
         Guid project, Guid user, string? idempotencyKey, CancellationToken token);
+    Task<StaffReadResult<ProjectMemberResponseDto>> AddSupervisorMemberAsync(Guid actor, UserRoleCode role,
+        Guid project, Guid user, string? idempotencyKey, CancellationToken token);
 }

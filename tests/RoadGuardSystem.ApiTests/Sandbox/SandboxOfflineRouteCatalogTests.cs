@@ -195,7 +195,8 @@ public sealed class SandboxOfflineRouteCatalogTests
             ("POST", "/api/v1/projects/{projectId}/normal-repair-lots/{lotId}/request-revision"),
             ("POST", "/api/v1/projects/{projectId}/normal-repair-lots/{lotId}/revisions"),
             ("POST", "/api/v1/projects/{projectId}/normal-repair-lots/preview"),
-            ("GET", "/api/v1/projects/{projectId}/normal-repair-options")
+            ("GET", "/api/v1/projects/{projectId}/normal-repair-options"),
+            ("POST", "/api/v1/projects/{projectId}/supervisor-members")
         };
         Assert.Empty(expected.Except(actual));
         Assert.Empty(additions.Except(actual));

@@ -36,6 +36,7 @@ public sealed class AiVideoTelemetryController(AiVideoTelemetryService service, 
         catch (AiRequestException ex) { return Error(ex.Status, ex.Code); }
     }
 
+    [RoadGuardSystem.API.Authentication.WebCookieEligible]
     [HttpGet("telemetry")]
     public async Task<IActionResult> Get(Guid projectId, Guid workId, CancellationToken ct)
     {

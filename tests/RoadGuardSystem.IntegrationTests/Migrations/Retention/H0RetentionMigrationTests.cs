@@ -47,7 +47,26 @@ public sealed class H0RetentionMigrationTests : IAsyncLifetime
             "20261125053521_ReportMatchingLocationConfirmation",
             "20261125072411_TemporarySafetyResolution",
             "20261126090000_ReporterRoutingMap",
-            "20261128023637_SurveyWarrantySchedule"
+            "20261128023637_SurveyWarrantySchedule",
+            "20261206200357_CrewFieldDiscovery",
+            "20261207025648_RepairLateClaims",
+            "20261210113525_SurveyPlanParallelActiveScopes",
+            "20261210140819_OfflineUploadAttemptLineage",
+            "20261210212228_FieldRepairLocationWarnings",
+            "20261212154605_RouteGeometryRevisionSubmissions",
+            "20261212163032_LegacySlabSnapshotCompatibility",
+            "20261219202254_FieldRepairPoints",
+            "20261219212028_FieldPointEvidenceAndReceipts",
+            "20261219212317_FieldPointGrantCapabilities",
+            "20261219215131_NormalDispatchGroups",
+            "20261219231605_FieldPointIncidentDispositions",
+            "20261220000320_OfflineFieldPointBindings",
+            "20261220112707_DefectGroupMeasurementBatch",
+            "20261220191419_ReportDuplicateReview",
+            "20261221104508_FieldPolicyPointAuthority",
+            "20261221111823_FieldPolicyNormalSourceReuse",
+            "20261221113632_OfflineFieldPolicyPointBindings",
+            "20261221133422_NormalRepairLots"
         }, discovered);
         Assert.EndsWith("_BaselineCurrentSchema", discovered[0]);
         Assert.EndsWith("_AllowVerifiedDefectPostRepairTasks", discovered[1]);
@@ -81,11 +100,7 @@ public sealed class H0RetentionMigrationTests : IAsyncLifetime
         Assert.Equal(snapshot.Hash, (await db.Set<ExportSnapshot>().AsNoTracking().SingleAsync(row => row.Id == snapshot.Id)).Hash);
         var preservedTables = await db.Database.SqlQueryRaw<string>("SELECT name AS [Value] FROM sys.tables WHERE name IN ('DefectSourceLinks','TrainingLabels','TrainingLabelRevisions','Anh02AiMockRuns','Anh02AiResultProvenance')").ToArrayAsync();
         Assert.Equal(5, preservedTables.Length);
-        Assert.Equal(before.Append("20261117063514_ReporterPasswordReset").Append("20261117101500_ProjectHandoverStaging").Append("20261117183505_WebPmCoordinationMetadata")
-            .Append("20261119161424_AddAiWorkerTransportLedger").Append("20261119164737_AddAiVideoTelemetryRevisions").Append("20261119170649_AddAiVideoAttemptOutcomes")
-            .Append("20261123093000_FieldTaskMeasurementDimensions").Append("20261123093100_InitialTemporarySafetyResponsibility")
-            .Append("20261125053521_ReportMatchingLocationConfirmation").Append("20261125072411_TemporarySafetyResolution")
-            .Append("20261126090000_ReporterRoutingMap").Append("20261128023637_SurveyWarrantySchedule"), await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(discovered, await db.Database.GetAppliedMigrationsAsync());
         Assert.False(await db.Set<ReporterPasswordResetChallenge>().AnyAsync());
         foreach (var trigger in new[] { "TR_RetentionBasisRevisions_Immutable", "TR_RetentionHoldHistories_Immutable", "TR_RetentionEvaluationItems_Immutable" })
             Assert.Contains("THROW 51220", await db.Database.SqlQuery<string>($"SELECT OBJECT_DEFINITION(OBJECT_ID({trigger})) AS [Value]").SingleAsync());

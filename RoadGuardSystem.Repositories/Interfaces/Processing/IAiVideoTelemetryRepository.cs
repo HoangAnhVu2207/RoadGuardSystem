@@ -9,7 +9,7 @@ public sealed record AiVideoWorkSummary(Guid WorkId, Guid SourceVideoFileId, Gui
 public sealed record AiVideoWorkPage(IReadOnlyList<AiVideoWorkSummary> Items, int Offset, int Limit, bool HasMore);
 public sealed record AiVideoTelemetryScope(Guid WorkId, Guid ProjectId, Guid CurrentAttemptId, Guid SourceVideoFileId,
     string SourceVideoHash, long DurationMs, string AdmissionJson, Guid HeadRevisionId, AiEmbeddedTelemetryFile? EmbeddedSrt,
-    AiPairedTelemetryFile? PairedSrt = null);
+    AiPairedTelemetryFile? PairedSrt = null, long? EmbeddedEndMs = null);
 public sealed record AiVideoTelemetryAppend(Guid RevisionId, Guid ExpectedHeadId, Guid ExpectedAttemptId, string SourceVideoHash,
     string Kind, string IntervalsJson, string? OriginalSrtObjectKey, string? OriginalSrtSha256, long? OriginalSrtBytes,
     long OffsetMs, string? Note, string IdempotencyKeyHash, string PayloadFingerprint,

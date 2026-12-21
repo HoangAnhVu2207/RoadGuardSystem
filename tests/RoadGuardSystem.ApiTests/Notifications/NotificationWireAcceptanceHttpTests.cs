@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.ApiTests.Infrastructure;
 using RoadGuardSystem.BusinessObjects.Clocks;
@@ -41,6 +42,19 @@ public sealed class NotificationWireAcceptanceHttpTests(AuthenticationSqlServerF
         Assert.Equal(JsonValueKind.Null, next.GetProperty("nextCursor").ValueKind);
         using var detail = await client.GetAsync(root + "/" + first.Id);
         var detailJson = await Success(detail);
+        using var readScope = factory.Services.CreateScope();
+        Assert.IsType<RoadGuardSystem.Repositories.Messaging.H6ProtectedNotificationRepository>(readScope.ServiceProvider.GetRequiredService<RoadGuardSystem.Repositories.Messaging.INotificationRepository>());
+        await using (var accountDb = sql.CreateDbContext())
+        {
+            using var web = await WebCookieTestClient.Login(factory, (await accountDb.Users.SingleAsync(x => x.Id == actor)).Email!);
+            web.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+            var freshDetail = await Get(web, root + "/" + first.Id);
+            var freshList = await Get(web, root + "?limit=30");
+            AssertNotification(freshDetail, first, false);
+            Assert.Equal(freshDetail.GetProperty("metadata").GetRawText(), freshList.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == first.Id).GetProperty("metadata").GetRawText());
+            if (Environment.GetEnvironmentVariable("RG_WEB_READ_EVIDENCE") is { } output)
+                await File.WriteAllTextAsync(output + ".notification.json", freshDetail.GetRawText());
+        }
         AssertNotification(detailJson, first, false);
         Assert.Equal("\"" + detailJson.GetProperty("version").GetString() + "\"", detail.Headers.ETag!.ToString());
         var scope = await Get(client, root + "/" + first.Id + "/scope");
@@ -70,6 +84,8 @@ public sealed class NotificationWireAcceptanceHttpTests(AuthenticationSqlServerF
         Assert.Equal("\"" + readJson.GetProperty("version").GetString() + "\"", read.Headers.ETag!.ToString());
         Assert.NotEqual(detail.Headers.ETag, read.Headers.ETag);
         var reread = await Get(client, root + "/" + first.Id); Assert.True(reread.GetProperty("read").GetBoolean());
+        AssertNotification(reread, first, true, currentGet: true);
+        Assert.Equal(detailJson.GetProperty("metadata").GetRawText(), reread.GetProperty("metadata").GetRawText());
         var count = 0;
         await using (var db = sql.CreateDbContext())
         {
@@ -149,9 +165,9 @@ public sealed class NotificationWireAcceptanceHttpTests(AuthenticationSqlServerF
         Assert.Equal(HttpStatusCode.OK, login.StatusCode); client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()); return client;
     }
     private static void Fields(JsonElement json, params string[] names) => Assert.Equal(names.Order(), json.EnumerateObject().Select(p => p.Name).Order());
-    private static void AssertNotification(JsonElement value, Notification row, bool read)
+    private static void AssertNotification(JsonElement value, Notification row, bool read, bool currentGet = false)
     {
-        if (read) Fields(value, "id", "message", "resourceId", "read", "occurredAt", "version", "priority", "priorityPolicy", "priorityReasonCode", "priorityEvaluatedAt");
+        if (read && !currentGet) Fields(value, "id", "message", "resourceId", "read", "occurredAt", "version", "priority", "priorityPolicy", "priorityReasonCode", "priorityEvaluatedAt");
         else
         {
             Fields(value, "id", "message", "resourceId", "read", "occurredAt", "version", "priority", "priorityPolicy", "priorityReasonCode", "priorityEvaluatedAt", "metadata");
@@ -159,7 +175,7 @@ public sealed class NotificationWireAcceptanceHttpTests(AuthenticationSqlServerF
             Fields(metadata, "eventCode", "senderKind", "projectId", "taskId", "taskProjectId", "taskCode", "datasetId", "assessmentId");
             foreach (var field in metadata.EnumerateObject()) Assert.Equal(JsonValueKind.Null, field.Value.ValueKind);
         }
-        Assert.Equal(read ? null : "UNKNOWN", value.GetProperty("priority").GetString());
+        Assert.Equal(read && !currentGet ? null : "UNKNOWN", value.GetProperty("priority").GetString());
         Assert.Equal(row.Id, value.GetProperty("id").GetGuid()); Assert.Equal(row.Body, value.GetProperty("message").GetString());
         Assert.Equal(row.SourceEntityId, value.GetProperty("resourceId").GetGuid()); Assert.Equal(read, value.GetProperty("read").GetBoolean());
         Assert.Equal(row.OccurredAtUtc, value.GetProperty("occurredAt").GetDateTimeOffset()); Assert.Equal(8, Convert.FromBase64String(value.GetProperty("version").GetString()!).Length);

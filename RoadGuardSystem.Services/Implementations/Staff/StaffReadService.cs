@@ -106,6 +106,28 @@ public sealed class StaffReadService(IStaffReadRepository repository, TimeProvid
             m.Status.ToString().ToUpperInvariant(), m.ValidFrom, m.ValidTo, Convert.ToBase64String(m.RowVersion)));
     }
 
+    public async Task<StaffReadResult<ProjectMemberResponseDto>> AddSupervisorMemberAsync(Guid actor, UserRoleCode role,
+        Guid project, Guid user, string? idempotencyKey, CancellationToken token)
+    {
+        if (role != UserRoleCode.Supervisor) return new(StaffReadStatus.Forbidden);
+        if (project == Guid.Empty || user == Guid.Empty ||
+            string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Trim().Length > 200)
+            return new(StaffReadStatus.InvalidInput);
+        var result = await repository.AddSupervisorMemberAsync(actor, project, user, idempotencyKey.Trim(), token);
+        var status = result.Status switch
+        {
+            StaffMemberWriteStatus.Success => StaffReadStatus.Success,
+            StaffMemberWriteStatus.Forbidden => StaffReadStatus.Forbidden,
+            StaffMemberWriteStatus.ProjectNotFound => StaffReadStatus.NotFound,
+            StaffMemberWriteStatus.UserNotFound => StaffReadStatus.UserNotFound,
+            StaffMemberWriteStatus.KeyConflict => StaffReadStatus.KeyConflict,
+            _ => StaffReadStatus.Conflict
+        };
+        if (result.Member is not { } m) return new(status);
+        return new(status, new(m.MembershipId, m.UserId, m.DisplayName, RoleCode(m.Role), m.IsPrimary,
+            m.Status.ToString().ToUpperInvariant(), m.ValidFrom, m.ValidTo, Convert.ToBase64String(m.RowVersion)));
+    }
+
     private async Task<StaffReadStatus> Access(Guid actor, UserRoleCode role, Guid? project, DateTimeOffset asOf, CancellationToken token) =>
         await repository.CheckAccessAsync(actor, role, project, DateOnly.FromDateTime(asOf.UtcDateTime), token) switch
         {

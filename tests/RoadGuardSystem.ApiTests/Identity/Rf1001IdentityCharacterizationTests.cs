@@ -323,7 +323,8 @@ public sealed class Rf1001IdentityCharacterizationTests
             intent.ResendAvailableAt.Should().Be(clock.GetUtcNow().AddSeconds(60));
         }
         clock.Advance(TimeSpan.FromMinutes(10));
-        (await Verify(expiredId, expiredOtp)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var expiredResponse = await Verify(expiredId, expiredOtp);
+        await AssertOtpProblem(expiredResponse, HttpStatusCode.Gone, "registration_otp_expired");
         await using (var expired = _sql.CreateDbContext())
         {
             var intent = await expired.ReporterRegistrationIntents.AsNoTracking().SingleAsync(item => item.Id == expiredId);
@@ -334,12 +335,15 @@ public sealed class Rf1001IdentityCharacterizationTests
 
         var rateId = await Register();
         var validOtp = sender.LastOtp;
+        var invalidOtp = validOtp == "000000" ? "000001" : "000000";
         (await Resend(rateId)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         for (var attempt = 1; attempt <= 5; attempt++)
         {
-            (await Verify(rateId, "000000")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            using var invalidResponse = await Verify(rateId, invalidOtp);
+            await AssertOtpProblem(invalidResponse, HttpStatusCode.BadRequest, "registration_otp_invalid");
         }
-        (await Verify(rateId, validOtp)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        using var exhaustedResponse = await Verify(rateId, validOtp);
+        await AssertOtpProblem(exhaustedResponse, HttpStatusCode.TooManyRequests, "registration_otp_attempts_exceeded");
         await using (var rate = _sql.CreateDbContext())
         {
             var intent = await rate.ReporterRegistrationIntents.AsNoTracking().SingleAsync(item => item.Id == rateId);
@@ -357,13 +361,24 @@ public sealed class Rf1001IdentityCharacterizationTests
         (await Resend(resendId)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         var latestOtp = sender.LastOtp;
         (await Verify(resendId, latestOtp)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Verify(resendId, latestOtp)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var consumedResponse = await Verify(resendId, latestOtp);
+        await AssertOtpProblem(consumedResponse, HttpStatusCode.Conflict, "registration_intent_consumed");
         await using var final = _sql.CreateDbContext();
         var consumed = await final.ReporterRegistrationIntents.AsNoTracking().SingleAsync(item => item.Id == resendId);
         consumed.OtpGeneration.Should().Be(4);
         consumed.ConsumedAt.Should().NotBeNull();
         (await final.Sessions.CountAsync(item => item.UserId == consumed.UserId)).Should().Be(1);
         (await final.RefreshTokens.CountAsync(item => item.Session.UserId == consumed.UserId)).Should().Be(1);
+    }
+
+    private static async Task AssertOtpProblem(HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        response.StatusCode.Should().Be(status);
+        response.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("code").GetString().Should().Be(code);
+        body.RootElement.TryGetProperty("accessToken", out _).Should().BeFalse();
+        body.RootElement.TryGetProperty("refreshToken", out _).Should().BeFalse();
     }
 
     private static void AssertReducedActor(JsonElement actor)

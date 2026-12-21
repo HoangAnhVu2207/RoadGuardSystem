@@ -12,6 +12,7 @@ namespace RoadGuardSystem.Repositories.Staff;
 public sealed class StaffReadRepository(RoadGuardDbContext db, IdempotencyOperationService idempotency, TimeProvider clock) : IStaffReadRepository
 {
     private const string AddOperation = "ProjectMemberAdded";
+    private const string AddSupervisorOperation = "ProjectSupervisorMemberAdded";
     public async Task<StaffReadAccess> CheckAccessAsync(Guid actor, UserRoleCode role, Guid? project, DateOnly day, CancellationToken token)
     {
         if (role is not (UserRoleCode.Supervisor or UserRoleCode.ProjectManager) ||
@@ -136,6 +137,56 @@ public sealed class StaffReadRepository(RoadGuardDbContext db, IdempotencyOperat
         }
     }
 
+    public async Task<StaffMemberWriteResult> AddSupervisorMemberAsync(Guid actor, Guid project, Guid user, string key, CancellationToken token)
+    {
+        var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{project:D}:{user:D}:supervisor"))).ToLowerInvariant();
+        try
+        {
+            var result = await idempotency.ExecuteSerializableAsync(actor, project, AddSupervisorOperation, key, fingerprint,
+                async ct =>
+                {
+                    var resource = $"project-supervisor-member:{project:N}:{user:N}";
+                    await db.Database.ExecuteSqlInterpolatedAsync($"DECLARE @result int; EXEC @result = sp_getapplock @Resource={resource}, @LockMode='Exclusive', @LockOwner='Transaction'; IF @result < 0 THROW 51000, 'Membership lock unavailable', 1;", ct);
+                    await CheckSupervisorGrantAccessAsync(actor, project, ct);
+                    var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+                    var target = await db.Users.AsNoTracking().Where(u => u.Id == user)
+                        .Select(u => new { u.DisplayName, u.RoleCode, u.Status, u.MustChangePassword }).SingleOrDefaultAsync(ct);
+                    if (target is null || target.Status != UserStatus.Active || target.MustChangePassword ||
+                        target.RoleCode != UserRoleCode.Supervisor ||
+                        !await db.Roles.AnyAsync(r => r.Code == target.RoleCode && r.IsActive, ct))
+                        throw new StaffWriteException(StaffMemberWriteStatus.UserNotFound);
+                    if (await db.ProjectMembers.AnyAsync(m => m.ProjectId == project && m.UserId == user &&
+                        m.Status == ProjectMemberStatus.Active, ct))
+                        throw new StaffWriteException(StaffMemberWriteStatus.Conflict);
+                    var member = new ProjectMember
+                    {
+                        Id = Guid.NewGuid(),
+                        ProjectId = project,
+                        UserId = user,
+                        RoleCode = UserRoleCode.Supervisor,
+                        IsPrimary = false,
+                        Status = ProjectMemberStatus.Active,
+                        ValidFrom = day
+                    };
+                    db.ProjectMembers.Add(member);
+                    db.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), actor, clock.GetUtcNow(),
+                        "project_supervisor_member_added", "ProjectMember", member.Id, null, null, null, "PROJECT_ADMIN_API", null));
+                    await db.SaveChangesAsync(ct);
+                    var row = new StaffMemberRow(member.Id, user, target.DisplayName, member.RoleCode, false,
+                        member.Status, member.ValidFrom, member.ValidTo, member.RowVersion);
+                    return (member.Id, JsonSerializer.Serialize(row));
+                }, token, ct => CheckSupervisorGrantAccessAsync(actor, project, ct));
+            if (result.Status == IdempotencyOperationStatus.Conflict) return new(StaffMemberWriteStatus.KeyConflict);
+            var stored = JsonSerializer.Deserialize<StaffMemberRow>(result.OutcomeJson)
+                ?? throw new InvalidOperationException("Stored supervisor membership outcome is invalid.");
+            return new(StaffMemberWriteStatus.Success, stored);
+        }
+        catch (StaffWriteException ex)
+        {
+            return new(ex.Status);
+        }
+    }
+
     private async Task CheckWriteAccessAsync(Guid actor, Guid project, CancellationToken token)
     {
         var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
@@ -150,6 +201,17 @@ public sealed class StaffReadRepository(RoadGuardDbContext db, IdempotencyOperat
             m.RoleCode == UserRoleCode.ProjectManager && m.Status == ProjectMemberStatus.Active &&
             m.ValidFrom <= day && (m.ValidTo == null || m.ValidTo >= day), token))
             throw new StaffWriteException(StaffMemberWriteStatus.Forbidden);
+    }
+
+    private async Task CheckSupervisorGrantAccessAsync(Guid actor, Guid project, CancellationToken token)
+    {
+        if (!await db.Users.AnyAsync(u => u.Id == actor && u.RoleCode == UserRoleCode.Supervisor &&
+            u.Status == UserStatus.Active && !u.MustChangePassword &&
+            db.Roles.Any(r => r.Code == u.RoleCode && r.IsActive), token))
+            throw new StaffWriteException(StaffMemberWriteStatus.Forbidden);
+        var projectRow = await db.Projects.AsNoTracking().Where(p => p.Id == project).Select(p => new { p.Status }).SingleOrDefaultAsync(token);
+        if (projectRow is null) throw new StaffWriteException(StaffMemberWriteStatus.ProjectNotFound);
+        if (projectRow.Status != ProjectStatus.Active) throw new StaffWriteException(StaffMemberWriteStatus.Conflict);
     }
 
     private sealed class StaffWriteException(StaffMemberWriteStatus status) : Exception

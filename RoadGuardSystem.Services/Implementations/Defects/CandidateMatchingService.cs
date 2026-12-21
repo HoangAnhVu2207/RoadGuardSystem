@@ -11,9 +11,10 @@ using RoadGuardSystem.Services.Integration;
 
 namespace RoadGuardSystem.Services.Implementations.Defects;
 
-public sealed class CandidateMatchingService(ICandidateDecisionRepository repository,
+public sealed partial class CandidateMatchingService(ICandidateDecisionRepository repository,
     ICaseWorkflowRepository cases, IAnhHuyProducerService producer, IAiCandidateFactsReader ai,
-    IProjectScopeGuard scope, IReportMatchingLocationRepository? locations = null)
+    IProjectScopeGuard scope, IReportMatchingLocationRepository? locations = null,
+    RoadGuardSystem.Repositories.Inspections.IFieldCandidateSourceReader? fieldSources = null)
     : ICandidateMatchingService
 {
     private sealed record Cursor(Guid ProjectId, string SourceKind, Guid SourceId, string SourceVersion,
@@ -27,7 +28,8 @@ public sealed class CandidateMatchingService(ICandidateDecisionRepository reposi
         if (project == Guid.Empty || sourceId == Guid.Empty || pageSize is < 1 or > 200 ||
             sourceKind is not ("REPORT" or "AI_DETECTION" or "FIELD_OBSERVATION"))
             return new(400, "validation_error");
-        if (sourceKind == "FIELD_OBSERVATION") return new(409, "source_not_ready");
+        if (sourceKind == "FIELD_OBSERVATION")
+            return await MatchFieldAsync(actor, role, project, sourceId, expand, pageSize, cursor, token);
         try
         {
             return await repository.ReadConsistentlyAsync(async ct =>

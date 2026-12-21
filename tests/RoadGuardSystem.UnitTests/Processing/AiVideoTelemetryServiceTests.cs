@@ -39,8 +39,10 @@ public sealed class AiVideoTelemetryServiceTests
         (await call.Should().ThrowAsync<AiRequestException>()).Which.Status.Should().Be(409);
         store.Writes.Should().Be(0); repo.Appends.Should().Be(0);
     }
-    [Fact]
-    public async Task EmbeddedSrtKeepsGpsWhenFinalCueExtendsBeyondVideoTrack()
+    [Theory]
+    [InlineData(191566L, null)]
+    [InlineData(192000L, 191566L)]
+    public async Task EmbeddedSrtKeepsGpsWhenFinalCueExtendsBeyondVideoTrack(long containerDuration, long? videoEnd)
     {
         const string srt = "1\n00:03:10,000 --> 00:03:11,000\nGPS(106.5, 10.5, 0)\n\n" +
             "2\n00:03:11,000 --> 00:03:12,000\nGPS(106.6, 10.6, 0)\n";
@@ -49,7 +51,8 @@ public sealed class AiVideoTelemetryServiceTests
         var repo = new Repo();
         repo.Scope = repo.Scope with
         {
-            DurationMs = 191566,
+            DurationMs = containerDuration,
+            EmbeddedEndMs = videoEnd,
             EmbeddedSrt = new(Guid.NewGuid(), Guid.NewGuid(), "private/embedded.srt", hash, bytes.Length, "application/x-subrip")
         };
         var service = new AiVideoTelemetryService(repo, new Store { Bytes = bytes });

@@ -21,7 +21,7 @@ using ArtifactProof = RoadGuardSystem.BusinessObjects.Processing.Worker.AiWorker
 namespace RoadGuardSystem.UnitTests.Processing;
 
 /// <summary>Mock read repositories and geometry authority; no SQL, storage or inference execution.</summary>
-public sealed class RealAiCandidateFactsReaderTests
+public sealed partial class RealAiCandidateFactsReaderTests
 {
     public class Proxy : DispatchProxy
     {

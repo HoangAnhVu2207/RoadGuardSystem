@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Candidates;
 using RoadGuardSystem.BusinessObjects.Processing.Worker;
@@ -36,12 +37,37 @@ public sealed class RealAiCandidateRepository(RoadGuardDbContext db, IAiVideoWor
             var rows = await db.AIDetections.AsNoTracking()
                 .Where(detection => detection.ProcessingJobId == jobId && detection.ModelVersionId == scope.ModelVersionId)
                 .OrderBy(detection => detection.Id).Skip(offset).Take(limit + 1)
-                .Select(detection => new RealAiDetectionSummary(detection.Id, detection.DefectTypeCode, detection.Confidence))
+                .Select(detection => new { detection.Id, detection.DefectTypeCode, detection.Confidence, detection.RawPayload })
                 .ToArrayAsync(ct);
+            var page = rows.Take(limit).Select(row => new RealAiDetectionSummary(row.Id, row.DefectTypeCode,
+                row.Confidence, ReadFrameId(row.RawPayload))).ToArray();
+            var ids = page.Where(row => row.FrameFileId.HasValue).Select(row => row.FrameFileId!.Value).Distinct().ToArray();
+            if (ids.Length > 0)
+            {
+                var registered = await db.Set<AiWorkerArtifact>().AsNoTracking()
+                    .Where(frame => frame.WorkItemId == scope.WorkId && frame.AttemptId == scope.CurrentAttemptId &&
+                        frame.Kind == "FRAME" && frame.FileId.HasValue && ids.Contains(frame.FileId.Value))
+                    .Select(frame => frame.FileId!.Value).ToListAsync(ct);
+                var registeredIds = registered.ToHashSet();
+                for (var index = 0; index < page.Length; index++)
+                    if (page[index].FrameFileId is Guid id && !registeredIds.Contains(id))
+                        page[index] = page[index] with { FrameFileId = null };
+            }
             await tx.CommitAsync(ct);
-            return new RealAiDetectionPage(jobId, scope.CurrentAttemptId, rows.Take(limit).ToArray(),
-                offset, limit, rows.Length > limit);
+            return new RealAiDetectionPage(jobId, scope.CurrentAttemptId, page, offset, limit, rows.Length > limit);
         });
+
+    private static Guid? ReadFrameId(string payload)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(payload);
+            var root = json.RootElement;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("frameFileId", out var id) &&
+                id.ValueKind == JsonValueKind.String && id.TryGetGuid(out var value) ? value : null;
+        }
+        catch (JsonException) { return null; }
+    }
 
     public async Task<RealAiCandidateReadFacts?> ReadAsync(Guid projectId, Guid detectionId, CancellationToken ct)
     {

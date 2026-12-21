@@ -52,11 +52,17 @@ public sealed class Rf1003RequestTaskAssignmentCharacterizationTests
                         Status = ProjectMemberStatus.Active
                     });
             setup.RoadSegmentSets.Add(RoadSegmentSet.Create(segmentSetId, routeVersionId));
-            setup.RoadSegments.Add(RoadSegment.Create(segmentId, segmentSetId, routeVersionId, 1));
+            var route = await setup.RoadSectionVersions.SingleAsync(row => row.Id == routeVersionId);
+            var segment = RoadSegment.Create(segmentId, segmentSetId, routeVersionId, 1);
+            segment.SetGeometry(0, route.Geometry.Length, 0, route.Geometry);
+            setup.RoadSegments.Add(segment);
             var secondSegmentSetId = Guid.NewGuid();
             var secondSegmentId = Guid.NewGuid();
             setup.RoadSegmentSets.Add(RoadSegmentSet.Create(secondSegmentSetId, secondRouteVersionId));
-            setup.RoadSegments.Add(RoadSegment.Create(secondSegmentId, secondSegmentSetId, secondRouteVersionId, 1));
+            var secondRoute = await setup.RoadSectionVersions.SingleAsync(row => row.Id == secondRouteVersionId);
+            var secondSegment = RoadSegment.Create(secondSegmentId, secondSegmentSetId, secondRouteVersionId, 1);
+            secondSegment.SetGeometry(0, secondRoute.Geometry.Length, 0, secondRoute.Geometry);
+            setup.RoadSegments.Add(secondSegment);
             await setup.SaveChangesAsync();
         }
 

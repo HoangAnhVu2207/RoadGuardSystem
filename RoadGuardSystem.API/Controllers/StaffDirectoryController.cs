@@ -62,6 +62,19 @@ public sealed class StaffDirectoryController(IStaffReadService service) : Contro
             : Map(result);
     }
 
+    [HttpPost("projects/{projectId:guid}/supervisor-members")]
+    [WebCookieEligible]
+    [ProducesResponseType<ProjectMemberResponseDto>(StatusCodes.Status201Created)]
+    public async Task<IActionResult> AddSupervisorMember(Guid projectId, AddSupervisorProjectMemberRequestDto request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken cancellationToken)
+    {
+        if (!Actor(out var actor, out var actorRole)) return Unauthorized();
+        var result = await service.AddSupervisorMemberAsync(actor, actorRole, projectId, request.UserId, idempotencyKey, cancellationToken);
+        return result.Status == StaffReadStatus.Success
+            ? Created($"/api/v1/projects/{projectId:D}/supervisor-members", result.Value)
+            : Map(result);
+    }
+
     [HttpGet("projects/{projectId:guid}/primary-project-manager")]
     [WebCookieEligible]
     [ProducesResponseType<PrimaryProjectManagerResponseDto>(StatusCodes.Status200OK)]

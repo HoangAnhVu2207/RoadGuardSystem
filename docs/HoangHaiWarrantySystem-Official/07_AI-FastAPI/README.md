@@ -1,5 +1,7 @@
 # FastAPI/YOLO integration handoff
 
+Với admission `rg-ai-worker-v2`, BE tách SRT từ video DJI gốc đã xác minh và gửi hai tệp riêng. AI đọc timestamp của frame từ video gốc. BE phục vụ timeline drone để ghép theo mốc đó. Worker vẫn hỗ trợ đọc SRT nhúng cho admission v1 đã lưu. [Contract worker v2](../../../contracts/ai/worker-v2.md) · [Hướng dẫn FE](../../../deploy/fe-handoff/VIDEO-FIELD-REVIEW.md) · [Bằng chứng local](../../../planning/development/VIDEO-GPS-BE-AI-PLAN-20261204.md)
+
 <!-- CURRENT-DOCS-SYNC-BEGIN -->
 
 ## Current integration — 2026-10-27

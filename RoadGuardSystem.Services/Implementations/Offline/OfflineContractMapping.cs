@@ -28,12 +28,12 @@ public static class OfflineContractMapping
             new OfflineDeviceRegisterData(value.DeviceId, value.EncryptionPublicKey, value.SigningPublicKey),
         "device-revoke" when input is OfflineDeviceRevokeInput value => new OfflineDeviceRevokeData(value.Reason),
         "snapshot-create" when input is OfflineSnapshotInput value =>
-            new OfflineSnapshotData(value.DeviceRegistrationId, value.TaskId),
+            new OfflineSnapshotData(value.DeviceRegistrationId, value.TaskId, value.PrepareFastTrackOffline, value.PrepareFieldPoints, value.PrepareFieldPolicyPoints),
         "grant-issue" when input is OfflineHandoverGrantInput value =>
             new OfflineHandoverGrantData(value.PackageId, value.RecipientDeviceRegistrationId,
                 value.Items.Select(item => new OfflineGrantItemData(item.OriginId, item.Kind,
                     item.CorePayloadHash, item.EnvelopeHash, item.TaskId, item.AssignmentId,
-                    item.SnapshotId, item.RepairResourceId)).ToArray(), value.Reason),
+                    item.SnapshotId, item.RepairResourceId, item.PointResourceId)).ToArray(), value.Reason),
         "grant-revoke" when input is OfflineGrantRevokeInput value => new OfflineGrantRevokeData(value.Reason),
         "package-export" or "package-prepare" when input is OfflinePackageExportInput value =>
             new OfflinePackageExportData(value.Package.ToDomain(), JsonSerializer.Serialize(value.Package, Json),
@@ -74,7 +74,7 @@ public static class OfflineContractMapping
                     new FieldHandoverData(value.FieldAction.Handover.PerformedPortionState,
                         value.FieldAction.Handover.Summary, value.FieldAction.Handover.StartOriginId,
                         value.FieldAction.Handover.SubmissionIds,
-                        value.FieldAction.Handover.RecipientUserId)), value.TimeObservation);
+                        value.FieldAction.Handover.RecipientUserId)), value.TimeObservation, value.Point);
         if (!JsonSerializer.SerializeToUtf8Bytes(value, Json).AsSpan()
             .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(mapped, Json)))
             throw new ArgumentException("Internal offline mapping changed signed envelope bytes.", nameof(value));
@@ -84,7 +84,7 @@ public static class OfflineContractMapping
     public static OfflineOperationDescriptorData ToData(OfflineOperationDescriptor value)
         => new(value.OriginId, value.EffectId, value.Kind, value.EnvelopeHash,
             value.CorePayloadHash, value.TaskId, value.AssignmentId, value.SnapshotId,
-            value.RepairResourceId);
+            value.RepairResourceId, value.PointResourceId);
 
     public static RepairFieldEvidenceData ToData(FieldEvidenceDeclaration value)
         => RepairContractMapping.ToData(value);
@@ -103,7 +103,7 @@ public static class OfflineContractMapping
     public static OfflineOperationDescriptor ToWire(OfflineOperationDescriptorData value)
         => new(value.OriginId, value.EffectId, value.Kind, value.EnvelopeHash,
             value.CorePayloadHash, value.TaskId, value.AssignmentId, value.SnapshotId,
-            value.RepairResourceId);
+            value.RepairResourceId, value.PointResourceId);
 
     public static OfflineWorkflowResult ToWire(OfflineWorkflowFact value)
         => new(value.Status, value.Code, value.Value is OfflineBatchFact batch
@@ -111,7 +111,9 @@ public static class OfflineContractMapping
                 item.OriginId, item.Kind, item.State, item.Code, item.EffectId, item.CanonicalOriginId,
                 item.DurableAcknowledgment, item.ServerReceivedAt, item.TimeProvenance, item.SyncLateness,
                 item.ClaimedFinishedAt, item.VerifiedFinishedAt, item.VerifiedSyncDueAt, item.Outcome, Admission(item.Admission))).ToArray(),
-                batch.LocalQueueInstruction)
+                batch.LocalQueueInstruction,
+                batch.FastTrackOfflineIntake is { } intake
+                    ? new(intake.AuthorityId, intake.AdmittedAt, intake.SyncDueAt, intake.EvidenceDueAt) : null)
             : value.Value is OfflineItemFact item
                 ? new OfflineItemResult(item.OriginId, item.Kind, item.State, item.Code, item.EffectId,
                     item.CanonicalOriginId, item.DurableAcknowledgment, item.ServerReceivedAt,
@@ -123,5 +125,5 @@ public static class OfflineContractMapping
             value.SourceDeviceRegistrationId, value.OriginId, value.TaskId, value.AssignmentId, value.SnapshotId,
             value.OriginalActorId, value.CurrentImporterId, value.GrantId, value.Status,
             value.Captures.Select(c => new OfflineCaptureReadback(c.CaptureOriginId, c.FileId, c.UploadId,
-                c.UploadStatus, c.Purpose, c.MediaType, c.ChecksumSha256, c.DeclaredSizeBytes, c.SizeBytes)).ToArray(), value.TimeAssessment);
+                c.UploadStatus, c.Purpose, c.MediaType, c.ChecksumSha256, c.DeclaredSizeBytes, c.SizeBytes, c.UploadFailureCode)).ToArray(), value.TimeAssessment);
 }

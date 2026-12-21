@@ -23,6 +23,7 @@ public interface IIdentityOnboardingRepository
         string idempotencyKey,
         string requestFingerprint,
         Guid operationId,
+        PendingReporterRecoveryProof? recovery = null,
         CancellationToken cancellationToken = default);
 
     Task<ReporterRegistrationPersistenceResult> ResendReporterOtpAsync(
@@ -75,3 +76,5 @@ public sealed record InvitationPreviewPersistence(
     IReadOnlyList<(Guid Id, string Name)> Projects,
     DateTimeOffset ExpiresAt,
     string? InviterName);
+
+public sealed record PendingReporterRecoveryProof(Guid UserId, byte[] UserVersion);

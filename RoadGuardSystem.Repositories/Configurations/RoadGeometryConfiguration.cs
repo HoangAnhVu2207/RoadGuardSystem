@@ -16,7 +16,7 @@ public sealed class RoadGeometryDraftConfiguration : IEntityTypeConfiguration<Ro
         b.Property(x => x.RoadName).HasMaxLength(255); b.Property(x => x.Status).HasMaxLength(16);
         b.Property(x => x.SubmittedContentVersion).HasMaxLength(16);
         b.HasIndex(x => x.ProjectId, "UX_RoadGeometryDrafts_ProjectSubmission")
-            .IsUnique().HasFilter("[SubmittedAt] IS NOT NULL");
+            .IsUnique().HasFilter("[Status] IN (N'SUBMITTED', N'REJECTED')");
         b.Property(x => x.SourceChecksum).HasMaxLength(64); b.Property(x => x.RowVersion).IsRowVersion();
         b.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<RoadSection>().WithMany().HasForeignKey(x => x.RoadSectionId).OnDelete(DeleteBehavior.Restrict);

@@ -31,34 +31,57 @@ public sealed record FieldReviewInputFact(Guid SubmissionId, string Decision, st
 
 public sealed record FieldReviewViewFact(Guid Id, Guid TaskId, Guid SubmissionId, string Decision, string ReceiptActivation);
 
+public sealed record FieldLocationComparisonFact(string Status, string? Reason, double ThresholdMeters,
+    double? DistanceMeters = null, string? Source = null, string? SampleId = null, Guid? CaptureOriginId = null,
+    DateTimeOffset? CapturedAt = null, DateTimeOffset? GpsAcquiredAt = null, string? GpsSource = null,
+    string? TimeBasis = null);
+
 public sealed record FieldStartInputFact(Guid OriginId, DateTimeOffset ClaimedAt, Guid? DeviceId = null,
     long? MonotonicMilliseconds = null, string? BootId = null, string? OfflineProof = null);
 
+public sealed record FieldVisitObservationFact(string Outcome, DateTimeOffset OccurredAt, string Detail, string? InspectedArea = null);
+
 public sealed record FieldSubmissionInputFact(Guid OriginId, Guid StartOriginId, Guid? ParentSubmissionId,
     FieldMeasurementInputFact[]? Measurements, FieldEvidenceDeclarationFact[]? Evidence, FieldPositionProofInputFact? LocationProof,
-    string CaptureType, bool? Repaired, string? UnrepairedReason, Guid? DeviceId = null);
+    string CaptureType, bool? Repaired, string? UnrepairedReason, Guid? DeviceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldVisitObservationFact? VisitObservation = null);
 
 public sealed record FieldSubmissionViewFact(Guid Id, Guid TaskId, Guid RootId, Guid? ParentId, int Revision,
     DateTimeOffset ServerReceivedAt, DateTimeOffset OriginalReviewDueAt, string Readiness,
     string[] MissingReasons, string ContentHash, FieldMeasurementInputFact[] Measurements,
     FieldEvidenceDeclarationFact[] Evidence, string CaptureType, bool? Repaired, string? UnrepairedReason,
-    FieldPositionProofInputFact? LocationProof = null, FieldEvidenceReferenceFact[]? EvidenceReferences = null, FieldSubmissionCurrentRepairFact? CurrentRepair = null);
+    FieldPositionProofInputFact? LocationProof = null, FieldEvidenceReferenceFact[]? EvidenceReferences = null, FieldSubmissionCurrentRepairFact? CurrentRepair = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldVisitObservationFact? VisitObservation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldLocationComparisonFact? LocationComparison = null);
 
 public sealed record FieldTaskActionInputFact(string Reason, Guid? AssignedToUserId = null, FieldHandoverInputFact? Handover = null);
 
 public sealed record FieldTaskCreateInputFact(Guid DefectId, string DefectVersion, Guid? SurveyId, string SourceKind,
     Guid RouteVersionId, Guid? SegmentSetId, Guid? LayoutRevisionId, string? SlabId, string Purpose,
     byte RequiredMeasurementType, string MeasurementScope, string? Instructions, Guid AssignedToUserId,
-    DateTimeOffset DueAt, Guid? MapPublicationId = null, Guid? CrsProfileRevisionId = null);
+    DateTimeOffset DueAt, Guid? MapPublicationId = null, Guid? CrsProfileRevisionId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? FieldDiscoveryId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? MeasurementExecutionMode = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? PolicySetRevisionId = null);
 
 public sealed record FieldTaskViewFact(Guid Id, Guid ProjectId, Guid DefectId, Guid? SurveyId, string SourceKind,
     Guid RouteVersionId, Guid? SegmentSetId, Guid? LayoutRevisionId, string? SlabId, string Purpose,
     string Mode, string Status, Guid? AssignmentId, Guid? AssignedToUserId, string Version,
     Guid? FirstStartOriginId, Guid? LatestSubmissionId, Guid? MapPublicationId, Guid? CrsProfileRevisionId,
     byte RequiredMeasurementType = 0, string? MeasurementScope = null, string? Instructions = null, DateTimeOffset? DueAt = null,
-    CrewRepairContextFact? RepairContext = null, DefectTargetPointFact? DefectTarget = null, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? TaskCode = null);
+    CrewRepairContextFact? RepairContext = null, DefectTargetPointFact? DefectTarget = null, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? TaskCode = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? FieldDiscoveryId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FieldTaskLocationReferencesFact? LocationReferences = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MeasurementExecutionMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PolicySetRevisionId = null);
 
 public sealed record DefectTargetPointFact(double Longitude, double Latitude);
+
+public sealed record FieldTaskLocationReferencesFact(FieldTaskLocationReferenceFact[] Items, bool HasMore, string Version,
+    string? UnavailableReason = null);
+public sealed record FieldTaskLocationReferenceFact(string SourceKind, Guid SourceId, Guid? EvidenceId, Guid? FileId,
+    string Source, string PositionMeaning, double Longitude, double Latitude, double? AccuracyMeters,
+    DateTimeOffset? CapturedAt, long? TimestampMs, string? SourceVersion = null);
 
 public sealed record CrewRepairContextFact(Guid PackageId, Guid ItemId, Guid BindingId, string Mode,
     string Status, string ItemVersion, string RepairPlan, string ChecklistVersion, CrewRepairAttemptFact? Attempt = null,

@@ -1,0 +1,45 @@
+@base = https://localhost
+@project = 00000000-0000-0000-0000-000000000000
+@batch = 00000000-0000-0000-0000-000000000000
+@lot = 00000000-0000-0000-0000-000000000000
+@etag = "replace-with-current-etag"
+@key = replace-with-unique-key
+
+GET {{base}}/api/v1/projects/{{project}}/normal-repair-options
+
+###
+GET {{base}}/api/v1/projects/{{project}}/measurement-batches/{{batch}}/normal-reconciliation
+
+###
+POST {{base}}/api/v1/projects/{{project}}/normal-repair-lots/preview
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{
+  "measurementBatchId": "{{batch}}",
+  "measurementBatchVersion": "replace",
+  "name": "Lô NORMAL",
+  "defaults": { "roadPart": "CATALOG", "methodCode": "METHOD", "repairPlan": "Kế hoạch", "checklistVersion": "v1" },
+  "members": []
+}
+
+###
+GET {{base}}/api/v1/projects/{{project}}/normal-repair-lots?state=PENDING_APPROVAL&limit=20
+
+###
+POST {{base}}/api/v1/projects/{{project}}/normal-repair-lots/{{lot}}/approve
+Idempotency-Key: {{key}}
+If-Match: {{etag}}
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{"reason":"Đã kiểm tra toàn bộ hồ sơ"}
+
+###
+POST {{base}}/api/v1/projects/{{project}}/normal-repair-lots/{{lot}}/dispatches
+Idempotency-Key: {{key}}
+If-Match: {{etag}}
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{"crewId":"00000000-0000-0000-0000-000000000000","dueAt":"2099-01-01T00:00:00Z","instructions":"Theo hồ sơ đã duyệt"}

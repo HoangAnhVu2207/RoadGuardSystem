@@ -23,6 +23,15 @@ public static class H6NotificationCatalog
             ["field.task.assigned.v1"] = (NotificationEventKind.FieldAssigned, "ASSIGNED"),
             ["field.task.assignment_ended.v1"] = (NotificationEventKind.FieldAssignmentEnded, "ASSIGNMENT_ENDED"),
             ["field.task.submitted.v1"] = (NotificationEventKind.FieldSubmitted, "SUBMITTED"),
+            ["field.observation.submitted.v1"] = (NotificationEventKind.FieldObservationSubmitted, "SUBMITTED"),
+            ["field.observation.reviewed.v1"] = (NotificationEventKind.FieldObservationReviewed, "REVIEWED"),
+            ["field.point.submitted.v1"] = (NotificationEventKind.FieldPointSubmitted, "SUBMITTED"),
+            ["field.point.supplement_requested.v1"] = (NotificationEventKind.FieldPointSupplementRequested, "SUPPLEMENT"),
+            ["field.point.stopped.v1"] = (NotificationEventKind.FieldPointStopped, "STOPPED"),
+            ["field.point.incident.v1"] = (NotificationEventKind.FieldPointIncident, "INCIDENT"),
+            ["field.point.result_rejected.v1"] = (NotificationEventKind.FieldPointResultRejected, "RESULT_REJECTED"),
+            ["field.point.disposition.v1"] = (NotificationEventKind.FieldPointDisposition, "DISPOSITION"),
+            ["field.point.confirmed.v1"] = (NotificationEventKind.FieldPointConfirmed, "CONFIRMED"),
             ["field.task.supplement_requested.v1"] = (NotificationEventKind.FieldSupplementRequested, "SUPPLEMENT"),
             ["repair.work.assigned.v1"] = (NotificationEventKind.RepairAssigned, "ASSIGNED"),
             ["repair.work.submitted.v1"] = (NotificationEventKind.RepairSubmitted, "SUBMITTED"),
@@ -89,7 +98,8 @@ public static class H6NotificationCatalog
                 return new(source, null, messageType, "", "", true);
             }
             var entry = Entries[messageType];
-            if (source.Kind != entry.Action && !(entry.Kind == NotificationEventKind.FieldAssigned && source.Kind == "REASSIGNED"))
+            if (source.Kind != entry.Action && !(entry.Kind == NotificationEventKind.FieldAssigned && source.Kind == "REASSIGNED") &&
+                !(entry.Kind == NotificationEventKind.FieldObservationReviewed && source.Kind == "CORRECTED"))
                 throw new H6NotificationProtocolException("notification_source_action_mismatch");
             if (!Enum.TryParse<NotificationSourceKind>(source.SourceKind, false, out var sourceKind)
                 || !Enum.IsDefined(sourceKind) || Enum.GetName(sourceKind) != source.SourceKind)

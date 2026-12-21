@@ -1,5 +1,7 @@
 # Web Supervisor & Project Manager integration handoff
 
+Ghép trạng thái quyết định, minh chứng và ảnh thu nhỏ WebP theo dự án bằng WebSession. [API đọc nguồn, ảnh minh chứng và phát video khảo sát](../../../deploy/fe-handoff/VIDEO-FIELD-REVIEW.md) · [Phạm vi kiểm local](../../../planning/development/VIDEO-FIELD-CONVERGENCE.md)
+
 <!-- CURRENT-DOCS-SYNC-BEGIN -->
 
 ## Current integration — 2026-10-27

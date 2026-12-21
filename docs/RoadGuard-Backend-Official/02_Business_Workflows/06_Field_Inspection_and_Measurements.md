@@ -1,5 +1,11 @@
 # Kiểm tra hiện trường và số đo Crew
 
+## Ảnh trước sửa và hạn giao việc
+
+PM chọn `KEEP_NEW` cho phát hiện của Crew khi lần nộp mới nhất có ít nhất một ảnh `BEFORE` đã `VERIFIED`, đúng phát hiện và dự án. Thiếu ảnh trả `409 field_observation_before_photo_required` và hồ sơ ở `PENDING_PM` để PM có thể yêu cầu bổ sung.
+
+Hạn giao mới khi tạo nhiệm vụ đo đạc hoặc giao sửa Normal/Fast Track phải sau thời điểm BE nhận request. Hạn bằng hoặc trước thời điểm nhận trả `422 due_at_must_be_future`. So sánh theo UTC. Web hiển thị giờ Việt Nam và giữ nội dung form để PM sửa.
+
 <!-- CURRENT-DOCS-SYNC-BEGIN -->
 
 ## Current integration — 2026-10-27

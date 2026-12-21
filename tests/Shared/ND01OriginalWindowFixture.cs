@@ -39,8 +39,13 @@ internal static class ND01OriginalWindowFixture
         var field = new FieldInspectionWorkflowRepository(db, new IdempotencyOperationService(db), clock, validator, validator);
         return new(db, clock, field, validator, repairs);
     }
-    internal static async Task<State> Prepare(RoadGuardDbContext db, Source source, string condition = "valid")
+    internal static async Task<State> Prepare(RoadGuardDbContext db, Source source, string condition = "valid",
+        Func<Guid, Guid, Guid, string, string, Task<StoredFile>>? verifiedFile = null,
+        Func<RoadCoverageCommand, Task<RoadCoverageResult>>? confirmCoverage = null)
     {
+        Task<StoredFile> File(Guid target, Guid actor, string purpose, string mime) => verifiedFile is null
+            ? VerifiedFile(db, source.Project, target, actor, purpose, mime)
+            : verifiedFile(source.Project, target, actor, purpose, mime);
         async Task<bool> Current(CancellationToken token) => await new ProjectScopeGuard(new ProjectMembershipReadModel(db), TimeProvider.System)
             .AuthorizeAsync(source.Crew, UserRoleCode.RepairCrew, source.Project, token) is not null;
         var policies = new RepairPolicyRepository(db, new IdempotencyOperationService(db), TimeProvider.System);
@@ -76,7 +81,7 @@ internal static class ND01OriginalWindowFixture
             new RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldStartInputFact(Guid.NewGuid(), DateTimeOffset.UtcNow), Guid.NewGuid().ToString(), taskVersion, direct), Current, default);
         Assert.Equal(201, firstResult.Status);
         var first = await db.Set<FieldTaskStartOrigin>().AsNoTracking().SingleAsync(row => row.TaskId == binding.TaskId);
-        var before = await VerifiedFile(db, source.Project, binding.TaskId, source.Crew, "BEFORE", "image/jpeg");
+        var before = await File(binding.TaskId, source.Crew, "BEFORE", "image/jpeg");
         var itemVersion = Convert.ToBase64String(await db.RepairItems.Where(row => row.Id == item).Select(row => EF.Property<byte[]>(row, "RowVersion")).SingleAsync());
         var assessed = await repairs.AssessAsync(new(source.Crew, UserRoleCode.RepairCrew, source.Project, package, item, binding.TaskId,
             new(Guid.NewGuid(), first.Id, [new("depth", "DepressionDepth", 1, "KNOWN", null, "LENGTH", "mm", null, null, "on road", "FIELD", "measured", "measured")],
@@ -84,7 +89,7 @@ internal static class ND01OriginalWindowFixture
                 new("POSITION_CHECKLIST", "ROUTE_CHAINAGE_MARKINGS_CONFIRMED", null, null, null, null, source.Route, 1),
                 StopConditions: new() { ["DANGER"] = false }), Guid.NewGuid().ToString(), itemVersion), default);
         Assert.Equal(201, assessed.Status); var assessment = Assert.IsType<RepairAssessmentFact>(assessed.Value); Assert.Equal("READY", assessment.Readiness);
-        var file = await VerifiedFile(db, source.Project, source.Project, source.Supervisor, "HANDOVER_DOCUMENT", "application/pdf");
+        var file = await File(source.Project, source.Supervisor, "HANDOVER_DOCUMENT", "application/pdf");
         var day = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
         var handover = HandoverDocument.Create(Guid.NewGuid(), source.Project, Guid.NewGuid().ToString(), day.AddDays(-2), source.Supervisor, file.Id, "accepted road");
         db.Add(handover); await db.SaveChangesAsync();
@@ -92,10 +97,12 @@ internal static class ND01OriginalWindowFixture
             null, WarrantyScope.RoadSection, "road scope", file.Id, WarrantyStatus.Active); db.Add(warranty); await db.SaveChangesAsync();
         var coverage = new RoadCoverageRepository(db, TimeProvider.System);
         var read = (await coverage.ReadAsync(source.Supervisor, UserRoleCode.Supervisor, source.Project, default)).Value!;
-        var confirmed = condition == "missing" ? null : await coverage.ConfirmAsync(new(source.Supervisor, UserRoleCode.Supervisor, source.Project,
+        var command = new RoadCoverageCommand(source.Supervisor, UserRoleCode.Supervisor, source.Project,
             new(obligation.Id, read.Scopes.Single(row => row.ObligationId == obligation.Id).ScopeHash, handover.Id,
                 read.Sources.Single(row => row.Id == handover.Id).Version, "WARRANTY", warranty.Id, read.Sources.Single(row => row.Id == warranty.Id).Version,
-                DateTimeOffset.UtcNow.AddHours(condition == "mismatched" ? 1 : -1), DateTimeOffset.UtcNow.AddDays(7), condition == "test-only" ? "TEST_ONLY" : "REAL_SOURCE", "actual source-linked acceptance"), Guid.NewGuid().ToString(), read.Version), default);
+                DateTimeOffset.UtcNow.AddHours(condition == "mismatched" ? 1 : -1), DateTimeOffset.UtcNow.AddDays(7), condition == "test-only" ? "TEST_ONLY" : "REAL_SOURCE", "actual source-linked acceptance"), Guid.NewGuid().ToString(), read.Version);
+        var confirmed = condition == "missing" ? null : confirmCoverage is null
+            ? await coverage.ConfirmAsync(command, default) : await confirmCoverage(command);
         if (confirmed is not null) Assert.Equal(201, confirmed.Status);
         var eligible = await new RepairEligibilityRepository(db, TimeProvider.System).ReadAsync(new(source.Crew, UserRoleCode.RepairCrew, source.Project, package, item), default);
         Assert.Equal(200, eligible.Status); if (condition == "valid") Assert.Empty(eligible.Value!.MissingReasons);

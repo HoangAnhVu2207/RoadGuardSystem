@@ -11,6 +11,97 @@ namespace RoadGuardSystem.ApiTests.Authentication;
 public sealed class ManualSwaggerContractTests
 {
     [Fact]
+    public async Task FieldPointsDocumentIndependentSourceVersionStrongPreconditionsAndCookieSecurity()
+    {
+        using var document = await Document();
+        if (Environment.GetEnvironmentVariable("RG_FIELD_POINT_SWAGGER") is { } output)
+            await File.WriteAllTextAsync(output, document.RootElement.GetRawText());
+        var paths = document.RootElement.GetProperty("paths");
+        const string prefix = "/api/v1/projects/{projectId}";
+        foreach (var (path, method, id) in new[]
+        {
+            (prefix + "/field-inspection-tasks/{taskId}/repair-points", "post", "SWG-239"),
+            (prefix + "/field-repair-points", "get", "SWG-240"),
+            (prefix + "/field-repair-points/{pointId}", "get", "SWG-241"),
+            (prefix + "/field-repair-points/{pointId}/source-submissions", "post", "SWG-242")
+        })
+        {
+            var operation = paths.GetProperty(path).GetProperty(method);
+            Assert.Equal(id, operation.GetProperty("x-roadguard-api-id").GetString());
+            Assert.Contains(operation.GetProperty("security").EnumerateArray(), x => x.TryGetProperty("Bearer", out _));
+            Assert.Contains(operation.GetProperty("security").EnumerateArray(), x => x.TryGetProperty("WebSession", out _) &&
+                (method == "get" || x.TryGetProperty("CsrfToken", out _) && x.TryGetProperty("AntiforgeryCookie", out _)));
+            var success = operation.GetProperty("responses").GetProperty(method == "post" ? "201" : "200");
+            Assert.True(success.GetProperty("headers").TryGetProperty("Cache-Control", out _));
+            if (method == "post")
+            {
+                foreach (var header in new[] { "Idempotency-Key", "If-Match" })
+                    Assert.Contains(operation.GetProperty("parameters").EnumerateArray(), x =>
+                        x.GetProperty("name").GetString() == header && x.GetProperty("required").GetBoolean());
+                Assert.True(operation.GetProperty("responses").TryGetProperty("428", out _));
+                Assert.Contains("concurrency_conflict", operation.GetProperty("responses").GetProperty("409").GetProperty("description").GetString());
+            }
+        }
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        Assert.True(schemas.GetProperty("FieldRepairPointViewDto").GetProperty("properties").TryGetProperty("sourceVersion", out _));
+        Assert.False(schemas.GetProperty("FieldRepairPointCreateDto").GetProperty("additionalProperties").GetBoolean());
+    }
+
+    [Fact]
+    public async Task FastTrackOfflineAuthorityAndIntakeAreAdditiveAndDocumented()
+    {
+        using var document = await Document();
+        var paths = document.RootElement.GetProperty("paths");
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        const string prefix = "/api/v1/projects/{projectId}/offline";
+        var prepare = paths.GetProperty(prefix + "/snapshots").GetProperty("post");
+        var read = paths.GetProperty(prefix + "/snapshots/{snapshotId}").GetProperty("get");
+        var request = schemas.GetProperty("OfflineSnapshotInput");
+        Assert.True(request.GetProperty("properties").TryGetProperty("prepareFastTrackOffline", out _));
+        if (request.TryGetProperty("required", out var required))
+            Assert.DoesNotContain(required.EnumerateArray(), item => item.GetString() == "prepareFastTrackOffline");
+        foreach (var (operation, status) in new[] { (prepare, "201"), (read, "200") })
+        {
+            var snapshot = operation.GetProperty("responses").GetProperty(status).GetProperty("content")
+                .GetProperty("application/json").GetProperty("schema").GetProperty("properties").GetProperty("snapshot");
+            var authority = snapshot.GetProperty("properties").GetProperty("fastTrackOfflineAuthority").GetProperty("properties");
+            Assert.Equal("uuid", authority.GetProperty("authorityId").GetProperty("format").GetString());
+            foreach (var field in new[] { "issuedAt", "executionExpiresAt", "syncDueAt" })
+                Assert.Equal("date-time", authority.GetProperty(field).GetProperty("format").GetString());
+        }
+        Assert.Contains("OfflineFastTrackIntake", schemas.GetProperty("OfflineBatchResult").GetProperty("properties")
+            .GetProperty("fastTrackOfflineIntake").GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LateClaimsExposeSeparateResultDispositionStrongVersionAndCookieBoundary()
+    {
+        using var document = await Document();
+        if (Environment.GetEnvironmentVariable("RG_LATE_CLAIM_SWAGGER") is { } output)
+            await File.WriteAllTextAsync(output, document.RootElement.GetRawText());
+        var root = document.RootElement;
+        const string prefix = "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/tasks/{taskId}/late-claims";
+        foreach (var (method, suffix) in new[] { ("get", ""), ("post", ""), ("get", "/{claimId}"), ("post", "/{claimId}/submissions"), ("post", "/{claimId}/decisions") })
+        {
+            var op = root.GetProperty("paths").GetProperty(prefix + suffix).GetProperty(method);
+            Assert.Contains(op.GetProperty("security").EnumerateArray(), x => x.TryGetProperty("Bearer", out _));
+            Assert.Contains(op.GetProperty("security").EnumerateArray(), x => x.TryGetProperty("WebSession", out _) &&
+                (method == "get" || x.TryGetProperty("CsrfToken", out _)));
+            if (method == "post")
+            {
+                Assert.Contains(op.GetProperty("parameters").EnumerateArray(), x => x.GetProperty("name").GetString() == "Idempotency-Key" && x.GetProperty("required").GetBoolean());
+                Assert.Contains("late_claim_source_invalid", op.GetProperty("responses").GetProperty("409").GetProperty("description").GetString());
+                if (suffix.Length != 0) Assert.Contains(op.GetProperty("parameters").EnumerateArray(), x => x.GetProperty("name").GetString() == "If-Match" && x.GetProperty("required").GetBoolean());
+            }
+        }
+        var schemas = root.GetProperty("components").GetProperty("schemas");
+        foreach (var name in new[] { "originalTimeVerified", "executionAuthorizationCreated", "formalRepairResolved" })
+            Assert.False(schemas.GetProperty("RepairLateClaimView").GetProperty("properties").GetProperty(name).GetProperty("enum")[0].GetBoolean());
+        Assert.False(schemas.GetProperty("RepairLateClaimDecisionInput").GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(new[] { "ACCEPT_RESULT", "REQUEST_SUPPLEMENT", "REJECT" }, schemas.GetProperty("RepairLateClaimDecisionInput").GetProperty("properties").GetProperty("decision").GetProperty("enum").EnumerateArray().Select(x => x.GetString()));
+    }
+
+    [Fact]
     public async Task OccurrencePostponeAndInboxMetadataExposeTypedIndependentReadContract()
     {
         using var document = await Document();
@@ -77,6 +168,13 @@ public sealed class ManualSwaggerContractTests
         if (Environment.GetEnvironmentVariable("RG_FIELD_GPS_SWAGGER") is { } output)
             await File.WriteAllTextAsync(output, document.RootElement.GetRawText());
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        var task = schemas.GetProperty("FieldTaskViewFact").GetProperty("properties");
+        Assert.True(task.TryGetProperty("locationReferences", out var references));
+        Assert.Contains("FieldTaskLocationReferencesFact", references.GetRawText(), StringComparison.Ordinal);
+        var sourcePoint = schemas.GetProperty("FieldTaskLocationReferenceFact").GetProperty("properties");
+        foreach (var name in new[] { "sourceKind", "sourceId", "evidenceId", "source", "positionMeaning", "longitude", "latitude", "accuracyMeters", "capturedAt", "timestampMs", "sourceVersion" })
+            Assert.True(sourcePoint.TryGetProperty(name, out _), name);
+        Assert.False(sourcePoint.TryGetProperty("contentPath", out _));
         foreach (var name in new[] { "FieldCaptureCoordinates", "FieldCaptureCoordinatesFact" })
         {
             var schema = schemas.GetProperty(name);
@@ -669,13 +767,33 @@ public sealed class ManualSwaggerContractTests
         });
         Assert.True(context.GetProperty("executionTime").GetProperty("nullable").GetBoolean());
         var executionTime = schemas.GetProperty("RepairExecutionTimeFact").GetProperty("properties");
-        executionTime.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("bindingId", "taskId", "assignmentId", "start", "finish", "attempt", "missingReasons", "reconciliationAvailability", "syncClockId", "originalSyncDueAt", "normalOfflineReview");
+        executionTime.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("bindingId", "taskId", "assignmentId", "start", "finish", "attempt", "missingReasons", "reconciliationAvailability", "syncClockId", "originalSyncDueAt", "normalOfflineReview", "fastTrack");
         foreach (var name in new[] { "start", "finish", "attempt", "syncClockId", "originalSyncDueAt" }) Assert.True(executionTime.GetProperty(name).GetProperty("nullable").GetBoolean());
         schemas.GetProperty("RepairExecutionEventTimeFact").GetProperty("properties").EnumerateObject().Select(x => x.Name)
-            .Should().BeEquivalentTo("effectId", "originId", "originalActorId", "contentHash", "claimedAt", "serverReceivedAt", "verifiedOriginalAt", "timeProvenance", "timeAssessment");
+            .Should().BeEquivalentTo("effectId", "originId", "originalActorId", "contentHash", "claimedAt", "serverReceivedAt", "verifiedOriginalAt", "timeProvenance", "timeAssessment", "sync");
         executionTime.GetProperty("reconciliationAvailability").GetProperty("enum").EnumerateArray().Select(x => x.GetString())
             .Should().BeEquivalentTo("NOT_REQUIRED", "NO_SUPPORTED_PROOF_SOURCE", "SOURCE_NOT_READY");
         Assert.True(executionTime.GetProperty("normalOfflineReview").GetProperty("nullable").GetBoolean());
+        Assert.True(executionTime.GetProperty("fastTrack").GetProperty("nullable").GetBoolean());
+        var fastTrack = schemas.GetProperty("FastTrackExecutionTimeFact").GetProperty("properties");
+        fastTrack.GetProperty("supportedWorkflow").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("HYBRID");
+        fastTrack.GetProperty("timeReadiness").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("TIME_SOURCES_ESTABLISHED", "INCOMPLETE");
+        fastTrack.GetProperty("windowState").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("UNPROVEN", "NOT_YET_OPEN", "OPEN", "EXPIRED");
+        Assert.True(fastTrack.GetProperty("offlineReview").GetProperty("nullable").GetBoolean());
+        var ftAcceptance = schemas.GetProperty("FastTrackOfflineAcceptance").GetProperty("properties");
+        ftAcceptance.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("basis", "evidenceReviewed", "originalTimeUnverifiedAcknowledged", "afterEvidenceConfirmed", "authorizationWindowReviewed", "timingExceptionAcknowledged");
+        ftAcceptance.GetProperty("basis").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("FT_SIGNED_EVIDENCE_REVIEW_V1", "FT_RECONCILED_EVIDENCE_REVIEW_V2");
+        Assert.True(ftAcceptance.GetProperty("timingExceptionAcknowledged").GetProperty("nullable").GetBoolean());
+        Assert.True(fastTrack.GetProperty("reconciledReview").GetProperty("nullable").GetBoolean());
+        Assert.True(fastTrack.GetProperty("timeReconciliation").GetProperty("nullable").GetBoolean());
+        var reconciliation = schemas.GetProperty("FastTrackTimeReconciliation").GetProperty("properties");
+        Assert.False(reconciliation.GetProperty("originalTimeVerified").GetProperty("enum")[0].GetBoolean());
+        reconciliation.GetProperty("physicalExecutionTime").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("NOT_VERIFIED");
+        var ftDecision = schemas.GetProperty("FastTrackOfflineReviewDecisionFact").GetProperty("properties");
+        Assert.False(ftDecision.GetProperty("originalTimeVerified").GetProperty("enum")[0].GetBoolean());
+        ftDecision.GetProperty("executionTimeCompliance").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("NOT_VERIFIED");
+        Assert.True(schemas.GetProperty("RepairAttemptReviewInput").GetProperty("properties").GetProperty("fastTrackOfflineAcceptance").GetProperty("nullable").GetBoolean());
+        Assert.True(schemas.GetProperty("RepairExecutionEventTimeFact").GetProperty("properties").GetProperty("sync").GetProperty("nullable").GetBoolean());
         var acceptance = schemas.GetProperty("NormalOfflineAcceptance").GetProperty("properties");
         acceptance.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo("basis", "evidenceReviewed", "originalTimeUnverifiedAcknowledged", "afterEvidenceConfirmed");
         acceptance.GetProperty("basis").GetProperty("enum").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo("NORMAL_OFFLINE_EVIDENCE_V1");
@@ -741,7 +859,7 @@ public sealed class ManualSwaggerContractTests
             .SelectMany(path => path.Value.EnumerateObject())
             .Where(method => method.Value.TryGetProperty("x-roadguard-api-id", out _))
             .Select(method => method.Value).ToArray();
-        operations.Should().HaveCount(238);
+        operations.Should().HaveCount(280);
         foreach (var operation in operations)
         {
             var id = operation.GetProperty("x-roadguard-api-id").GetString();
@@ -812,8 +930,8 @@ public sealed class ManualSwaggerContractTests
         using var expected = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Contracts", "swagger-source-expectations.json")));
         using var document = await Document();
         var rows = expected.RootElement.EnumerateArray().ToArray();
-        rows.Should().HaveCount(238);
-        rows.Select(x => x.GetProperty("id").GetString()).Distinct().Should().HaveCount(238);
+        rows.Should().HaveCount(280);
+        rows.Select(x => x.GetProperty("id").GetString()).Distinct().Should().HaveCount(280);
         var paths = document.RootElement.GetProperty("paths");
         foreach (var row in rows)
         {
@@ -1011,7 +1129,7 @@ public sealed class ManualSwaggerContractTests
         rows.GroupBy(x => x.GetProperty("owner").GetString()).ToDictionary(x => x.Key!, x => x.Count())
             .Should().BeEquivalentTo(new Dictionary<string, int>
             {
-                ["HUY"] = 122,
+                ["HUY"] = 164,
                 ["ANH"] = 93,
                 ["SHARED_SETUP"] = 19,
                 ["SPECIAL_EXTERNAL_OR_NONMANUAL"] = 4
@@ -1021,8 +1139,8 @@ public sealed class ManualSwaggerContractTests
                 .Where(method => method.Value.TryGetProperty("x-roadguard-api-id", out _))
                 .Select(method => (Route: path.Name, Method: method.Name.ToUpperInvariant(), Id: method.Value.GetProperty("x-roadguard-api-id").GetString()!)))
             .ToArray();
-        live.Should().HaveCount(238);
-        live.Select(x => x.Id).Distinct().Should().HaveCount(238);
+        live.Should().HaveCount(280);
+        live.Select(x => x.Id).Distinct().Should().HaveCount(280);
         live.Select(x => (x.Route, x.Method, x.Id))
             .Should().BeEquivalentTo(rows.Select(x => (Route: x.GetProperty("route").GetString()!, Method: x.GetProperty("method").GetString()!, Id: x.GetProperty("id").GetString()!)));
 

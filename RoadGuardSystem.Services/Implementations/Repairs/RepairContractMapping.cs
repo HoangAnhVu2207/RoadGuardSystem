@@ -42,7 +42,7 @@ internal static class RepairContractMapping
         value.CaptureType,
         value.Repaired,
         value.UnrepairedReason,
-        value.DeviceId);
+        value.DeviceId, value.VisitObservation);
     public static RepairFieldTaskData ToData(FieldTaskCreateInput value) => new(value.DefectId,
         value.DefectVersion,
         value.SurveyId,
@@ -58,7 +58,8 @@ internal static class RepairContractMapping
         value.AssignedToUserId,
         value.DueAt,
         value.MapPublicationId,
-        value.CrsProfileRevisionId);
+        value.CrsProfileRevisionId,
+        value.FieldDiscoveryId);
     public static RepairActualScopeData ToData(RepairActualScopeInput value) => new(value.PhysicalRoadId,
         value.RouteVersionId,
         value.SegmentSetId,
@@ -107,7 +108,7 @@ internal static class RepairContractMapping
         value.IntakeReadiness);
     public static RepairAttemptReviewData ToData(RepairAttemptReviewInput value) => new(value.FieldSubmissionId,
         value.Decision,
-        value.Reason, value.NormalOfflineAcceptance);
+        value.Reason, value.NormalOfflineAcceptance, value.FastTrackOfflineAcceptance);
     public static RepairAttemptReviewView ToWire(RepairAttemptReviewFact value) => new(value.ReviewId,
         value.ItemId,
         value.SubmissionId,
@@ -201,7 +202,7 @@ internal static class RepairContractMapping
         value.IntakeSubmissions?.Select(row => new RepairIntakeHistoryView(row.Id, row.AttemptId, row.SubmissionId,
             row.RootSubmissionId, row.PreviousLinkId, row.TaskId, row.ContentHash, row.Effective)).ToArray(),
         value.AttemptReviews?.Select(row => new RepairReviewHistoryView(row.Id, row.AttemptId, row.IntakeLinkId,
-            row.SubmissionId, row.ContentHash, row.ActorId, row.Role, row.Decision, row.Reason, row.At, row.Current, row.NormalOfflineAcceptance)).ToArray(),
+            row.SubmissionId, row.ContentHash, row.ActorId, row.Role, row.Decision, row.Reason, row.At, row.Current, row.NormalOfflineAcceptance, row.FastTrackOfflineAcceptance)).ToArray(),
         value.TaskBindings?.Select(ToWire).ToArray());
     public static RepairItemAssignData ToData(RepairItemAssignInput value) => new(value.Task is null ? null! : ToData(value.Task),
         value.PolicyRevisionId,
@@ -210,7 +211,8 @@ internal static class RepairContractMapping
         value.Mode,
         value.RepairPlan,
         value.ChecklistVersion,
-        value.Reason);
+        value.Reason, value.MeasuredSource is null ? null : new(value.MeasuredSource.Kind, value.MeasuredSource.Id,
+            value.MeasuredSource.Version, value.MeasuredSource.ContentHash));
     public static RepairItemView ToWire(RepairItemFact value) => new(value.Id,
         value.ProjectId,
         value.DefectId,
@@ -239,7 +241,8 @@ internal static class RepairContractMapping
         value.Measurements is null ? null : value.Measurements.Select(element => element is null ? null! : ToData(element)).ToArray(),
         value.Evidence is null ? null : value.Evidence.Select(element => element is null ? null! : ToData(element)).ToArray(),
         value.LocationProof is null ? null : ToData(value.LocationProof),
-        value.DeviceId, value.StopConditions);
+        value.DeviceId, value.StopConditions, value.MeasuredSource is null ? null :
+            new(value.MeasuredSource.Kind, value.MeasuredSource.Id, value.MeasuredSource.Version, value.MeasuredSource.ContentHash));
     public static RepairObligationData ToData(RepairObligationInput value) => new(value.Kind,
         value.Mandatory,
         value.Scope is null ? null! : ToData(value.Scope),

@@ -160,6 +160,7 @@ public sealed class AiVideoTelemetryRepository(RoadGuardDbContext db, TimeProvid
         try { source = await new AiVideoWorkRepository(db).ReadSourceAsync(work, ct); }
         catch (InvalidOperationException) { throw new AiRequestException(409, "telemetry_source_not_ready"); }
         long duration;
+        long? embeddedEndMs = null;
         try
         {
             using var admission = JsonDocument.Parse(work.AdmissionJson);
@@ -168,6 +169,17 @@ public sealed class AiVideoTelemetryRepository(RoadGuardDbContext db, TimeProvid
             if (duration <= 0 || a.GetProperty("inputSha256").GetString() != source.Sha256 || a.GetProperty("inputBytes").GetInt64() != source.Bytes ||
                 a.GetProperty("attemptId").GetGuid() != work.CurrentAttemptId || a.GetProperty("sourceVideoFileId").GetGuid() != work.SourceVideoFileId)
                 throw new InvalidOperationException();
+            if (a.TryGetProperty("contractVersion", out var version) && version.ValueEquals("rg-ai-worker-v2"))
+            {
+                using var manifest = JsonDocument.Parse(job.ManifestJson);
+                if (manifest.RootElement.TryGetProperty("embeddedTelemetryEndMs", out var end))
+                {
+                    if (!end.TryGetInt64(out var endMs) || endMs <= 0 || endMs > duration ||
+                        a.GetProperty("manifestHash").GetString() != job.ManifestHash)
+                        throw new InvalidOperationException();
+                    embeddedEndMs = endMs;
+                }
+            }
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         { throw new AiRequestException(409, "telemetry_source_not_ready"); }
@@ -183,14 +195,18 @@ public sealed class AiVideoTelemetryRepository(RoadGuardDbContext db, TimeProvid
         }
         var head = await db.AiVideoTelemetryRevisions.AsNoTracking().Where(x => x.WorkId == work.Id).OrderByDescending(x => x.Number).Select(x => x.Id).FirstOrDefaultAsync(ct);
         var paired = await ReadPairedAsync(work, source.OwnerId, ct);
-        return new(work.Id, work.ProjectId, work.CurrentAttemptId, work.SourceVideoFileId, source.Sha256, duration, work.AdmissionJson, head, embedded, paired);
+        return new(work.Id, work.ProjectId, work.CurrentAttemptId, work.SourceVideoFileId, source.Sha256, duration, work.AdmissionJson, head, embedded, paired, embeddedEndMs);
     }
 
-    internal async Task<AiPairedTelemetryFile?> ReadPairedAsync(AiVideoWorkItem work, Guid ownerId, CancellationToken ct)
+    internal Task<AiPairedTelemetryFile?> ReadPairedAsync(AiVideoWorkItem work, Guid ownerId, CancellationToken ct)
+        => ReadPairedAsync(work.DatasetId, work.ProjectId, work.SourceVideoFileId, ownerId, ct);
+
+    internal async Task<AiPairedTelemetryFile?> ReadPairedAsync(Guid datasetId, Guid projectId, Guid videoFileId,
+        Guid ownerId, CancellationToken ct)
     {
         var dataset = await (from d in db.SurveyDataVersions.AsNoTracking()
                              join s in db.Surveys.AsNoTracking() on d.SurveyId equals s.Id
-                             where d.Id == work.DatasetId && s.ProjectId == work.ProjectId
+                             where d.Id == datasetId && s.ProjectId == projectId
                              select new { d.PairsManifest, d.SourceManifest, s.SurveyRequestId }).SingleAsync(ct);
         if (string.IsNullOrWhiteSpace(dataset.PairsManifest)) return null;
         Guid telemetryId; long offset;
@@ -198,7 +214,7 @@ public sealed class AiVideoTelemetryRepository(RoadGuardDbContext db, TimeProvid
         {
             var pairs = JsonSerializer.Deserialize<StoredPair[]>(dataset.PairsManifest, PairJsonOptions)
                 ?? throw new JsonException();
-            var matches = pairs.Where(p => p.VideoFileId == work.SourceVideoFileId).ToArray();
+            var matches = pairs.Where(p => p.VideoFileId == videoFileId).ToArray();
             if (matches.Length == 0) return null;
             if (matches.Length != 1) throw new InvalidOperationException();
             var pair = matches[0];
@@ -212,7 +228,7 @@ public sealed class AiVideoTelemetryRepository(RoadGuardDbContext db, TimeProvid
         var file = await (from f in db.Files.AsNoTracking()
                           join u in db.UploadSessions.AsNoTracking() on f.Id equals u.FileId
                           join s in db.FileScopes.AsNoTracking() on f.Id equals s.FileId
-                          where f.Id == telemetryId && s.ProjectId == work.ProjectId && s.TargetId == dataset.SurveyRequestId && s.Purpose == "TELEMETRY" &&
+                          where f.Id == telemetryId && s.ProjectId == projectId && s.TargetId == dataset.SurveyRequestId && s.Purpose == "TELEMETRY" &&
                               s.OwnerUserId == ownerId && u.OwnerUserId == ownerId && f.UploadedByUserId == ownerId && u.Purpose == s.Purpose &&
                               u.Status == UploadSessionStatus.Verified && u.ExpectedChecksumSha256 == f.Checksum && u.ExpectedSizeBytes == f.SizeBytes &&
                               u.MediaType == f.MimeType && u.ObjectKey == f.StorageUri

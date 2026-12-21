@@ -15,12 +15,14 @@ public sealed record RepairFieldPositionData(string Kind, string? Checklist, dou
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairFieldSubmissionData(Guid OriginId, Guid StartOriginId, Guid? ParentSubmissionId,
     RepairFieldMeasurementData[]? Measurements, RepairFieldEvidenceData[]? Evidence, RepairFieldPositionData? LocationProof,
-    string CaptureType, bool? Repaired, string? UnrepairedReason, Guid? DeviceId = null);
+    string CaptureType, bool? Repaired, string? UnrepairedReason, Guid? DeviceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections.FieldVisitObservationFact? VisitObservation = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairFieldTaskData(Guid DefectId, string DefectVersion, Guid? SurveyId, string SourceKind,
     Guid RouteVersionId, Guid? SegmentSetId, Guid? LayoutRevisionId, string? SlabId, string Purpose,
     byte RequiredMeasurementType, string MeasurementScope, string? Instructions, Guid AssignedToUserId,
-    DateTimeOffset DueAt, Guid? MapPublicationId = null, Guid? CrsProfileRevisionId = null);
+    DateTimeOffset DueAt, Guid? MapPublicationId = null, Guid? CrsProfileRevisionId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? FieldDiscoveryId = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairActualScopeData(Guid PhysicalRoadId, Guid RouteVersionId, Guid? SegmentSetId,
     Guid? LayoutRevisionId, string? SlabId, decimal FromMeters, decimal ToMeters, decimal OffsetFromMeters, decimal OffsetToMeters);
@@ -35,7 +37,8 @@ public sealed record RepairAttemptIntakeFact(Guid AttemptId, Guid LinkId, Guid I
     Guid ReviewClockId, DateTimeOffset OriginalReviewDueAt, string IntakeReadiness);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairAttemptReviewData(Guid FieldSubmissionId, string Decision, string Reason,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance? NormalOfflineAcceptance = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance? NormalOfflineAcceptance = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance? FastTrackOfflineAcceptance = null);
 public sealed record RepairAttemptReviewFact(Guid ReviewId, Guid ItemId, Guid SubmissionId, string Decision,
     string ReceiptActivation);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -76,11 +79,13 @@ public sealed record RepairIntakeHistoryFact(Guid Id, Guid AttemptId, Guid Submi
     Guid? PreviousLinkId, Guid TaskId, string ContentHash, bool Effective);
 public sealed record RepairReviewHistoryFact(Guid Id, Guid AttemptId, Guid IntakeLinkId, Guid SubmissionId,
     string ContentHash, Guid ActorId, string Role, string Decision, string Reason, DateTimeOffset At, bool Current,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewDecisionFact? NormalOfflineAcceptance = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewDecisionFact? NormalOfflineAcceptance = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] global::RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact? FastTrackOfflineAcceptance = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairItemAssignData(RepairFieldTaskData Task, Guid? PolicyRevisionId, string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record RepairItemProposeData(Guid ObligationId, string Mode, string RepairPlan, string ChecklistVersion, string Reason);
+public sealed record RepairItemProposeData(Guid ObligationId, string Mode, string RepairPlan, string ChecklistVersion, string Reason,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] PointMeasuredSource? MeasuredSource = null);
 public sealed record RepairCurrentBindingFact(Guid Id, Guid TaskId, Guid AssignmentId, Guid? PolicyRevisionId,
     string? PolicyContentHash, string PlanHash, string ChecklistVersion);
 public sealed record RepairItemFact(Guid Id, Guid ProjectId, Guid DefectId, Guid ObligationId, string Mode,
@@ -96,7 +101,8 @@ public sealed record RepairItemSourceFact(Guid OriginProjectId, Guid Responsibil
 public sealed record RepairMeasurementAssessmentData(Guid OriginId, Guid FieldFirstStartId,
     RepairFieldMeasurementData[]? Measurements, RepairFieldEvidenceData[]? Evidence,
     RepairFieldPositionData? LocationProof, Guid? DeviceId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, bool?>? StopConditions = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, bool?>? StopConditions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PointMeasuredSource? MeasuredSource = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RepairObligationData(string Kind, bool Mandatory, RepairActualScopeData Scope, string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

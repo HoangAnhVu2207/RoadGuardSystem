@@ -23,7 +23,20 @@ public sealed class IdempotencyOperationService
         Func<CancellationToken, Task<(Guid OperationId, string OutcomeJson)>> operationHandler,
         CancellationToken cancellationToken = default)
         => ExecuteCoreAsync(actorUserId, projectId, operation, idempotencyKey, requestFingerprint,
-            operationHandler, null, null, cancellationToken);
+            operationHandler, null, null, null, cancellationToken);
+
+    // The lock and the receipt reread run inside the same transaction as the write.
+    public Task<IdempotencyOperationResult> ExecuteWithWriteLockAsync(
+        Guid? actorUserId,
+        Guid? projectId,
+        string operation,
+        string idempotencyKey,
+        string requestFingerprint,
+        Func<CancellationToken, Task> acquireWriteLock,
+        Func<CancellationToken, Task<(Guid OperationId, string OutcomeJson)>> operationHandler,
+        CancellationToken cancellationToken = default)
+        => ExecuteCoreAsync(actorUserId, projectId, operation, idempotencyKey, requestFingerprint,
+            operationHandler, null, null, acquireWriteLock, cancellationToken);
 
     /// <param name="receiptAccessGuard">Current authoritative receipt access check, in a service-owned
     /// short transaction on the same scoped DbContext. Called before replay/conflict on every path;
@@ -40,7 +53,7 @@ public sealed class IdempotencyOperationService
         CancellationToken cancellationToken,
         Func<CancellationToken, Task>? receiptAccessGuard)
         => ExecuteCoreAsync(actorUserId, projectId, operation, idempotencyKey, requestFingerprint,
-            operationHandler, null, receiptAccessGuard, cancellationToken);
+            operationHandler, null, receiptAccessGuard, null, cancellationToken);
 
     public Task<IdempotencyOperationResult> ExecuteSerializableAsync(
         Guid? actorUserId,
@@ -51,7 +64,7 @@ public sealed class IdempotencyOperationService
         Func<CancellationToken, Task<(Guid OperationId, string OutcomeJson)>> operationHandler,
         CancellationToken cancellationToken = default)
         => ExecuteCoreAsync(actorUserId, projectId, operation, idempotencyKey, requestFingerprint,
-            operationHandler, IsolationLevel.Serializable, null, cancellationToken);
+            operationHandler, IsolationLevel.Serializable, null, null, cancellationToken);
 
     // The original seven-parameter overload remains available, including reflection callers.
     /// <param name="receiptAccessGuard">Same receipt guard contract as ExecuteAsync. Serializable
@@ -69,7 +82,7 @@ public sealed class IdempotencyOperationService
         CancellationToken cancellationToken,
         Func<CancellationToken, Task>? receiptAccessGuard)
         => ExecuteCoreAsync(actorUserId, projectId, operation, idempotencyKey, requestFingerprint,
-            operationHandler, IsolationLevel.Serializable, receiptAccessGuard, cancellationToken);
+            operationHandler, IsolationLevel.Serializable, receiptAccessGuard, null, cancellationToken);
 
     /// <summary>
     /// A supplied receipt guard is called before every replay/conflict, including retry and recovery.
@@ -90,12 +103,13 @@ public sealed class IdempotencyOperationService
         Func<CancellationToken, Task<(Guid OperationId, string OutcomeJson)>> operationHandler,
         IsolationLevel? isolationLevel,
         Func<CancellationToken, Task>? receiptAccessGuard,
+        Func<CancellationToken, Task>? acquireWriteLock,
         CancellationToken cancellationToken)
     {
         try
         {
             return await ExecuteOperationAsync(actorUserId, projectId, operation, idempotencyKey,
-                requestFingerprint, operationHandler, isolationLevel, receiptAccessGuard, cancellationToken);
+                requestFingerprint, operationHandler, isolationLevel, receiptAccessGuard, acquireWriteLock, cancellationToken);
         }
         catch (ReceiptAccessGuardException exception)
         {
@@ -113,6 +127,7 @@ public sealed class IdempotencyOperationService
         Func<CancellationToken, Task<(Guid OperationId, string OutcomeJson)>> operationHandler,
         IsolationLevel? isolationLevel,
         Func<CancellationToken, Task>? receiptAccessGuard,
+        Func<CancellationToken, Task>? acquireWriteLock,
         CancellationToken cancellationToken)
     {
         IdempotencyRecord.ValidateScope(operation, idempotencyKey, requestFingerprint);
@@ -145,6 +160,7 @@ public sealed class IdempotencyOperationService
                     operationHandler,
                     isolationLevel,
                     receiptAccessGuard,
+                    acquireWriteLock,
                     cancellationToken));
         }
         catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception))
@@ -171,6 +187,7 @@ public sealed class IdempotencyOperationService
         Func<CancellationToken, Task<(Guid OperationId, string OutcomeJson)>> operationHandler,
         IsolationLevel? isolationLevel,
         Func<CancellationToken, Task>? receiptAccessGuard,
+        Func<CancellationToken, Task>? acquireWriteLock,
         CancellationToken cancellationToken)
     {
         // A commit acknowledgement can fail after the database transaction is durable. Each retry must
@@ -195,6 +212,13 @@ public sealed class IdempotencyOperationService
         {
             try
             {
+                if (acquireWriteLock is not null)
+                {
+                    await acquireWriteLock(cancellationToken);
+                    var receipt = await FindExistingAsync(actorUserId, projectId, operation, idempotencyKey, cancellationToken);
+                    if (receipt is not null) return await MapAuthorizedAsync(receipt, requestFingerprint, null, cancellationToken);
+                }
+
                 var outcome = await operationHandler(cancellationToken);
                 record = IdempotencyRecord.Create(
                     actorUserId,

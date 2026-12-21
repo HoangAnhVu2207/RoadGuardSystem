@@ -1,0 +1,28 @@
+@baseUrl = https://localhost:8443
+@projectId = 00000000-0000-4000-8000-000000000001
+@targetCaseId = 00000000-0000-4000-8000-000000000012
+@sourceCaseId = 00000000-0000-4000-8000-000000000022
+@reportId = 00000000-0000-4000-8000-000000000021
+@targetETag = "AAAAAAAABAA="
+@sourceVersion = AAAAAAAABAI=
+
+### Replace all illustrative values on an isolated environment. Supply PM Bearer from local tooling.
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/report-link-suggestions?limit=20
+Authorization: Bearer {{pmToken}}
+
+### Read report/authorized evidence content paths
+GET {{baseUrl}}/api/v1/cases/{{sourceCaseId}}/reports
+Authorization: Bearer {{pmToken}}
+
+### PM selection only; freshly read source version and target ETag
+POST {{baseUrl}}/api/v1/cases/{{targetCaseId}}/report-links
+Authorization: Bearer {{pmToken}}
+If-Match: {{targetETag}}
+Idempotency-Key: {{$guid}}
+Content-Type: application/json
+
+{
+  "reportIds": ["{{reportId}}"],
+  "sourceCaseVersions": { "{{sourceCaseId}}": "{{sourceVersion}}" },
+  "reason": "PM compared the selected report and confirmed the same incident"
+}

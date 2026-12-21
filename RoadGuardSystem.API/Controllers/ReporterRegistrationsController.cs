@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using RoadGuardSystem.API.Authentication;
 using System.ComponentModel.DataAnnotations;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
@@ -23,6 +25,7 @@ public sealed class ReporterRegistrationsController : ControllerBase
     }
 
     [HttpPost]
+    [EnableRateLimiting(AuthRateLimiting.Email)]
     public async Task<IActionResult> Register(
         RegisterReporterRequestDto request,
         [FromHeader(Name = "Idempotency-Key"), Required] string? idempotencyKey,
@@ -42,6 +45,7 @@ public sealed class ReporterRegistrationsController : ControllerBase
     }
 
     [HttpPost("verify")]
+    [EnableRateLimiting(AuthRateLimiting.Verify)]
     public async Task<IActionResult> Verify(
         VerifyReporterOtpRequestDto request,
         [FromHeader(Name = "Idempotency-Key"), Required] string? idempotencyKey,
@@ -53,6 +57,7 @@ public sealed class ReporterRegistrationsController : ControllerBase
     }
 
     [HttpPost("resend")]
+    [EnableRateLimiting(AuthRateLimiting.Email)]
     public async Task<IActionResult> Resend(
         ResendReporterOtpRequestDto request,
         [FromHeader(Name = "Idempotency-Key"), Required] string? idempotencyKey,
@@ -72,6 +77,10 @@ public sealed class ReporterRegistrationsController : ControllerBase
 
     private ObjectResult Map(IdentityOnboardingResult result) => result.Status switch
     {
+        IdentityOnboardingStatus.OtpExpired => ProblemResponse(410, ApiErrorCodes.RegistrationOtpExpired, "OTP expired"),
+        IdentityOnboardingStatus.OtpInvalid => ProblemResponse(400, ApiErrorCodes.RegistrationOtpInvalid, "Invalid OTP"),
+        IdentityOnboardingStatus.IntentConsumed => ProblemResponse(409, ApiErrorCodes.RegistrationIntentConsumed, "Registration intent already used"),
+        IdentityOnboardingStatus.OtpAttemptsExceeded => ProblemResponse(429, ApiErrorCodes.RegistrationOtpAttemptsExceeded, "OTP attempts exceeded"),
         IdentityOnboardingStatus.TooManyRequests => ProblemResponse(
             StatusCodes.Status429TooManyRequests, ApiErrorCodes.ValidationError, "Too many requests"),
         IdentityOnboardingStatus.NotFound => ProblemResponse(
@@ -93,7 +102,7 @@ public sealed class ReporterRegistrationsController : ControllerBase
             Title = title,
             Detail = "The reporter registration request could not be completed.",
             Instance = Request.Path,
-            Type = $"https://tools.ietf.org/html/rfc9110#section-15.5.{(status == 400 ? "1" : status == 404 ? "5" : status == 409 ? "10" : status == 429 ? "9" : "14")}"
+            Type = $"https://tools.ietf.org/html/rfc9110#section-15.5.{(status == 400 ? "1" : status == 404 ? "5" : status == 409 ? "10" : status == 410 ? "11" : status == 429 ? "9" : "14")}"
         };
         problem.Extensions["code"] = code;
         problem.Extensions["correlationId"] =
@@ -108,7 +117,8 @@ public sealed class ReporterRegistrationsController : ControllerBase
     private static RegistrationIntentResponseDto ToResponse(RegistrationIntentView intent) => new(
         intent.Id,
         "PENDING_VERIFICATION",
-        intent.ResendAfterSeconds);
+        intent.ResendAfterSeconds,
+        intent.ExpiresAt);
 
     private static AuthTokenResponseDto ToTokenResponse(AuthTokens tokens) => new(
         tokens.AccessToken,

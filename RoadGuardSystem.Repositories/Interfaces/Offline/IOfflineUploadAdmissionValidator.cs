@@ -4,7 +4,8 @@ using RoadGuardSystem.Repositories.Files;
 namespace RoadGuardSystem.Repositories.Offline;
 
 public sealed record OfflineUploadCaptureRequest(Guid ProjectId, Guid TaskId, Guid AdmissionId,
-    Guid CaptureOriginId, Guid CurrentActorId, UserRoleCode CurrentRole, UploadCreatePersistenceRequest Upload);
+    Guid CaptureOriginId, Guid CurrentActorId, UserRoleCode CurrentRole, UploadCreatePersistenceRequest Upload,
+    Guid? RestartUploadId = null);
 public sealed record OfflineUploadCaptureFacts(Guid ProjectId, Guid TaskId, Guid AdmissionId, Guid BindingId,
     Guid CaptureOriginId, Guid OriginalActorId, Guid ActualUploaderId, Guid? GrantId,
     string Checksum, string Purpose, string MediaType, DateTimeOffset? DeclaredCapturedAt, string CaptureFactsJson);

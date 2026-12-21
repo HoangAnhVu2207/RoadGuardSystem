@@ -74,6 +74,16 @@ public sealed class AiWorkerClient
         content.Headers.Add("X-Content-SHA256", admission.InputSha256);
         return StatusAsync(HttpMethod.Put, Path(admission.AttemptId, "/input"), admission.AttemptId, content, cancellationToken);
     }
+    public Task<AiWorkerStatus> UploadTelemetryInputAsync(AiWorkerAdmission admission, Stream input, CancellationToken cancellationToken = default)
+    {
+        AiWorkerWireContract.Validate(admission);
+        if (admission.TelemetryInput is not { Outcome: "EXTRACTED_VALID", Bytes: long bytes, Sha256: string sha256 })
+            throw new InvalidDataException("INVALID_WORKER_CONTRACT");
+        var content = new VerifiedStreamContent(input, bytes, sha256);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/x-subrip");
+        content.Headers.Add("X-Content-SHA256", sha256);
+        return StatusAsync(HttpMethod.Put, Path(admission.AttemptId, "/telemetry-input"), admission.AttemptId, content, cancellationToken);
+    }
     private async Task<AiWorkerStatus> StatusAsync(HttpMethod method, string path, Guid attempt, HttpContent? content, CancellationToken ct)
     {
         using var deadline = Deadline(ct);

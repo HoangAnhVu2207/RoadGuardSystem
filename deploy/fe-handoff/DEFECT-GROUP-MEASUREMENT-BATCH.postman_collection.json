@@ -1,0 +1,309 @@
+{
+  "info": {
+    "name": "RoadGuard Defect Group and Measurement Batch (local additive)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "No production activation. Configure baseUrl and private accessToken locally. Do not export secrets. Cookie clients remove Bearer auth and supply the existing CSRF flow. Each distinct command uses a fresh key; retries keep original key/body/If-Match."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": ""
+    },
+    {
+      "key": "projectId",
+      "value": ""
+    },
+    {
+      "key": "groupId",
+      "value": ""
+    },
+    {
+      "key": "batchId",
+      "value": ""
+    },
+    {
+      "key": "defectId",
+      "value": ""
+    },
+    {
+      "key": "defectVersion",
+      "value": ""
+    },
+    {
+      "key": "groupVersion",
+      "value": ""
+    },
+    {
+      "key": "crewId",
+      "value": ""
+    },
+    {
+      "key": "dueAt",
+      "value": ""
+    },
+    {
+      "key": "routeVersionId",
+      "value": ""
+    },
+    {
+      "key": "idempotencyKey",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Create",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups",
+        "description": "Local feature only. Populate current resource IDs/versions. New command needs its own key; retry retains exact key/body/If-Match.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"displayName\": \"Local group\",\n  \"defects\": [\n    {\n      \"defectId\": \"{{defectId}}\",\n      \"defectVersion\": \"{{defectVersion}}\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "List",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups?limit=50",
+        "description": "Local feature only. Populate current resource IDs/versions. New command needs its own key; retry retains exact key/body/If-Match."
+      },
+      "response": []
+    },
+    {
+      "name": "Get",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}",
+        "description": "Local feature only. Populate current resource IDs/versions. New command needs its own key; retry retains exact key/body/If-Match."
+      },
+      "response": []
+    },
+    {
+      "name": "Add",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          },
+          {
+            "key": "If-Match",
+            "value": "\"{{groupVersion}}\""
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}/members",
+        "description": "Local feature only. Populate current resource IDs/versions. New command needs its own key; retry retains exact key/body/If-Match.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"defects\": [\n    {\n      \"defectId\": \"{{defectId}}\",\n      \"defectVersion\": \"{{defectVersion}}\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Remove",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          },
+          {
+            "key": "If-Match",
+            "value": "\"{{groupVersion}}\""
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}/members/{{defectId}}/remove",
+        "description": "Local feature only. Populate current resource IDs/versions. New command needs its own key; retry retains exact key/body/If-Match.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Update group membership\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Close",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          },
+          {
+            "key": "If-Match",
+            "value": "\"{{groupVersion}}\""
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}/close",
+        "description": "Local feature only. Populate current resource IDs/versions. New command needs its own key; retry retains exact key/body/If-Match.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"All retained tasks resolved\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "History",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}/history?limit=50",
+        "description": "Local feature only. Populate current resource IDs/versions. New command needs its own key; retry retains exact key/body/If-Match."
+      },
+      "response": []
+    },
+    {
+      "name": "Preview",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "If-Match",
+            "value": "\"{{groupVersion}}\""
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}/measurement-batches/preview",
+        "description": "Local feature only. Populate current resource IDs/versions. New command needs its own key; retry retains exact key/body/If-Match.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"assignedToUserId\": \"{{crewId}}\",\n  \"dueAt\": \"{{dueAt}}\",\n  \"instructions\": \"Measure independently\",\n  \"parentBatchId\": null,\n  \"items\": [\n    {\n      \"defectId\": \"{{defectId}}\",\n      \"defectVersion\": \"{{defectVersion}}\",\n      \"sourceKind\": \"REPORTER\",\n      \"surveyId\": null,\n      \"routeVersionId\": \"{{routeVersionId}}\",\n      \"segmentSetId\": null,\n      \"layoutRevisionId\": null,\n      \"slabId\": null,\n      \"purpose\": \"PRE_MEASUREMENT\",\n      \"requiredMeasurementType\": 4,\n      \"measurementScope\": \"{}\",\n      \"instructions\": null,\n      \"fieldDiscoveryId\": null\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Dispatch",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          },
+          {
+            "key": "If-Match",
+            "value": "\"{{groupVersion}}\""
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}/measurement-batches",
+        "description": "Local feature only. Populate current resource IDs/versions. New command needs its own key; retry retains exact key/body/If-Match.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"assignedToUserId\": \"{{crewId}}\",\n  \"dueAt\": \"{{dueAt}}\",\n  \"instructions\": \"Measure independently\",\n  \"parentBatchId\": null,\n  \"items\": [\n    {\n      \"defectId\": \"{{defectId}}\",\n      \"defectVersion\": \"{{defectVersion}}\",\n      \"sourceKind\": \"REPORTER\",\n      \"surveyId\": null,\n      \"routeVersionId\": \"{{routeVersionId}}\",\n      \"segmentSetId\": null,\n      \"layoutRevisionId\": null,\n      \"slabId\": null,\n      \"purpose\": \"PRE_MEASUREMENT\",\n      \"requiredMeasurementType\": 4,\n      \"measurementScope\": \"{}\",\n      \"instructions\": null,\n      \"fieldDiscoveryId\": null\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Batches",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/measurement-batches?groupId={{groupId}}&limit=50",
+        "description": "Local feature only. Populate current resource IDs/versions. New command needs its own key; retry retains exact key/body/If-Match."
+      },
+      "response": []
+    },
+    {
+      "name": "Batch",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/measurement-batches/{{batchId}}",
+        "description": "Local feature only. Populate current resource IDs/versions. New command needs its own key; retry retains exact key/body/If-Match."
+      },
+      "response": []
+    },
+    {
+      "name": "Batch history",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/measurement-batches/{{batchId}}/history?limit=50",
+        "description": "Local feature only. Populate current resource IDs/versions. New command needs its own key; retry retains exact key/body/If-Match."
+      },
+      "response": []
+    }
+  ]
+}

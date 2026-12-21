@@ -6,4 +6,5 @@ namespace RoadGuardSystem.Services.Surveys;
 public sealed record SurveyPlanServiceResult(
     SurveyPlanningServiceStatus Status,
     SurveyPlanPersistenceView? Plan = null,
-    SurveyScheduleError? ScheduleError = null);
+    SurveyScheduleError? ScheduleError = null,
+    SurveyScopeProblem? ScopeProblem = null);

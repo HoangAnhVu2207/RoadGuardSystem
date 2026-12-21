@@ -1,5 +1,15 @@
 # RoadGuard Backend Official — source-verified documentation baseline
 
+Các bản thay đổi và bằng chứng kiểm thử theo gói nằm trong [nhật ký Knowledge Space](CHANGELOG.md).
+
+Validation request: reason tối đa 1.000 ký tự sau trim; upload sai role trả 403; Field Discovery kiểm số đo/thời gian ảnh; Notifications parse role an toàn; time-anchor mới từ chối số âm. [API và việc FE cần đối chiếu](../../deploy/fe-handoff/BE-VALIDATION-VALI-20261209.md) · [Spec, kiểm thử và bằng chứng phát hành Ubuntu](../../planning/development/BE-VALIDATION-VALI-20261209.md). Trạng thái phát hành nằm trong bàn giao, không suy ra từ kiểm local.
+
+Đã kiểm các contract BE trên local. [Đọc nguồn Defect, quyết định PM, ảnh WebP và độ phủ Fast Track](../../deploy/fe-handoff/VIDEO-FIELD-REVIEW.md) · [Phạm vi kiểm local](../../planning/development/VIDEO-FIELD-CONVERGENCE.md)
+
+BE trích SRT DJI trước khi tạo preview. PM đọc timeline GPS của drone và ghép theo timestamp gốc của ảnh AI. [Spec và kết quả kiểm GPS local](../../planning/development/VIDEO-GPS-BE-AI-PLAN-20261204.md) · [Contract BE–AI v2](../../contracts/ai/worker-v2.md)
+
+Luồng Crew ghi nhận lỗi phát sinh dùng quyền Fast Track theo chuyến và kiểm lại khi bắt đầu sửa. [API và cách tích hợp FE](../../deploy/fe-handoff/FIELD-DISCOVERY-FAST-TRACK.md) · [Spec và bằng chứng kiểm thử](../../planning/development/FIELD-DISCOVERY-FAST-TRACK-20261207.md)
+
 <!-- CURRENT-DOCS-SYNC-BEGIN -->
 
 ## Current integration — 2026-10-27

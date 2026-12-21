@@ -8,6 +8,7 @@ using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Messaging;
 using RoadGuardSystem.BusinessObjects.PersistenceFacts.Inspections;
 using RoadGuardSystem.BusinessObjects.Processing.Worker;
+using RoadGuardSystem.Repositories.Implementations.Repairs;
 using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Repositories.Integration;
@@ -26,16 +27,19 @@ public sealed partial class FieldInspectionWorkflowRepository
         => new(value.DefectId, value.DefectVersion, value.SurveyId, value.SourceKind, value.RouteVersionId,
             value.SegmentSetId, value.LayoutRevisionId, value.SlabId, value.Purpose, value.RequiredMeasurementType,
             value.MeasurementScope, value.Instructions, value.AssignedToUserId, value.DueAt,
-            value.MapPublicationId, value.CrsProfileRevisionId);
-    private async Task<FieldWorkflowResultFact> ApplyBusinessAsync(FieldWorkflowCommand c, CancellationToken token)
+            value.MapPublicationId, value.CrsProfileRevisionId, value.FieldDiscoveryId);
+    private async Task<FieldWorkflowResultFact> ApplyBusinessAsync(FieldWorkflowCommand c, DateTimeOffset receivedAt, CancellationToken token)
     {
         if (!await db.Projects.AnyAsync(x => x.Id == c.ProjectId && x.Status == ProjectStatus.Active, token)) Deny(409, "project_not_active");
-        if (c.Action == "create") return await CreateTaskAsync(c, token);
+        if (c.Action == "create") return await CreateTaskAsync(c, receivedAt, token);
         var task = await TaskAsync(c.TaskId!.Value, token);
         if (task.LifecycleVersion != 2) Deny(409, "legacy_task_read_only");
         if ((task.TaskMode is "NORMAL" or "CONDITIONAL_FT") && (c.Action is "cancel" or "reassign" or "assign" or "review" or "impact"))
             Deny(409, "repair_binding_required");
         var admitted = await ImportedFactsAsync(c, token);
+        if (c.Action == "start" && admitted is not null && task.FieldDiscoveryId is not null &&
+            await RepairWorkflowRepository.IsDelegatedDiscoveryTaskAsync(db, c.ProjectId, task.Id, token))
+            Deny(409, "field_observation_online_start_required");
         if (c.Action == "accept" && admitted is not null)
         {
             var replay = await OriginAsync(c.ProjectId, admitted.EffectId, "FIELD_ACCEPT", admitted.CorePayloadHash, c.Admission.OriginalActorId, task.Id, token);
@@ -52,6 +56,8 @@ public sealed partial class FieldInspectionWorkflowRepository
             if (replay is not null) return new(200, Value: await db.Set<FieldInspectionSubmission>().AsNoTracking().SingleAsync(x => x.Id == replay.EffectId, token));
         }
         if (c.ExpectedVersion != Convert.ToBase64String(task.RowVersion)) Deny(409, "concurrency_conflict");
+        if (c.Action is "cancel" or "assign" or "reassign" or "submit" or "review")
+            await GuardPendingPointsAsync(task.Id, token);
         var assignment = await CurrentAssignmentAsync(task.Id, token);
         if (c.Action is "accept" or "reject" or "start" or "submit")
             if (assignment is null || assignment.AssignedToUserId != c.Admission.OriginalActorId ||
@@ -93,7 +99,8 @@ public sealed partial class FieldInspectionWorkflowRepository
                 task.Reassign();
                 if (directMeasurement)
                     db.Entry(task).Property(x => x.Status).IsModified = true;
-                var replacement = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, next, c.Admission.CallerId, now, null, FieldInspectionAssignmentStatus.Active, null);
+                var replacement = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, next, c.Admission.CallerId, now,
+                    null, FieldInspectionAssignmentStatus.Active, null, assignment?.TargetLongitude, assignment?.TargetLatitude);
                 db.FieldInspectionAssignments.Add(replacement);
                 await RoadGuardSystem.Repositories.Messaging.BusinessRequestProducer.ReassignSupplements(db, c.ProjectId,
                     task.Id, next, c.Admission.CallerId, reason, now, token);
@@ -107,7 +114,13 @@ public sealed partial class FieldInspectionWorkflowRepository
         }
         return new(201, Value: task);
     }
-    private static string Reason(object? input) => input is FieldTaskActionInputFact a && !string.IsNullOrWhiteSpace(a.Reason) && a.Reason.Trim().Length <= 2000 ? a.Reason.Trim() : throw new ArgumentException("Bounded reason required.");
+    private static string Reason(object? input)
+    {
+        var reason = (input as FieldTaskActionInputFact)?.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason) || reason.Length > 1000)
+            throw new ArgumentException("Bounded reason required.");
+        return reason;
+    }
     private async Task GuardCrewAsync(Guid project, Guid crew, CancellationToken token)
     {
         await Anh02ReceiptAuthority.LockAsync(db, crew, project, token);
@@ -116,29 +129,55 @@ public sealed partial class FieldInspectionWorkflowRepository
             !await db.ProjectMembers.AnyAsync(x => x.ProjectId == project && x.UserId == crew && x.RoleCode == UserRoleCode.RepairCrew &&
                 x.Status == ProjectMemberStatus.Active && x.ValidFrom <= date && (x.ValidTo == null || x.ValidTo >= date), token)) Deny(403, "assignee_not_authorized");
     }
-    private async Task<FieldWorkflowResultFact> CreateTaskAsync(FieldWorkflowCommand c, CancellationToken token)
+    private async Task<FieldWorkflowResultFact> CreateTaskAsync(FieldWorkflowCommand c, DateTimeOffset receivedAt, CancellationToken token)
+    {
+        var task = await PrepareCreateAsync(c, receivedAt, token);
+        var input = (FieldTaskCreateInputFact)c.Input!;
+        var now = clock.GetUtcNow();
+        var target = await DefectTargetAsync(db, task, token);
+        var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId, c.Admission.CallerId, now,
+            null, FieldInspectionAssignmentStatus.Active, null, target?.Longitude, target?.Latitude);
+        db.AddRange(task, assignment);
+        if (input.MeasurementExecutionMode is { } mode)
+            db.Add(RoadGuardSystem.BusinessObjects.Repairs.FieldPolicyTaskIntent.Create(task.Id, c.ProjectId,
+                mode, input.PolicySetRevisionId, now));
+        Emit(c, task, assignment, "ASSIGNED", "FIELD measurement assignment", now);
+        return new(201, Value: task);
+    }
+    private async Task<FieldInspectionTask> PrepareCreateAsync(FieldWorkflowCommand c, DateTimeOffset receivedAt, CancellationToken token)
     {
         var input = c.Input as FieldTaskCreateInputFact ?? throw new ArgumentException("Task input required.");
         if (input.RequiredMeasurementType is < 1 or > 6 || string.IsNullOrWhiteSpace(input.DefectVersion) || input.DueAt == default || input.AssignedToUserId == Guid.Empty) Deny(400, "validation_error");
+        if (input.DueAt <= receivedAt) Deny(422, "due_at_must_be_future");
         var defect = await db.Defects.FromSqlInterpolated($"SELECT * FROM [Defects] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={input.DefectId}").SingleOrDefaultAsync(token);
         if (defect is null || defect.ProjectId != c.ProjectId) Deny(404, "not_found");
         if (defect.Status != DefectStatus.Open || defect.RoadSectionVersionId != input.RouteVersionId) Deny(409, "source_not_ready");
         if (input.DefectVersion != Convert.ToBase64String(db.Entry(defect).Property<byte[]>("RowVersion").CurrentValue!)) Deny(409, "concurrency_conflict");
+        var policyError = await FieldPolicyAssignmentAdmission.ValidateAsync(db, c.ProjectId, defect.DefectTypeCode,
+            input, clock.GetUtcNow(), policyConfiguration is not null &&
+            Microsoft.Extensions.Configuration.ConfigurationBinder.GetValue<bool>(policyConfiguration, FieldPolicyAssignmentAdmission.FeatureKey), token);
+        if (policyError is not null) Deny(policyError == "feature_disabled" ? 404 : 409, policyError);
         await ValidateSourceAsync(c.ProjectId, input, defect.SourceAIDetectionId, token);
         await ValidatePinsAsync(c.ProjectId, input, token);
         await GuardCrewAsync(c.ProjectId, input.AssignedToUserId, token);
         var purpose = input.Purpose switch { "PRE_MEASUREMENT" => FieldInspectionPurpose.PreMeasurement, "POST_REPAIR" => FieldInspectionPurpose.PostRepair, "VERIFICATION" => FieldInspectionPurpose.Verification, _ => FieldInspectionPurpose.Unknown };
-        var now = clock.GetUtcNow();
         var task = FieldInspectionTask.CreateOperational(Guid.NewGuid(), "FIELD-" + Guid.NewGuid().ToString("N"), c.ProjectId, input.DefectId,
             input.SurveyId, input.SourceKind, input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId, input.SlabId, purpose,
-            input.RequiredMeasurementType, input.MeasurementScope, input.Instructions, input.DueAt, c.Admission.CallerId, input.MapPublicationId, input.CrsProfileRevisionId);
-        var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId, c.Admission.CallerId, now, null, FieldInspectionAssignmentStatus.Active, null);
-        db.AddRange(task, assignment); Emit(c, task, assignment, "ASSIGNED", "FIELD measurement assignment", now);
-        return new(201, Value: task);
+            input.RequiredMeasurementType, input.MeasurementScope, input.Instructions, input.DueAt, c.Admission.CallerId, input.MapPublicationId, input.CrsProfileRevisionId, input.FieldDiscoveryId);
+        return task;
     }
     private async Task ValidateSourceAsync(Guid project, FieldTaskCreateInputFact input, Guid? ai, CancellationToken token)
     {
-        if (input.SourceKind == "REPORTER")
+        if ((input.SourceKind == FieldDiscovery.SourceKind) != input.FieldDiscoveryId.HasValue || input.FieldDiscoveryId == Guid.Empty)
+            Deny(400, "validation_error");
+        if (input.SourceKind == FieldDiscovery.SourceKind)
+        {
+            if (input.SurveyId is not null || !await db.Set<FieldDiscovery>().AsNoTracking().AnyAsync(observation =>
+                observation.Id == input.FieldDiscoveryId && observation.ProjectId == project && observation.DefectId == input.DefectId &&
+                (observation.State == "KEEP_NEW" || observation.State == "LINK_EXISTING" || observation.State == "FAST_TRACK_READY"), token))
+                Deny(409, "source_not_ready");
+        }
+        else if (input.SourceKind == "REPORTER")
         {
             if (input.SurveyId is not null || !await (from link in db.Set<HuyDefectSourceLink>()
                                                       join decision in db.SourceDecisions on link.DecisionId equals decision.Id

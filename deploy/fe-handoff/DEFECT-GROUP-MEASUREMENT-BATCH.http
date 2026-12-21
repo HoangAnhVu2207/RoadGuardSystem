@@ -1,0 +1,140 @@
+# Local examples only; no credential/endpoint is prefilled. Obtain CSRF for cookie mode.
+
+### Create
+POST {{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "displayName": "Local group",
+  "defects": [
+    {
+      "defectId": "{{defectId}}",
+      "defectVersion": "{{defectVersion}}"
+    }
+  ]
+}
+
+### List
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups?limit=50
+Authorization: Bearer {{accessToken}}
+
+### Get
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}
+Authorization: Bearer {{accessToken}}
+
+### Add
+POST {{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}/members
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+If-Match: "{{groupVersion}}"
+
+{
+  "defects": [
+    {
+      "defectId": "{{defectId}}",
+      "defectVersion": "{{defectVersion}}"
+    }
+  ]
+}
+
+### Remove
+POST {{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}/members/{{defectId}}/remove
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+If-Match: "{{groupVersion}}"
+
+{
+  "reason": "Update group membership"
+}
+
+### Close
+POST {{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}/close
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+If-Match: "{{groupVersion}}"
+
+{
+  "reason": "All retained tasks resolved"
+}
+
+### History
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}/history?limit=50
+Authorization: Bearer {{accessToken}}
+
+### Preview
+POST {{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}/measurement-batches/preview
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+If-Match: "{{groupVersion}}"
+
+{
+  "assignedToUserId": "{{crewId}}",
+  "dueAt": "{{dueAt}}",
+  "instructions": "Measure independently",
+  "parentBatchId": null,
+  "items": [
+    {
+      "defectId": "{{defectId}}",
+      "defectVersion": "{{defectVersion}}",
+      "sourceKind": "REPORTER",
+      "surveyId": null,
+      "routeVersionId": "{{routeVersionId}}",
+      "segmentSetId": null,
+      "layoutRevisionId": null,
+      "slabId": null,
+      "purpose": "PRE_MEASUREMENT",
+      "requiredMeasurementType": 4,
+      "measurementScope": "{}",
+      "instructions": null,
+      "fieldDiscoveryId": null
+    }
+  ]
+}
+
+### Dispatch
+POST {{baseUrl}}/api/v1/projects/{{projectId}}/defect-groups/{{groupId}}/measurement-batches
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+If-Match: "{{groupVersion}}"
+
+{
+  "assignedToUserId": "{{crewId}}",
+  "dueAt": "{{dueAt}}",
+  "instructions": "Measure independently",
+  "parentBatchId": null,
+  "items": [
+    {
+      "defectId": "{{defectId}}",
+      "defectVersion": "{{defectVersion}}",
+      "sourceKind": "REPORTER",
+      "surveyId": null,
+      "routeVersionId": "{{routeVersionId}}",
+      "segmentSetId": null,
+      "layoutRevisionId": null,
+      "slabId": null,
+      "purpose": "PRE_MEASUREMENT",
+      "requiredMeasurementType": 4,
+      "measurementScope": "{}",
+      "instructions": null,
+      "fieldDiscoveryId": null
+    }
+  ]
+}
+
+### Batches
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/measurement-batches?groupId={{groupId}}&limit=50
+Authorization: Bearer {{accessToken}}
+
+### Batch
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/measurement-batches/{{batchId}}
+Authorization: Bearer {{accessToken}}
+
+### Batch history
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/measurement-batches/{{batchId}}/history?limit=50
+Authorization: Bearer {{accessToken}}

@@ -234,6 +234,11 @@ public sealed class AiVideoTelemetryRepositoryTests : IAsyncLifetime, IClassFixt
         var seed = await SeedAsync(paired: true, invalidPairedScope: mutation == "scope",
             serializeSubmissionPairs: mutation == "submission-format"); var source = seed.Sources[0];
         await using var db = _fixture.CreateDbContext(); var transport = new AiVideoWorkRepository(db);
+        if (mutation == "scope")
+            await Expect(409, async () => { _ = await transport.ReadPairedGpsSourceAsync(source, Ct); });
+        else
+            (await transport.ReadPairedGpsSourceAsync(source, Ct))!.OffsetMs.Should().Be(-250);
+        (await db.ProcessingJobs.AnyAsync(Ct)).Should().BeFalse();
         var id = await transport.PrepareAsync(source, Prepared(source, seed.ModelId), seed.Map, Ct);
         var work = (await transport.ClaimAsync("worker", DateTimeOffset.UtcNow.AddSeconds(1), TimeSpan.FromMinutes(1), Ct))!;
         work.Transition("worker", work.CurrentAttemptId, AiVideoWorkState.Admitted, work.UpdatedAt);
@@ -254,6 +259,7 @@ public sealed class AiVideoTelemetryRepositoryTests : IAsyncLifetime, IClassFixt
         if (mutation == "submission-format") return;
         if (mutation == "unverified") await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE UploadSessions SET Status={(byte)UploadSessionStatus.Uploading} WHERE FileId={fileId}");
         if (mutation == "checksum") await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE UploadSessions SET ExpectedChecksumSha256={new string('e', 64)} WHERE FileId={fileId}");
+        await Expect(409, async () => { _ = await transport.ReadPairedGpsSourceAsync(source, Ct); });
         await Expect(409, () => repo.ReadScopeAsync(source.OwnerId, UserRoleCode.DroneOperator, source.ProjectId, id, Ct));
     }
     private static AiPreparedVideo Prepared(AiVideoSource source, Guid model)

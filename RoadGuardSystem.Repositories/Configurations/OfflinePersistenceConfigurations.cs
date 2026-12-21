@@ -116,8 +116,10 @@ internal static class OfflinePersistenceConfigurations
         Scoped<OfflineOperationBinding, OfflineDeviceRegistration>(builder, "SourceDeviceRegistrationId");
         Scoped<OfflineOperationBinding, OfflineTaskSnapshot>(builder, "SnapshotId");
         Text(builder, "Kind", 40); Hash(builder, "CorePayloadHash", "EnvelopeHash"); Json(builder, "EnvelopeJson");
+        builder.ToTable("OfflineOperationBindings", table => table.HasCheckConstraint("CK_OfflineOperationBindings_PointScope",
+            "([Kind] IN ('POINT_RECORD','POINT_SOURCE','POINT_ASSESSMENT','POINT_START','POINT_FINISH','POINT_SUBMISSION','POINT_INCIDENT','POINT_NORMAL_REFERRAL') AND (COALESCE(JSON_VALUE([EnvelopeJson],'$.schemaVersion'),'')='3' AND [Kind]<>'POINT_NORMAL_REFERRAL' OR COALESCE(JSON_VALUE([EnvelopeJson],'$.schemaVersion'),'')='4') AND TRY_CONVERT(uniqueidentifier,JSON_VALUE([EnvelopeJson],'$.point.pointId')) IS NOT NULL) OR ([Kind] NOT IN ('POINT_RECORD','POINT_SOURCE','POINT_ASSESSMENT','POINT_START','POINT_FINISH','POINT_SUBMISSION','POINT_INCIDENT','POINT_NORMAL_REFERRAL') AND JSON_VALUE([EnvelopeJson],'$.point.pointId') IS NULL)"));
         builder.ToTable("OfflineOperationBindings", table => table.HasCheckConstraint("CK_OfflineOperationBindings_RepairScope",
-            "([Kind] IN ('FIELD_ACCEPT','FIELD_START','FIELD_SUBMISSION') AND [RepairResourceId] IS NULL) OR ([Kind] IN ('REPAIR_ASSESSMENT','REPAIR_EXECUTION_START','REPAIR_EXECUTION_FINISH') AND [RepairResourceId] IS NOT NULL)"));
+            "([Kind] IN ('FIELD_ACCEPT','FIELD_START','FIELD_SUBMISSION') AND [RepairResourceId] IS NULL) OR ([Kind] IN ('REPAIR_ASSESSMENT','REPAIR_EXECUTION_START','REPAIR_EXECUTION_FINISH') AND [RepairResourceId] IS NOT NULL) OR ([Kind] IN ('POINT_RECORD','POINT_SOURCE','POINT_ASSESSMENT','POINT_START','POINT_FINISH','POINT_SUBMISSION','POINT_INCIDENT','POINT_NORMAL_REFERRAL') AND [RepairResourceId] IS NULL)"));
     }
 
     private static void Package(EntityTypeBuilder<OfflineEncryptedPackageRecord> builder)

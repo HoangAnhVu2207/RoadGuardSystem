@@ -195,6 +195,8 @@ public sealed class ProjectCreationPersistenceService : IProjectCreationReposito
             row.ActorUserId == request.ActorUserId && row.ProjectId == null &&
             row.Operation == Operation && row.IdempotencyKey == receiptKey, cancellationToken))
             throw new ExistingProjectReceipt();
+        if (request.WarrantyEndDate is null)
+            throw new ProjectCreationDenied(ProjectCreationPersistenceStatus.InvalidInput);
         if (request.WarrantyEndDate < request.HandoverDate)
             throw new ProjectCreationDenied(ProjectCreationPersistenceStatus.WarrantyDatesInvalid);
         if (!await _context.Users.AnyAsync(user => user.Id == request.PrimaryProjectManagerUserId &&
@@ -233,7 +235,7 @@ public sealed class ProjectCreationPersistenceService : IProjectCreationReposito
             handoverDocumentId: handoverId,
             handoverDate: request.HandoverDate,
             warrantyStartDate: request.HandoverDate,
-            warrantyEndDate: request.WarrantyEndDate ?? request.HandoverDate,
+            warrantyEndDate: request.WarrantyEndDate.Value,
             retainedValue: null,
             scope: WarrantyScope.Project,
             terms: null,
@@ -298,7 +300,8 @@ public sealed class ProjectCreationPersistenceService : IProjectCreationReposito
             .AsNoTracking().SingleOrDefaultAsync(token);
         var scope = await _context.FileScopes.FromSqlInterpolated($"SELECT * FROM [FileScopes] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id}")
             .SingleOrDefaultAsync(token);
-        var session = await _context.UploadSessions.FromSqlInterpolated($"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id}")
+        var session = await _context.UploadSessions.FromSqlInterpolated(
+            $"SELECT * FROM [UploadSessions] WITH (UPDLOCK,HOLDLOCK) WHERE [FileId]={id} AND [SupersededByUploadId] IS NULL")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (file is null || scope is not { ProjectId: null, TargetId: null, Purpose: FileScope.ProjectHandoverStaging } ||
             session is not { Purpose: "DOCUMENT" } || scope.OwnerUserId != request.ActorUserId ||

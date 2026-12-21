@@ -141,6 +141,31 @@ public sealed class Defect
         };
     }
 
+    public static Defect CreateFromFieldObservation(Guid id, Guid projectId, Guid routeVersionId,
+        string defectTypeCode, DefectSeverity severity, Geometry? geometry, DateTimeOffset reportedAt,
+        DefectStatus status = DefectStatus.Open)
+    {
+        if (id == Guid.Empty || projectId == Guid.Empty || routeVersionId == Guid.Empty)
+            throw new ArgumentException("Defect, project, and route version ids are required.");
+        if (!Enum.IsDefined(severity) || severity == DefectSeverity.Unknown)
+            throw new ArgumentOutOfRangeException(nameof(severity));
+        if (status is not (DefectStatus.Open or DefectStatus.Verified))
+            throw new ArgumentOutOfRangeException(nameof(status));
+        if (geometry is not null && geometry.SRID is not (32648 or 32649))
+            throw new ArgumentException("Resolved metric geometry is required when present.", nameof(geometry));
+        return new Defect
+        {
+            Id = id,
+            ProjectId = projectId,
+            RoadSectionVersionId = routeVersionId,
+            DefectTypeCode = ValidateCode(defectTypeCode, nameof(defectTypeCode)),
+            Severity = severity,
+            Status = status,
+            Geometry = geometry,
+            ReportedAt = reportedAt.ToUniversalTime()
+        };
+    }
+
     public DefectVerificationLog Assess(string type, string? cause, DefectSeverity severity, Guid actor, string reason,
         IReadOnlyCollection<Guid>? evidenceIds = null)
     {

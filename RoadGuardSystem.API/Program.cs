@@ -11,11 +11,6 @@ if (Environment.GetEnvironmentVariable("ROADGUARD_HANDOFF") == "1")
 {
     if (!builder.Environment.IsDevelopment()) throw new InvalidOperationException("Handoff is Development only.");
     builder.Configuration.AddJsonFile("/handoff/config.json", optional: false, reloadOnChange: false);
-    var handoffOrigins = HandoffBootstrap.ResolveOrigins(Environment.GetEnvironmentVariable("RG_FE_ORIGINS"), builder.Configuration.GetSection("Handoff:AllowedOrigins").Get<string[]>()
-        ?? ["http://localhost:5173", "http://localhost:8081"]);
-    builder.Services.AddCors(options => options.AddPolicy("HandoffLocal", policy => policy
-        .WithOrigins(handoffOrigins)
-        .AllowAnyMethod().AllowAnyHeader().AllowCredentials()));
 }
 
 if (builder.Environment.IsDevelopment())
@@ -30,10 +25,22 @@ if (builder.Environment.IsDevelopment())
 }
 
 // Add services to the container.
+builder.Services.AddDevelopmentBrowserCors(builder.Configuration, builder.Environment);
 builder.Services.AddControllers(options => options.Filters.AddService<WebCookieActivityFilter>());
+builder.Services.AddAuthRateLimiting();
 builder.Services.AddApiPlatformServices(builder.Configuration, builder.Environment.IsProduction());
 builder.Services.AddRoadGuardServerDeployment(builder.Configuration, builder.Environment.EnvironmentName);
 builder.Services.AddAiRealWorker(builder.Configuration);
+builder.Services.AddHostedService<ReportDuplicateScanWorker>();
+builder.Services.AddSingleton(sp => new RoadGuardSystem.API.Files.FrameThumbnailStore(
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<FileStorageOptions>>().Value.RootPath));
+builder.Services.AddScoped<RoadGuardSystem.API.Files.VideoPreviewSources>();
+if (builder.Configuration.GetValue("VideoPreview:Enabled", false))
+{
+    builder.Services.AddSingleton(sp => new RoadGuardSystem.API.Files.VideoPreviewStore(
+        sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<FileStorageOptions>>().Value.RootPath));
+    builder.Services.AddHostedService<VideoPreviewWorker>();
+}
 builder.Services.AddRoadGuardSandbox(builder.Configuration, builder.Environment.EnvironmentName);
 builder.Services.AddRoadGuardSeeding(
     includeDevelopmentUsers: builder.Environment.IsDevelopment() &&
@@ -114,8 +121,10 @@ if (app.Environment.IsDevelopment())
 
 // The isolated handoff intentionally exposes HTTP for internal health and bearer clients.
 if (Environment.GetEnvironmentVariable("ROADGUARD_HANDOFF") != "1") app.UseHttpsRedirection();
-if (Environment.GetEnvironmentVariable("ROADGUARD_HANDOFF") == "1") app.UseCors("HandoffLocal");
+app.UseRouting();
+if (app.Environment.IsDevelopment()) app.UseCors(DevelopmentCors.Policy);
 if (app.Configuration.GetValue("ServerDeployment:Enabled", false)) app.UseCors(ServerDeployment.CorsPolicy);
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<WebCookieRequestMiddleware>();

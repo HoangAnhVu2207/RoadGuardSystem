@@ -14,7 +14,7 @@ using RoadGuardSystem.Repositories.Models.Huy01;
 
 namespace RoadGuardSystem.Repositories.Implementations.Defects;
 
-public sealed class CandidateDecisionRepository(RoadGuardDbContext db) : ICandidateDecisionRepository
+public sealed partial class CandidateDecisionRepository(RoadGuardDbContext db) : ICandidateDecisionRepository
 {
     public Task<T?> ReadSnapshotConsistentlyAsync<T>(Func<CancellationToken, Task<T?>> read, CancellationToken ct) where T : class
     {
@@ -49,6 +49,8 @@ public sealed class CandidateDecisionRepository(RoadGuardDbContext db) : ICandid
                 defect.Id,
                 defect.ProjectId,
                 defect.RoadSectionVersionId,
+                defect.DefectTypeCode,
+                defect.Status,
                 Version = EF.Property<byte[]>(defect, "RowVersion")
             }).ToArrayAsync(ct);
         var ids = targets.Select(target => target.Id).ToArray();
@@ -58,16 +60,29 @@ public sealed class CandidateDecisionRepository(RoadGuardDbContext db) : ICandid
         var decisionIds = links.Select(link => link.DecisionId).ToArray();
         var decisions = await db.SourceDecisions.AsNoTracking()
             .Where(decision => decisionIds.Contains(decision.Id)).ToDictionaryAsync(decision => decision.Id, ct);
+        var fieldSources = await (from observation in db.Set<RoadGuardSystem.BusinessObjects.Inspections.FieldDiscovery>().AsNoTracking()
+                                  join entry in db.Set<RoadGuardSystem.BusinessObjects.Inspections.FieldDiscoveryEntry>().AsNoTracking()
+                                      on observation.LatestSubmissionId equals (Guid?)entry.Id
+                                  where observation.ProjectId == projectId && observation.DefectId != null && ids.Contains(observation.DefectId.Value) &&
+                                      (observation.State == "KEEP_NEW" || observation.State == "LINK_EXISTING") && entry.ProjectId == projectId &&
+                                      entry.ObservationId == observation.Id && entry.Kind == "SUBMISSION"
+                                  select new { observation.Id, DefectId = observation.DefectId!.Value, entry.PayloadJson }).ToArrayAsync(ct);
         return targets.Select(target =>
         {
             var related = links.Where(link => link.DefectId == target.Id).OrderBy(link => link.CreatedAt)
                 .ThenBy(link => link.Id).ToArray();
             var segment = related.Select(link => decisions.GetValueOrDefault(link.DecisionId)?.Classification?.SegmentId)
                 .FirstOrDefault(value => value is not null);
+            var acceptedField = fieldSources.Where(x => x.DefectId == target.Id).OrderBy(x => x.Id).ToArray();
+            var fieldSegments = acceptedField.Select(x => JsonSerializer.Deserialize<RoadGuardSystem.Repositories.Inspections.FieldDiscoverySubmitInput>(x.PayloadJson, CaptureJson)!)
+                .Where(x => x.LocationProof is { Kind: "POSITION_CHECKLIST", Checklist: "SEGMENT_MARKINGS_CONFIRMED" } &&
+                    (x.Scope?.RouteVersionId == target.RoadSectionVersionId || x.LocationProof.ObservedRouteVersionId == target.RoadSectionVersionId))
+                .Select(x => x.LocationProof?.ObservedSegmentId).Where(x => x.HasValue).Distinct().ToArray();
+            if (segment is null && fieldSegments.Length == 1) segment = fieldSegments[0];
             return new CandidateTargetMatchFact(target.Id, target.ProjectId!.Value,
                 target.RoadSectionVersionId, segment, Convert.ToBase64String(target.Version),
                 related.Where(link => link.ReportSourceId is not null)
-                    .Select(link => link.ReportSourceId!.Value).Distinct().Order().ToArray());
+                    .Select(link => link.ReportSourceId!.Value).Distinct().Order().ToArray(), target.DefectTypeCode, target.Status.ToString(), acceptedField.Select(x => x.Id).ToArray());
         }).ToArray();
     }
 

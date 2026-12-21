@@ -16,7 +16,7 @@ public sealed class SafetyResolutionMigrationTests
         await using var sql = new AuthenticationSqlServerFixture();
         await sql.InitializeAtMigrationAsync("20261125053521_ReportMatchingLocationConfirmation");
         await using var db = sql.CreateDbContext();
-        var source = await GenuineProtectedSource.Seed(db, sql);
+        var source = await GenuineProtectedSource.Seed(db, sql, useLegacyUploadSchema: true);
         // Insert a legacy package using its then-current shape: the new column does
         // not exist yet. No business resolution is manufactured by this fixture.
         var package = Guid.NewGuid(); var obligation = Guid.NewGuid();
@@ -29,8 +29,14 @@ public sealed class SafetyResolutionMigrationTests
         Assert.Equal(RepairObligationKind.TemporarySafety, row.Kind); Assert.True(row.Mandatory);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync()); Assert.False(db.Database.HasPendingModelChanges());
         var schema = await SandboxSeedGuard.ReadSchemaAsync(db);
-        Assert.Equal("20261128023637_SurveyWarrantySchedule", schema.Migrations[^1]);
-        Assert.Equal(204, schema.Tables.Length);
+        Assert.Contains("20261125072411_TemporarySafetyResolution", schema.Migrations);
+        // The current migration chain includes the normal-lot and field-policy
+        // tables added after the historical 227-table baseline.
+        Assert.Equal(235, schema.Tables.Length);
+        Assert.Contains("dbo.ReportDuplicateScanWork", schema.Tables);
+        Assert.Contains("dbo.ReportDuplicateSuggestions", schema.Tables);
+        foreach (var groupTable in new[] { "DefectGroups", "DefectGroupMembers", "MeasurementBatches", "MeasurementBatchItems", "DefectGroupHistory" })
+            Assert.Contains("dbo." + groupTable, schema.Tables);
         Assert.Contains("dbo.CaseRoutingEvents", schema.Tables);
         await migrator.MigrateAsync("20261125053521_ReportMatchingLocationConfirmation"); await migrator.MigrateAsync();
         Assert.Null(await db.RepairObligations.Where(o => o.Id == obligation).Select(o => o.SafetyResolutionId).SingleAsync());

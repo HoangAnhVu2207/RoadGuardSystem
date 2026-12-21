@@ -1,0 +1,126 @@
+{
+  "info": {
+    "name": "RoadGuard - PM report link suggestions",
+    "description": "Isolated test only. Populate all variables from authorized fixture responses. Never save passwords, cookies or signed URLs.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{pmToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pmToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "projectId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "targetCaseId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "sourceCaseId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "reportId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "targetETag",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "sourceVersion",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idempotencyKey",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Read queue",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/report-link-suggestions?limit=20"
+      }
+    },
+    {
+      "name": "Compare reports on source Case",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/cases/{{sourceCaseId}}/reports"
+      }
+    },
+    {
+      "name": "Read fresh destination ETag",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/cases/{{targetCaseId}}"
+      }
+    },
+    {
+      "name": "Read fresh source version",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/cases/{{sourceCaseId}}"
+      }
+    },
+    {
+      "name": "Confirm selected reports",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "If-Match",
+            "value": "{{targetETag}}",
+            "type": "text"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/cases/{{targetCaseId}}/report-links",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reportIds\": [\n    \"{{reportId}}\"\n  ],\n  \"sourceCaseVersions\": {\n    \"{{sourceCaseId}}\": \"{{sourceVersion}}\"\n  },\n  \"reason\": \"PM checked selected report and confirmed the same incident\"\n}"
+        }
+      }
+    }
+  ]
+}

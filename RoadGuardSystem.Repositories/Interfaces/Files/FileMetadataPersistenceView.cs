@@ -11,4 +11,5 @@ public sealed record FileMetadataPersistenceView(
     long SizeBytes,
     string Version,
     string? Purpose = null,
-    Guid? TargetId = null);
+    Guid? TargetId = null,
+    string? OriginalName = null);

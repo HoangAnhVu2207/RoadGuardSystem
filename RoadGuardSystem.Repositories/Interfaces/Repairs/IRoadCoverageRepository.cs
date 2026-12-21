@@ -7,7 +7,8 @@ public sealed record RoadCoverageCommand(Guid ActorId, UserRoleCode Role, Guid P
     RoadCoverageInputFact Input, string Key, string ExpectedVersion);
 public sealed record HandoverAttachmentCommand(Guid ActorId, UserRoleCode Role, Guid ProjectId, Guid FileId,
     Guid? HandoverDocumentId, string? DocumentNo, DateOnly? HandoverDate, string Key, string ExpectedVersion);
-public sealed record RoadCoverageResult(int Status, string? Code = null, RoadCoverageReadFact? Value = null, RoadCoverageActorFact[]? Actors = null);
+public sealed record RoadCoverageResult(int Status, string? Code = null, RoadCoverageReadFact? Value = null, RoadCoverageActorFact[]? Actors = null,
+    RoadCoverageScopeDetails[]? ScopeDetails = null, RoadCoverageWarrantyDetails[]? WarrantyDetails = null);
 public sealed record HandoverDocumentsResult(int Status, string? Code = null,
     RoadGuardSystem.BusinessObjects.Projects.HandoverDocumentsReadFact? Value = null);
 public interface IRoadCoverageRepository
@@ -19,3 +20,6 @@ public interface IRoadCoverageRepository
 }
 
 public sealed record RoadCoverageActorFact(Guid ActorId, string? Display, string? Semantics, string? UnavailableReason);
+public sealed record RoadCoverageScopeDetails(Guid ObligationId, Guid PackageId, string? PackageName, Guid DefectId, string DefectTypeCode);
+public sealed record RoadCoverageWarrantyDetails(Guid Id, Guid? RoadSectionId, Guid? HandoverDocumentId, DateOnly HandoverDate,
+    WarrantyScope Scope, WarrantyStatus Status);

@@ -6,6 +6,11 @@ namespace RoadGuardSystem.API.Constants;
 /// </summary>
 public static class ApiErrorCodes
 {
+    public const string RegistrationOtpExpired = "registration_otp_expired";
+    public const string RegistrationOtpInvalid = "registration_otp_invalid";
+    public const string RegistrationIntentConsumed = "registration_intent_consumed";
+    public const string RegistrationOtpAttemptsExceeded = "registration_otp_attempts_exceeded";
+
     public const string UploadPartUrlsExpired = "upload_part_urls_expired";
     public const string UploadSessionNotUploadable = "upload_session_not_uploadable";
     public const string UploadPartUrlsMultipartConflict = "upload_part_urls_multipart_conflict";

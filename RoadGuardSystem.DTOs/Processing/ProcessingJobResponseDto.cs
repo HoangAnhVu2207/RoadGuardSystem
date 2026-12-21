@@ -7,4 +7,8 @@ public sealed record ProcessingJobResponseDto(
     int AttemptNumber,
     string Version,
     string JobType,
-    string? Error);
+    string? Error,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    Guid? GpsRecheckDatasetId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    Guid? GpsRecheckVideoFileId = null);

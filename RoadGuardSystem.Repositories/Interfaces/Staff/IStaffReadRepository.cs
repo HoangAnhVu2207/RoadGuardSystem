@@ -24,4 +24,5 @@ public interface IStaffReadRepository
     Task<IReadOnlyList<StaffUserRow>> EligibleAsync(Guid project, string? search,
         UserRoleCode? role, Guid? after, int take, CancellationToken token);
     Task<StaffMemberWriteResult> AddMemberAsync(Guid actor, Guid project, Guid user, string key, CancellationToken token);
+    Task<StaffMemberWriteResult> AddSupervisorMemberAsync(Guid actor, Guid project, Guid user, string key, CancellationToken token);
 }

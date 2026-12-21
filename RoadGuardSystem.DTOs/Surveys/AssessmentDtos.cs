@@ -22,7 +22,10 @@ public sealed record BaselineView(Guid Id, IReadOnlyList<BaselineSelectedItemDto
 public sealed record DatasetSourceFileDto(Guid FileId, string ChecksumSha256, long SizeBytes, string MediaType, string Purpose);
 public sealed record DatasetDetailView(Guid Id, Guid SurveyTaskId, Guid ProjectId, Guid DataVersionId, Guid? SubmittedBy,
     DateTimeOffset? SubmittedAt, DateTimeOffset? RecordedAt, Guid? DeviceId, IReadOnlyList<BandScopeDto> Scope,
-    string IntegrityStatus, string TelemetryStatus, IReadOnlyList<DatasetSourceFileDto> SourceFiles, IReadOnlyList<DatasetPairDto> Pairs, string Version, Guid? SurveyId = null);
+    string IntegrityStatus, string TelemetryStatus, IReadOnlyList<DatasetSourceFileDto> SourceFiles, IReadOnlyList<DatasetPairDto> Pairs, string Version,
+    Guid? SurveyId, IReadOnlyList<DatasetVideoGpsCheckDto> VideoGpsChecks);
+public sealed record DatasetVideoGpsCheckDto(Guid VideoFileId, string Status,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? ReasonCode);
 public sealed record SurveyTaskWorkPackage(string SchemaVersion, SurveyTaskV2ResponseDto Task, DateTimeOffset? DueAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PositionDto? AccessPoint, IReadOnlyList<SurveyGeometryRefDto> GeometryRefs, string ScopeVersion);
 public sealed record SurveyGeometryRefDto(Guid RouteVersionId, Guid SegmentSetId, IReadOnlyList<Guid> SegmentIds);

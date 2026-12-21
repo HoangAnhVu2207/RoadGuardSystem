@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Auditing;
+using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.BusinessObjects.Messaging;
 using RoadGuardSystem.BusinessObjects.Projects;
 using RoadGuardSystem.BusinessObjects.Repairs;
@@ -47,7 +48,20 @@ public sealed class RoadCoverageRepository(RoadGuardDbContext db, TimeProvider c
                     ? new RoadCoverageActorFact(id, string.IsNullOrWhiteSpace(user.DisplayName) ? null : user.DisplayName,
                         "CURRENT_ACCOUNT", string.IsNullOrWhiteSpace(user.DisplayName) ? "DISPLAY_NAME_UNAVAILABLE" : null)
                     : new RoadCoverageActorFact(id, null, null, "ACCOUNT_UNAVAILABLE")).ToArray();
-                await tx.CommitAsync(token); return new RoadCoverageResult(200, Value: view, Actors: actors);
+                var scopeIds = view.Scopes.Select(row => row.ObligationId).ToArray();
+                var scopeDetails = await (from package in db.RepairPackages.AsNoTracking()
+                                          where package.ProjectId == project
+                                          from obligation in package.Obligations
+                                          join defect in db.Defects.AsNoTracking() on obligation.DefectId equals defect.Id
+                                          where scopeIds.Contains(obligation.Id) && defect.ProjectId == project
+                                          select new RoadCoverageScopeDetails(obligation.Id, package.Id, package.Name, defect.Id,
+                                              defect.DefectTypeCode)).ToArrayAsync(token);
+                var warrantyIds = view.Sources.Where(row => row.Kind == "WARRANTY").Select(row => row.Id).ToArray();
+                var warrantyDetails = await db.Warranties.AsNoTracking().Where(row => row.ProjectId == project && warrantyIds.Contains(row.Id))
+                    .Select(row => new RoadCoverageWarrantyDetails(row.Id, row.RoadSectionId, row.HandoverDocumentId,
+                        row.HandoverDate, row.Scope, row.Status)).ToArrayAsync(token);
+                await tx.CommitAsync(token);
+                return new RoadCoverageResult(200, Value: view, Actors: actors, ScopeDetails: scopeDetails, WarrantyDetails: warrantyDetails);
             });
         }
         catch (Rejected rejected) { return rejected.Result; }
@@ -90,10 +104,12 @@ public sealed class RoadCoverageRepository(RoadGuardDbContext db, TimeProvider c
         var sources = new List<RoadCoverageSourceFact>();
         var handovers = await db.HandoverDocuments.AsNoTracking().Where(row => row.ProjectId == project).Select(row => row.Id).OrderBy(id => id).ToArrayAsync(token);
         var warranties = await db.Warranties.AsNoTracking().Where(row => row.ProjectId == project).Select(row => row.Id).OrderBy(id => id).ToArrayAsync(token);
-        var files = await db.FileScopes.AsNoTracking().Where(row => row.ProjectId == project).Select(row => row.FileId).Distinct().OrderBy(id => id).ToArrayAsync(token);
+        var files = await db.FileScopes.AsNoTracking().Where(row => row.ProjectId == project && row.TargetId == project &&
+                (row.Purpose == UploadAdmissionPolicy.MaintenanceBasis || row.Purpose == "TEST_ONLY_COVERAGE"))
+            .Select(row => row.FileId).Distinct().OrderBy(id => id).ToArrayAsync(token);
         foreach (var (kind, ids) in new[] { ("HANDOVER", handovers), ("WARRANTY", warranties), ("MAINTENANCE_BASIS", files) })
             foreach (var id in ids)
-                if (await RoadCoverageResolver.Source(db, project, kind, id, token) is { } source) sources.Add(source.View);
+                if (await RoadCoverageResolver.Source(db, project, kind, id, token, maintenanceOnly: true) is { } source) sources.Add(source.View);
         var history = await db.Set<RoadCoverageMapping>().AsNoTracking().Where(row => row.ProjectId == project).OrderBy(row => row.Id).ToArrayAsync(token);
         var facts = new RoadCoverageReadFact(project, scopes, sources.ToArray(), history, "");
         return facts with { Version = RoadCoverageResolver.Hash(facts) };
@@ -195,7 +211,8 @@ public sealed class RoadCoverageRepository(RoadGuardDbContext db, TimeProvider c
                     var obligation = await db.RepairObligations.AsNoTracking().Include(row => row.Scope).SingleAsync(row => row.Id == input.ScopeObligationId, ct);
                     var scope = obligation.Scope;
                     var handover = (await RoadCoverageResolver.Source(db, command.ProjectId, "HANDOVER", input.HandoverDocumentId, ct))!;
-                    var source = (await RoadCoverageResolver.Source(db, command.ProjectId, input.SourceKind, input.SourceId, ct))!;
+                    var source = await RoadCoverageResolver.Source(db, command.ProjectId, input.SourceKind, input.SourceId, ct, maintenanceOnly: true)
+                        ?? throw new Rejected(409, "coverage_source_stale");
                     var zone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
                     var from = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(input.ApplicableFromUtc, zone).DateTime);
                     var last = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(input.ApplicableToUtc.AddTicks(-1), zone).DateTime);

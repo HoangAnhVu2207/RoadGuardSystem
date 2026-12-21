@@ -18,7 +18,7 @@ public sealed class ReportMatchingLocationMigrationTests
         await using var sql = new AuthenticationSqlServerFixture();
         await sql.InitializeAtMigrationAsync(previous);
         await using var db = sql.CreateDbContext();
-        var source = await GenuineProtectedSource.Seed(db, sql);
+        var source = await GenuineProtectedSource.Seed(db, sql, useLegacyUploadSchema: true);
         var reportId = await db.Set<RoadGuardSystem.Repositories.Models.Huy01.HuyDefectSourceLink>().Where(row => row.DefectId == source.Defect)
             .Select(row => row.ReportSourceId).SingleAsync();
         var report = await db.Reports.AsNoTracking().SingleAsync(row => row.Id == reportId);
@@ -33,7 +33,7 @@ public sealed class ReportMatchingLocationMigrationTests
         Assert.Empty(await db.Set<ReportMatchingLocation>().ToArrayAsync());
         Assert.False(db.Database.HasPendingModelChanges());
         var schema = await SandboxSeedGuard.ReadSchemaAsync(db);
-        Assert.Equal("20261128023637_SurveyWarrantySchedule", schema.Migrations[^1]);
+        Assert.Contains("20261125053521_ReportMatchingLocationConfirmation", schema.Migrations);
         Assert.Contains("dbo.ReportMatchingLocations", schema.Tables);
         // Empty downgrade is supported without touching legacy data.
         await migrator.MigrateAsync(previous); await migrator.MigrateAsync();

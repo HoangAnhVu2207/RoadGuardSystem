@@ -49,6 +49,7 @@ public sealed class ProcessingJobCommandBoundaryAcceptanceTests(AuthenticationSq
         var sourceStorage = new SurveyVideoStorage(media, checksum) { Frames = artifacts };
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString, configureTestServices: services =>
         {
+            services.PostConfigure<RoadGuardSystem.API.Authentication.AuthRateLimitOptions>(options => options.Enabled = false);
             services.RemoveAll<IHostedService>(); services.Configure<Anh02AiOptions>(o => o.MockEnabled = true);
             services.RemoveAll<IAnh02ArtifactStore>(); services.AddSingleton<IAnh02ArtifactStore>(artifacts);
             services.RemoveAll<IUploadObjectStorage>(); services.AddSingleton<IUploadObjectStorage>(sourceStorage);

@@ -42,6 +42,7 @@ def main():
         assert not ai.get('ports'), 'AI must not publish a host port'
         assert set(ai.get('networks', {})) == {'backend'}, 'AI must stay on the private backend network'
         api_env = services['api'].get('environment', {})
+        assert api_env['VideoPreview__Enabled'] == 'true'
         assert api_env['AiRealWorker__WorkerEndpoint'] == 'http://ai:8999/'
         assert api_env['AiRealWorker__ServiceTokenFile'] == '/run/secrets/ai-token'
         assert api_env['AiRealWorker__TempRoot'] == '/ai-be-spool'

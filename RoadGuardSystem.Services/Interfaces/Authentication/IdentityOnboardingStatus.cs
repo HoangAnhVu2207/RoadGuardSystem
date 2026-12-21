@@ -10,5 +10,9 @@ public enum IdentityOnboardingStatus
     Conflict,
     TooManyRequests,
     IdempotencyConflict,
-    DeliveryUnavailable
+    DeliveryUnavailable,
+    OtpExpired,
+    OtpInvalid,
+    IntentConsumed,
+    OtpAttemptsExceeded
 }

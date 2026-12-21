@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.ApiTests.Infrastructure;
@@ -211,10 +212,28 @@ public sealed class P120ProjectCreationTests
         client.DefaultRequestHeaders.Add("Idempotency-Key", "canonical-project-invalid-warranty-date-test");
         var reversedWarranty = await client.PostAsJsonAsync("/api/v1/projects", changedDates);
         await AssertDateProblemAsync(reversedWarranty, "warranty_dates_invalid", "warrantyEndDate");
+
+        var sameDayFile = await VerifiedProjectHandoverFixture.StageAsync(_sql, supervisor.Id);
+        SetUploadVersion(client, sameDayFile.ETag);
+        client.DefaultRequestHeaders.Remove("Idempotency-Key");
+        client.DefaultRequestHeaders.Add("Idempotency-Key", "canonical-project-same-warranty-date-test");
+        using var sameDay = await client.PostAsJsonAsync("/api/v1/projects", request with
+        {
+            code = $"CAN-{Guid.NewGuid():N}",
+            warrantyEndDate = request.handoverDate,
+            handoverFileIds = new[] { sameDayFile.FileId }
+        });
+        sameDay.StatusCode.Should().Be(HttpStatusCode.Created);
+        var sameDayBody = await sameDay.Content.ReadFromJsonAsync<JsonElement>();
+        sameDayBody.GetProperty("warrantyEndDate").GetString().Should().Be(request.handoverDate);
     }
 
-    [Fact]
-    public async Task CreateProjectCanonicalRequestRequiresWarrantyEndDate()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task CreateProjectRequiresWarrantyEndDateForBothPayloads(bool canonical, bool omit)
     {
         var supervisor = await _sql.CreateUserAsync($"canonical_required_{Guid.NewGuid():N}", "Current1!", UserRoleCode.Supervisor);
         var projectManager = await _sql.CreateUserAsync($"canonical_required_pm_{Guid.NewGuid():N}", "Current1!", UserRoleCode.ProjectManager);
@@ -222,18 +241,30 @@ public sealed class P120ProjectCreationTests
         using var client = CreateClient(factory);
         await AuthenticateAsync(client, supervisor.UserName!, "Current1!");
 
-        var response = await client.PostAsJsonAsync("/api/v1/projects", new
+        var staged = await VerifiedProjectHandoverFixture.StageAsync(_sql, supervisor.Id);
+        SetUploadVersion(client, staged.ETag);
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        var field = canonical ? "warrantyEndDate" : "endDate";
+        var projectCode = $"DATE-{Guid.NewGuid():N}";
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var payload = canonical ? JsonSerializer.SerializeToNode(new
         {
-            code = $"CAN-{Guid.NewGuid():N}",
+            code = projectCode,
             name = "Missing warranty end",
             primaryPmId = projectManager.Id,
             handoverDate = "2026-09-29",
             warrantyEndDate = (DateOnly?)null,
-            handoverFileIds = Array.Empty<Guid>()
-        });
-
+            handoverFileIds = new[] { staged.FileId }
+        }, options)!.AsObject() : JsonSerializer.SerializeToNode(
+            WithFile(ValidRequest(projectManager.Id), staged.FileId) with { ProjectCode = projectCode, EndDate = null }, options)!.AsObject();
+        if (omit) payload.Remove(field);
+        using var response = await client.PostAsJsonAsync("/api/v1/projects", payload);
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ProblemCodeAsync(response)).Should().Be("validation_error");
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("code").GetString().Should().Be("validation_error");
+        problem.GetProperty("field").GetString().Should().Be(field);
+        await using var verification = _sql.CreateDbContext();
+        (await verification.Projects.AnyAsync(row => row.ProjectCode == projectCode)).Should().BeFalse();
     }
 
     [Fact]
@@ -419,6 +450,7 @@ public sealed class P120ProjectCreationTests
                 null,
                 operationId,
                 null,
+                WarrantyEndDate: new DateOnly(2027, 9, 1),
                 HandoverFileIds: [staged.FileId],
                 HandoverFileVersion: staged.ETag.Trim('"')));
             result.Status.Should().Be(

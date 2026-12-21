@@ -9,6 +9,9 @@ using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.Repositories.Integration;
 using RoadGuardSystem.Repositories.Models.Huy01;
 using RoadGuardSystem.Repositories.Spatial;
+using RoadGuardSystem.BusinessObjects.Repairs;
+using RoadGuardSystem.Repositories.Repairs;
+using RoadGuardSystem.Repositories.Implementations.Repairs;
 namespace RoadGuardSystem.Repositories.Implementations.Inspections;
 
 public sealed partial class FieldInspectionWorkflowRepository
@@ -42,7 +45,26 @@ public sealed partial class FieldInspectionWorkflowRepository
             if (surveyFile is null || task.SurveyId is null || file.ProjectId != task.ProjectId || file.Purpose is not ("SURVEY_VIDEO" or "TELEMETRY") || surveyFile.Checksum != file.Checksum) Deny(403, "evidence_access_forbidden");
             source = new { surveyFile.Id, surveyFile.SurveyId, surveyFile.CaptureStartedAt, surveyFile.CaptureEndedAt, surveyFile.SyncStatus };
         }
-        else throw new ArgumentException("Reporter or Drone source required.");
+        else if (input.SourceKind == "POINT_MEASUREMENT")
+        {
+            var accepted = await AcceptedMeasurementForReuseAsync(task, input.SourceEvidenceId, token);
+            var photo = accepted.Assessment.Photos.SingleOrDefault(x => x.FileId == input.FileId &&
+                x.Purpose is "BEFORE" or "MEASUREMENT");
+            if (photo is null || photo.FileVersion != file.FileVersion || photo.ChecksumSha256 != file.Checksum)
+                Deny(403, "evidence_access_forbidden");
+            source = new
+            {
+                measuredSourceId = accepted.Referral.Id,
+                measuredSourceVersion = Convert.ToBase64String(accepted.Referral.RowVersion),
+                accepted.Referral.ContentHash,
+                accepted.Referral.PointId,
+                photo.Purpose,
+                photo.CaptureOriginId,
+                photo.CapturedAt,
+                photo.CaptureFacts
+            };
+        }
+        else throw new ArgumentException("An explicit supported evidence source is required.");
         if (validateOnly) return new(200);
         var now = clock.GetUtcNow(); var row = FieldInspectionEvidenceReuseDecision.Create(Guid.NewGuid(), c.ProjectId, task.Id, input.FileId, input.SourceEvidenceId, c.Admission.CallerId, input.SourceKind,
             file.Checksum, JsonSerializer.Serialize(new { source, file.FileVersion, file.UploadedAt, file.Purpose, file.Checksum }, Json), input.Reason, now);
@@ -85,12 +107,39 @@ public sealed partial class FieldInspectionWorkflowRepository
                 !await db.Set<HuyDefectSourceLink>().AnyAsync(x => x.ProjectId == task.ProjectId && x.DefectId == task.DefectId && x.ReportSourceId == evidence.ReportId &&
                     x.CreatedAt <= reuse.OccurredAt && (x.EndedAt == null || x.EndedAt > reuse.OccurredAt), token)) Deny(403, "evidence_access_forbidden");
         }
+        else if (reuse.SourceKind == "POINT_MEASUREMENT")
+        {
+            var accepted = await AcceptedMeasurementForReuseAsync(task, reuse.SourceEvidenceId, token);
+            var photo = accepted.Assessment.Photos.SingleOrDefault(x => x.FileId == reuse.FileId &&
+                x.Purpose is "BEFORE" or "MEASUREMENT");
+            var source = provenance.RootElement.GetProperty("source");
+            if (photo is null || photo.FileVersion != current.FileVersion || photo.ChecksumSha256 != current.Checksum ||
+                source.GetProperty("contentHash").GetString() != accepted.Referral.ContentHash ||
+                source.GetProperty("measuredSourceVersion").GetString() != Convert.ToBase64String(accepted.Referral.RowVersion) ||
+                source.GetProperty("purpose").GetString() != photo.Purpose)
+                Deny(403, "evidence_access_forbidden");
+        }
         else
         {
             var source = await db.SurveyFiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == reuse.SourceEvidenceId && x.FileId == reuse.FileId && x.SurveyId == task.SurveyId, token);
             if (source is null || current.ProjectId != task.ProjectId || source.Checksum != current.Checksum) Deny(403, "evidence_access_forbidden");
         }
     }
+    private async Task<AcceptedPointMeasurement> AcceptedMeasurementForReuseAsync(FieldInspectionTask task, Guid source, CancellationToken token)
+    {
+        var pin = await db.Set<FieldPolicyNormalPlanSource>().AsNoTracking().SingleOrDefaultAsync(x =>
+            x.ItemId == task.RepairItemId && x.ProjectId == task.ProjectId && x.DefectId == task.DefectId &&
+            x.MeasuredSourceId == source, token);
+        if (task.TaskMode != "NORMAL" || pin is null) Deny(403, "evidence_access_forbidden");
+        var accepted = await AcceptedPointMeasurementSource.ReadAsync(db, task.ProjectId, task.DefectId,
+            new("POINT_MEASUREMENT", source, pin.MeasuredSourceVersion, pin.ContentHash), token);
+        if (accepted is null || accepted.RouteVersionId != task.RoadSectionVersionId ||
+            accepted.SegmentSetId != task.SegmentSetId || accepted.LayoutRevisionId != task.LayoutRevisionId ||
+            accepted.SlabId != task.SlabId || accepted.CrsProfileRevisionId != task.CrsProfileRevisionId)
+            Deny(409, "accepted_measurement_source_required");
+        return accepted;
+    }
+
     private async Task<FieldWorkflowResultFact> GeometryAsync(FieldInspectionTask task, CancellationToken token)
     {
         var setId = task.SegmentSetId.GetValueOrDefault();

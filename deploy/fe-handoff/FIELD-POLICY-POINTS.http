@@ -1,0 +1,134 @@
+# Local opt-in contract examples only. Fill real current IDs/versions at runtime.
+# Do not store credentials, signatures, signed URLs, keys or production data in this file.
+# Existing cookie requests still require the actual CSRF pair; this example uses Bearer.
+@base = https://localhost:5001/api/v1
+@project = REPLACE_PROJECT_UUID
+@task = REPLACE_TASK_UUID
+@point = REPLACE_POINT_UUID
+@assignment = REPLACE_ASSIGNMENT_UUID
+@set = REPLACE_SET_UUID
+@policy = REPLACE_POLICY_REVISION_UUID
+@accessToken = REPLACE_IN_LOCAL_CLIENT_ONLY
+@taskVersion = REPLACE_RAW_TASK_ETAG_VALUE
+@pointVersion = REPLACE_RAW_POINT_ETAG_VALUE
+@sourceVersion = REPLACE_RAW_DISCOVERED_SOURCE_ETAG_VALUE
+@setVersion = REPLACE_RAW_SET_ETAG_VALUE
+
+### Publish bindings for already published per-type policies (PM)
+POST {{base}}/projects/{{project}}/field-policy-sets
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: REPLACE_STABLE_PUBLISH_KEY
+Content-Type: application/json
+
+{
+  "originId": "{{set}}",
+  "name": "Owned local conditional repair policy set",
+  "effectiveFrom": "REPLACE_UTC",
+  "effectiveTo": "REPLACE_FUTURE_UTC",
+  "rules": [{
+    "policyRevisionId": "{{policy}}",
+    "routeVersionId": "REPLACE_ROUTE_VERSION_UUID",
+    "segmentId": "REPLACE_SEGMENT_UUID",
+    "fromMeters": 100,
+    "toMeters": 200,
+    "offsetFromMeters": 0,
+    "offsetToMeters": 3
+  }]
+}
+
+### List active policy sets (PM or Supervisor)
+GET {{base}}/projects/{{project}}/field-policy-sets?state=ACTIVE&limit=50
+Authorization: Bearer {{accessToken}}
+
+### Read immutable set (in current scope)
+GET {{base}}/projects/{{project}}/field-policy-sets/{{set}}
+Authorization: Bearer {{accessToken}}
+
+### Task/batch creation uses existing APIs; add mode/set as FIELD-POLICY-POINTS.md.
+### Get the actual task ETag before record.
+GET {{base}}/projects/{{project}}/field-inspection-tasks/{{task}}
+Authorization: Bearer {{accessToken}}
+
+### Record actual assigned Defect; omit flowVersion/subjectKind to retain legacy
+POST {{base}}/projects/{{project}}/field-inspection-tasks/{{task}}/repair-points
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: REPLACE_STABLE_RECORD_KEY
+If-Match: "{{taskVersion}}"
+Content-Type: application/json
+
+{"clientObservationId":"{{point}}","assignmentId":"{{assignment}}","flowVersion":3,"subjectKind":"ASSIGNED_DEFECT"}
+
+### Read policy point and actual subjectVersion
+GET {{base}}/projects/{{project}}/field-repair-points/{{point}}
+Authorization: Bearer {{accessToken}}
+
+### Explicit policy list; cursors are bound to actor/project/filter/flow
+GET {{base}}/projects/{{project}}/field-repair-points?flowVersion=3&parentTaskId={{task}}&limit=50
+Authorization: Bearer {{accessToken}}
+
+### Existing assessment route: source=null + policyFacts; photos are actual VERIFIED FilePointPhotoInput refs
+# Body is shown in FIELD-POLICY-POINTS.md and generated OpenAPI.
+# GET the new point ETag after every command/source decision.
+
+### Start current eligible assessment (Crew); BE rechecks all guards
+POST {{base}}/projects/{{project}}/field-repair-points/{{point}}/starts
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: REPLACE_STABLE_START_KEY
+If-Match: "{{pointVersion}}"
+Content-Type: application/json
+
+{"originId":"REPLACE_START_ORIGIN_UUID","dependencyId":"REPLACE_CURRENT_ASSESSMENT_UUID"}
+
+### Unstarted, complete measurement referral (Crew)
+POST {{base}}/projects/{{project}}/field-repair-points/{{point}}/normal-referrals
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: REPLACE_STABLE_REFERRAL_KEY
+If-Match: "{{pointVersion}}"
+Content-Type: application/json
+
+{
+  "originId":"REPLACE_REFERRAL_ORIGIN_UUID",
+  "assessmentId":"REPLACE_CURRENT_ASSESSMENT_UUID",
+  "subjectVersion":{"kind":"ASSIGNED_DEFECT","id":"REPLACE_ACTUAL_DEFECT_UUID","version":"REPLACE_RAW_SUBJECT_VERSION"}
+}
+
+### PM measurement review queue (filter normalReferral.state on each page)
+GET {{base}}/projects/{{project}}/field-repair-points?flowVersion=3&state=NORMAL_REFERRED&limit=50
+Authorization: Bearer {{accessToken}}
+
+### PM accepts actual measured dossier separately from source/repair result
+POST {{base}}/projects/{{project}}/field-repair-points/{{point}}/measurement-reviews
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: REPLACE_STABLE_MEASUREMENT_REVIEW_KEY
+If-Match: "{{pointVersion}}"
+Content-Type: application/json
+
+{
+  "originId":"REPLACE_REVIEW_ORIGIN_UUID",
+  "measuredSubmissionId":"REPLACE_REFERRAL_UUID",
+  "decision":"CONFIRM",
+  "subjectVersion":{"kind":"ASSIGNED_DEFECT","id":"REPLACE_ACTUAL_DEFECT_UUID","version":"REPLACE_CURRENT_RAW_SUBJECT_VERSION"},
+  "reason":"Actual PM inspection of the retained measurements, scope and evidence"
+}
+
+### Prepare V4 snapshot on existing offline route (current registered Crew device)
+POST {{base}}/projects/{{project}}/offline/snapshots
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: REPLACE_STABLE_SNAPSHOT_KEY
+Content-Type: application/json
+
+{"deviceRegistrationId":"REPLACE_CURRENT_REGISTRATION_UUID","taskId":"{{task}}","prepareFieldPolicyPoints":true}
+
+### Revoke future starts, preserving history/performed work (PM)
+POST {{base}}/projects/{{project}}/field-policy-sets/{{set}}/revocations
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: REPLACE_STABLE_REVOCATION_KEY
+If-Match: "{{setVersion}}"
+Content-Type: application/json
+
+{"reason":"Actual PM policy revocation; no retrospective time/source changes"}
+
+### Native NORMAL proposal/assessment use measuredSource from GET point.normalReferral:
+# {"kind":"POINT_MEASUREMENT","id":"<referral>","version":"<referral version>","contentHash":"<sealed assessment hash>"}
+# Keep native NORMAL plan/SUP approval/assignment/intake/result guards.
+# No request in this example is executed automatically.

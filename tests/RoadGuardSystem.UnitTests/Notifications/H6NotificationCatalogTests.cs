@@ -36,6 +36,32 @@ public sealed class H6NotificationCatalogTests
         Assert.Equal(value.SourceId, result.Envelope.SourceId); Assert.Equal(value.OriginEventId, result.Envelope.OriginEventId);
     }
     [Fact]
+    public void FieldObservationSubmissionUsesExactSourceAndSubmissionRevision()
+    {
+        const string type = "field.observation.submitted.v1";
+        var entryId = Guid.NewGuid();
+        var value = Event("SUBMITTED") with
+        {
+            EventId = entryId,
+            OriginEventId = entryId,
+            SourceRevisionId = entryId,
+            SourceKind = "FieldObservation",
+            ResponsibleUserId = null
+        };
+
+        Assert.Contains(type, H6NotificationCatalog.MessageTypes);
+        var result = Parse(type, value);
+        Assert.False(result.AuditOnly);
+        Assert.Equal(type, result.Envelope!.MessageType);
+        Assert.Equal(NotificationRecipientStrategy.ProjectManager, result.Envelope.RecipientStrategy);
+        Assert.Equal(value.SourceId, result.Envelope.SourceId);
+        Assert.Equal(entryId, result.Envelope.SourceRevisionId);
+        Assert.Throws<H6NotificationProtocolException>(() => Parse(type, value with { SourceKind = "FieldTask" }));
+        Assert.Throws<H6NotificationProtocolException>(() => Parse(type, value with { SourceRevisionId = null }));
+        Assert.Throws<H6NotificationProtocolException>(() => Parse(type, value with { ResponsibleUserId = Guid.NewGuid() }));
+    }
+
+    [Fact]
     public void AssignmentEndUsesTheFormerCrewAsExplicitRecipient()
     {
         var value = Event("ASSIGNMENT_ENDED");

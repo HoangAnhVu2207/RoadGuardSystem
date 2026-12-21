@@ -1,5 +1,7 @@
 # Project initialization, road GIS, geometry và slab configuration
 
+> **CURRENT / TRANSITION — Giai đoạn A, quyết định owner 12/12/2026:** Dự án mới dùng tim tuyến + bề rộng theo khoảng → PM trình/SUP xác nhận → SegmentSet PUBLISHED → Drone/FIELD/repair. Không yêu cầu tạo layout/slab/joint/as-built hoặc Pavement map. Giữ bề rộng tuyến, publish SegmentSet và reader/pin/hash/retention hồ sơ BTXM cũ; writer cũ chưa đóng trong A. [Contract, fixture và gate tích hợp](../../../deploy/fe-handoff/ROUTE-SEGMENT-WITHOUT-BTXM.md). Các mô tả cấu hình tấm và integration checkpoint bên dưới là **HISTORICAL đối với luồng tạo mới**, vẫn có giá trị cho legacy trong phạm vi ghi nguồn; không là bằng chứng deployment/client hiện tại.
+
 <!-- CURRENT-DOCS-SYNC-BEGIN -->
 
 ## Current integration — 2026-10-27

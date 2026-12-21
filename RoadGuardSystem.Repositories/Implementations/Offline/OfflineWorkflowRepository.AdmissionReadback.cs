@@ -9,7 +9,7 @@ namespace RoadGuardSystem.Repositories.Implementations.Offline;
 public sealed partial class OfflineWorkflowRepository
 {
     private static RepairFieldEvidenceData[] CaptureDeclarations(OfflineOperationData operation)
-        => operation.Kind == "FIELD_SUBMISSION" ? operation.FieldSubmission?.Evidence ?? []
+        => operation.Point is not null ? OfflinePointCaptures.Declarations(operation) : operation.Kind == "FIELD_SUBMISSION" ? operation.FieldSubmission?.Evidence ?? []
             : operation.Kind == "REPAIR_ASSESSMENT" ? operation.Repair?.Assessment?.Evidence ?? [] : [];
 
     private async Task RequireUploadedEvidenceAsync(Guid project, OfflineOperationAdmission admission,
@@ -17,7 +17,13 @@ public sealed partial class OfflineWorkflowRepository
     {
         var declarations = CaptureDeclarations(operation);
         if (operation.Kind == "FIELD_SUBMISSION" && declarations.Length == 0)
-            throw new OfflineAdmissionRejectedException(409, "evidence_declaration_required");
+        {
+            var input = operation.FieldSubmission;
+            var task = await db.FieldInspectionTasks.AsNoTracking().SingleAsync(row => row.Id == operation.TaskId && row.ProjectId == project, token);
+            if (input is null || !RoadGuardSystem.Repositories.Implementations.Inspections.FieldVisitObservationValidation.Validate(task, input.CaptureType,
+                input.Measurements?.Length ?? 0, input.Repaired, input.UnrepairedReason, input.VisitObservation))
+                throw new OfflineAdmissionRejectedException(409, "evidence_declaration_required");
+        }
         if (declarations.Length > 100 || declarations.Any(d => d is null || d.CaptureOriginId == Guid.Empty ||
                 d.Purpose is not ("BEFORE" or "AFTER" or "MEASUREMENT") || d.MediaType is not ("image/png" or "image/jpeg") ||
                 d.ChecksumSha256 is not { Length: 64 } || d.ChecksumSha256.Any(c => !char.IsAsciiHexDigit(c)) || d.SizeBytes is <= 0) ||
@@ -48,7 +54,10 @@ public sealed partial class OfflineWorkflowRepository
             admission.ImporterRole, operation.OriginalActorId, admission.GrantId.HasValue ? "HANDOVER" : "SYNC", false,
             admission.GrantId, admission.Id);
         var validator = fieldAdmission ?? new OfflineAdmissionValidator(db, clock);
-        if (operation.Repair is not null)
+        if (operation.Point is not null)
+            await ((validator as IOfflinePointAdmissionValidator) ?? new OfflineAdmissionValidator(db, clock))
+                .ValidatePointAsync(operation, batch.ProjectId, caller, token);
+        else if (operation.Repair is not null)
             await ((validator as IOfflineRepairAdmissionValidator) ?? new OfflineAdmissionValidator(db, clock))
                 .ValidateRepairAsync(operation, batch.ProjectId, caller, token);
         else
@@ -76,10 +85,12 @@ public sealed partial class OfflineWorkflowRepository
                         .Select(f => (Guid?)f.Id).SingleOrDefaultAsync(token);
             }
             var file = id is Guid fileId ? await db.Files.AsNoTracking().SingleOrDefaultAsync(f => f.Id == fileId, token) : null;
-            var upload = id is Guid uploadFileId ? await db.UploadSessions.AsNoTracking().SingleOrDefaultAsync(u => u.FileId == uploadFileId, token) : null;
+            var upload = file is not null ? await db.UploadSessions.AsNoTracking()
+                .SingleOrDefaultAsync(u => u.FileId == file.Id && u.SupersededByUploadId == null, token) : null;
             var state = upload?.Status.ToString().ToUpperInvariant() ?? "NOT_CREATED";
             captures.Add(new(declaration.CaptureOriginId, id, upload?.Id, state, declaration.Purpose,
-                declaration.MediaType, declaration.ChecksumSha256, declaration.SizeBytes, file?.SizeBytes));
+                declaration.MediaType, declaration.ChecksumSha256, declaration.SizeBytes, file?.SizeBytes,
+                upload?.IsRestartableMultipartFailure() == true ? upload.FailureCode : null));
         }
         var status = result?.DurableAck == true ? "COMMITTED"
             : result?.State is "REJECTED" or "CONFLICT" or "STALE_SNAPSHOT" ? result.State

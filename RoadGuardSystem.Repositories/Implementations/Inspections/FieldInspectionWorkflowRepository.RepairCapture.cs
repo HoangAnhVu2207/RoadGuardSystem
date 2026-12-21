@@ -41,6 +41,30 @@ public sealed partial class FieldInspectionWorkflowRepository
                 firstStart.AssignmentId != binding.AssignmentId || firstStart.OriginalActorId != actor ||
                 task.Status is not (FieldInspectionTaskStatus.Accepted or FieldInspectionTaskStatus.InProgress))
                 Deny(409, "repair_capture_source_conflict");
+            if (input.MeasuredSource is { } measuredSource)
+            {
+                // Explicit adoption, never a claim that this Crew recaptured or remeasured old facts.
+                if (offlineAdmissionId is not null || task.TaskMode != "NORMAL" ||
+                    input.Measurements is { Length: > 0 } || input.Evidence is { Length: > 0 } || input.LocationProof is not null)
+                    Deny(400, "measured_source_adoption_ambiguous");
+                var accepted = await AcceptedMeasurementForReuseAsync(task, measuredSource.Id, cancellationToken);
+                if (measuredSource.Kind != "POINT_MEASUREMENT" || measuredSource.Version != Convert.ToBase64String(accepted.Referral.RowVersion) ||
+                    measuredSource.ContentHash != accepted.Referral.ContentHash) Deny(409, "accepted_measurement_source_required");
+                var reused = new List<RepairFieldEvidenceData>();
+                foreach (var photo in accepted.Assessment.Photos)
+                {
+                    var file = await db.Files.AsNoTracking().SingleAsync(x => x.Id == photo.FileId, cancellationToken);
+                    reused.Add(new(photo.CaptureOriginId, photo.FileId, photo.Purpose, photo.ChecksumSha256, file.MimeType,
+                        photo.CapturedAt, "ACCEPTED_POINT_MEASUREMENT_REFERENCE"));
+                }
+                input = input with
+                {
+                    Measurements = accepted.Assessment.Facts.Measurements,
+                    Evidence = reused.ToArray(),
+                    LocationProof = accepted.Assessment.Facts.LocationProof,
+                    StopConditions = accepted.Assessment.Facts.StopConditions
+                };
+            }
             if ((input.Evidence ?? []).Any(row => row is null || row.Purpose == "AFTER"))
                 throw new ArgumentException("PRE_EXECUTION assessment cannot declare completed repair evidence.");
             if (input.StopConditions is { } stops && (stops.Count > 100 || stops.Keys.Any(code => string.IsNullOrWhiteSpace(code) || code.Length > 200)))
@@ -87,7 +111,7 @@ public sealed partial class FieldInspectionWorkflowRepository
                     state = file.State; fileVersion = file.FileVersion; uploader = file.OwnerId;
                 }
                 var canonicalChecksum = declaration.ChecksumSha256.ToLowerInvariant();
-                var reuse = effectiveDeclaration.FileId is Guid fileId && declaration.Purpose == "BEFORE"
+                var reuse = effectiveDeclaration.FileId is Guid fileId && declaration.Purpose is "BEFORE" or "MEASUREMENT"
                     ? await db.Set<FieldInspectionEvidenceReuseDecision>().Where(row => row.TaskId == task.Id && row.FileId == fileId &&
                         row.FileChecksum == canonicalChecksum).OrderByDescending(row => row.OccurredAt)
                         .Select(row => (Guid?)row.Id).FirstOrDefaultAsync(cancellationToken)

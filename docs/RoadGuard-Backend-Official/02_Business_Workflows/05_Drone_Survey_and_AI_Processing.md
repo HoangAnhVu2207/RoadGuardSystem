@@ -1,5 +1,13 @@
 # Khảo sát drone, dataset và điều phối AI
 
+## Kiểm GPS trước Drone AI
+
+Operator upload và nộp video DJI gốc bằng luồng khảo sát hiện hành. BE kiểm theo từng clip từ SRT của nguồn đã xác minh. Clip thiếu SRT hợp lệ hoặc hở GPS từ 1 ms trên timeline đã chuẩn hóa cần bay bổ sung. Clip đạt được xét vào hàng chờ AI riêng. Worker kiểm SRT theo checksum, kích thước và timeline trước khi gọi model.
+
+PM đọc `videoGpsChecks` tại `GET /api/v1/datasets/{datasetId}`. Với `SUPPLEMENT_REQUIRED`, PM dùng `POST /api/v1/survey-tasks/{taskId}/supplements` trên nhiệm vụ vừa nộp lỗi. Lần sau vẫn lỗi thì làm lại từ nhiệm vụ con hiện tại. Với `SYSTEM_RETRY` hoặc `SYSTEM_ERROR`, theo dõi lỗi xử lý trên BE. Dataset đang kiểm hoặc có clip cần bay lại chưa đủ điều kiện duyệt, chọn baseline hoặc hoàn tất. Lượt bổ sung đạt thay thế đúng phạm vi đã nộp trong cùng nhánh.
+
+[Hợp đồng worker](../../../contracts/ai/worker-v2.md) · [Bàn giao Web](../../../deploy/fe-handoff/DRONE-GPS-SUPPLEMENT-AND-VALIDATIONS-WEB.md)
+
 <!-- CURRENT-DOCS-SYNC-BEGIN -->
 
 ## Current integration — 2026-10-27

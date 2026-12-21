@@ -104,19 +104,19 @@ public sealed class IdentityOnboardingPersistenceTests : IClassFixture<IdentityS
                 intent.Id, new string('0', 64), 2, session, token,
                 Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"),
                 Guid.NewGuid(), now.AddMinutes(1));
-            wrong.Status.Should().Be(IdentityOnboardingPersistenceStatus.InvalidInput);
+            wrong.Status.Should().Be(IdentityOnboardingPersistenceStatus.OtpInvalid);
         }
 
         var locked = await repository.VerifyReporterOtpAsync(
             intent.Id, new string('e', 64), 2, session, token,
             Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"),
             Guid.NewGuid(), now.AddMinutes(1));
-        locked.Status.Should().Be(IdentityOnboardingPersistenceStatus.TooManyRequests);
+        locked.Status.Should().Be(IdentityOnboardingPersistenceStatus.OtpAttemptsExceeded);
         var expired = await repository.VerifyReporterOtpAsync(
             intent.Id, new string('e', 64), 2, session, token,
             Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"),
             Guid.NewGuid(), now.AddMinutes(11));
-        expired.Status.Should().Be(IdentityOnboardingPersistenceStatus.NotFound);
+        expired.Status.Should().Be(IdentityOnboardingPersistenceStatus.OtpExpired);
 
         await using var verification = _fixture.CreateDbContext();
         var persistedIntent = await verification.ReporterRegistrationIntents.AsNoTracking()

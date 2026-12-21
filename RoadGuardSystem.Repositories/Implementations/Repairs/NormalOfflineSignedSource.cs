@@ -14,10 +14,65 @@ namespace RoadGuardSystem.Repositories.Implementations.Repairs;
 internal static class NormalOfflineSignedSource
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    internal sealed record Admission(Guid BindingId, Guid AdmissionId, Guid BatchId, Guid OriginalActorId, Guid ImporterId, string Mode);
+    internal sealed record Admission(Guid BindingId, Guid AdmissionId, Guid BatchId, Guid OriginalActorId, Guid ImporterId, string Mode,
+        string State, OfflineTaskSnapshot Snapshot, OfflineSyncBatch Batch, string ScopeFactsJson, OfflineOperationData Operation)
+    {
+        internal Guid? FastTrackAuthorityId
+            => ReadFastTrackAuthorityId(ScopeFactsJson);
+
+        internal OfflineTimeAssessment? FastTrackTimeEstimate()
+        {
+            using var scope = JsonDocument.Parse(ScopeFactsJson);
+            var estimate = scope.RootElement.TryGetProperty("timeAssessment", out var time)
+                ? time.Deserialize<OfflineTimeAssessment>(Json) : null;
+            return estimate is not null && estimate.AdmissionId == AdmissionId && !estimate.OriginalTimeVerified &&
+                estimate.SignedObservation == Operation.TimeObservation ? estimate : null;
+        }
+    }
+
+    // The caller has already authenticated this exact batch via its START and FINISH.
+    internal static async Task<OfflineOperationData?> ReadCommittedBatchMemberAsync(RoadGuardDbContext db, RepairFieldTaskBinding task,
+        Admission source, Guid authorityId, string kind, Guid effect, Guid origin, Guid canonical, string hash, CancellationToken token)
+    {
+        var member = await (from result in db.Set<OfflineOperationResult>().AsNoTracking()
+                            join admission in db.Set<OfflineOperationAdmission>().AsNoTracking() on result.AdmissionId equals admission.Id
+                            join binding in db.Set<OfflineOperationBinding>().AsNoTracking() on admission.BindingId equals binding.Id
+                            join canonicalOrigin in db.Set<FieldInspectionOperationOrigin>().AsNoTracking() on canonical equals canonicalOrigin.Id
+                            where result.ProjectId == task.ProjectId && result.BatchId == source.BatchId && result.OriginId == origin &&
+                                result.EffectId == effect && result.DurableAck && result.State == "COMMITTED" &&
+                                admission.ProjectId == task.ProjectId && admission.BatchId == source.BatchId &&
+                                admission.AdmissionMode == "DIRECT_SYNC" && admission.GrantId == null && admission.CurrentImporterId == task.CrewId &&
+                                binding.ProjectId == task.ProjectId && binding.Kind == kind && binding.TaskId == task.TaskId &&
+                                binding.AssignmentId == task.AssignmentId && binding.OriginalActorId == task.CrewId &&
+                                binding.SnapshotId == source.Snapshot.Id && binding.SourceDeviceRegistrationId == source.Batch.SourceDeviceRegistrationId &&
+                                binding.EffectId == effect && binding.OriginId == origin && binding.CorePayloadHash == hash &&
+                                binding.RepairResourceId == (kind == "REPAIR_ASSESSMENT" ? task.ItemId : (Guid?)null) &&
+                                canonicalOrigin.ProjectId == task.ProjectId && canonicalOrigin.OriginId == origin && canonicalOrigin.EffectId == effect &&
+                                canonicalOrigin.Kind == kind && canonicalOrigin.TaskId == task.TaskId && canonicalOrigin.OriginalActorId == task.CrewId &&
+                                canonicalOrigin.ContentHash == hash
+                            select new { binding.EnvelopeJson, binding.EnvelopeHash, admission.ScopeFactsJson }).SingleOrDefaultAsync(token);
+        if (member is null || ReadFastTrackAuthorityId(member.ScopeFactsJson) != authorityId ||
+            Digest(member.EnvelopeJson) != member.EnvelopeHash) return null;
+        var attached = JsonSerializer.Deserialize<OfflineSignedBatchData>(source.Batch.AttachedPayloadJson!, Json)!;
+        var operation = attached.Operations.SingleOrDefault(op => op.OriginId == origin && op.EffectId == effect &&
+            op.Kind == kind && Digest(JsonSerializer.Serialize(op, Json)) == member.EnvelopeHash);
+        using var signed = JsonDocument.Parse(source.Batch.SignedDescriptorJson);
+        return operation is not null && signed.RootElement.GetProperty("items").EnumerateArray().Count(item =>
+            item.GetProperty("originId").GetGuid() == origin && item.GetProperty("effectId").GetGuid() == effect &&
+            item.GetProperty("kind").GetString() == kind && item.GetProperty("envelopeHash").GetString() == member.EnvelopeHash &&
+            item.GetProperty("corePayloadHash").GetString() == hash && item.GetProperty("snapshotId").GetGuid() == source.Snapshot.Id) == 1
+            ? operation : null;
+    }
+
+    private static Guid? ReadFastTrackAuthorityId(string scopeFactsJson)
+    {
+        using var scope = JsonDocument.Parse(scopeFactsJson);
+        return scope.RootElement.TryGetProperty("fastTrackOfflineAuthorityId", out var authorityId) &&
+            authorityId.ValueKind == JsonValueKind.String && authorityId.TryGetGuid(out var id) ? id : null;
+    }
 
     internal static async Task<Admission?> ReadAsync(RoadGuardDbContext db, RepairFieldTaskBinding task,
-        Guid effect, Guid origin, Guid canonical, string hash, string kind, CancellationToken token)
+        Guid effect, Guid origin, Guid canonical, string hash, string kind, CancellationToken token, bool fastTrack = false)
     {
         var binding = await db.Set<OfflineOperationBinding>().AsNoTracking().SingleOrDefaultAsync(x =>
             x.ProjectId == task.ProjectId && x.OriginId == origin, token);
@@ -38,8 +93,8 @@ internal static class NormalOfflineSignedSource
                                   source.Id == binding.SourceDeviceRegistrationId && source.ProjectId == task.ProjectId && source.ActorId == task.CrewId &&
                                   snapshot.ProjectId == task.ProjectId && snapshot.TaskId == task.TaskId && snapshot.AssignmentId == task.AssignmentId &&
                                   snapshot.OriginalActorId == task.CrewId && snapshot.DeviceRegistrationId == source.Id
-                              orderby admission.Id
-                              select new { admission, batch, source, snapshot }).ToArrayAsync(token);
+                              orderby fastTrack && result.State == "COMMITTED" ? 0 : 1, admission.Id
+                              select new { admission, batch, source, snapshot, result.State }).ToArrayAsync(token);
         foreach (var row in retained)
         {
             try
@@ -84,7 +139,8 @@ internal static class NormalOfflineSignedSource
                         x.GetProperty("taskId").GetGuid() == task.TaskId && x.GetProperty("assignmentId").GetGuid() == task.AssignmentId &&
                         x.GetProperty("snapshotId").GetGuid() == row.snapshot.Id && x.GetProperty("repairResourceId").GetGuid() == task.ItemId) != 1) continue;
                 // Successful immutable admission retains original Crew and actual importer, including DATA handover.
-                return new(binding.Id, row.admission.Id, batch.Id, binding.OriginalActorId, batch.CurrentImporterId, row.admission.AdmissionMode);
+                return new(binding.Id, row.admission.Id, batch.Id, binding.OriginalActorId, batch.CurrentImporterId, row.admission.AdmissionMode,
+                    row.State, row.snapshot, batch, row.admission.ScopeFactsJson, operation);
             }
             catch (Exception ex) when (ex is JsonException or CryptographicException or ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException) { }
         }

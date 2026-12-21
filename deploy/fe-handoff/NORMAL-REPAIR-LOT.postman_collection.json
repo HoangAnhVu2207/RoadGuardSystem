@@ -1,0 +1,97 @@
+{
+  "info": {
+    "name": "RoadGuard NORMAL repair lot",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base",
+      "value": "https://localhost"
+    },
+    {
+      "key": "project",
+      "value": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "key": "batch",
+      "value": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "key": "lot",
+      "value": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "item": [
+    {
+      "name": "Catalog",
+      "request": {
+        "method": "GET",
+        "url": "{{base}}/api/v1/projects/{{project}}/normal-repair-options"
+      }
+    },
+    {
+      "name": "Queue",
+      "request": {
+        "method": "GET",
+        "url": "{{base}}/api/v1/projects/{{project}}/normal-repair-lots?state=PENDING_APPROVAL&limit=20"
+      }
+    },
+    {
+      "name": "Detail",
+      "request": {
+        "method": "GET",
+        "url": "{{base}}/api/v1/projects/{{project}}/normal-repair-lots/{{lot}}"
+      }
+    },
+    {
+      "name": "Approve",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "approve-key"
+          },
+          {
+            "key": "If-Match",
+            "value": "{{etag}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"reason\":\"Đã kiểm tra toàn bộ hồ sơ\"}"
+        },
+        "url": "{{base}}/api/v1/projects/{{project}}/normal-repair-lots/{{lot}}/approve"
+      }
+    },
+    {
+      "name": "Dispatch",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "dispatch-key"
+          },
+          {
+            "key": "If-Match",
+            "value": "{{etag}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"crewId\":\"00000000-0000-0000-0000-000000000000\",\"dueAt\":\"2099-01-01T00:00:00Z\",\"instructions\":\"Theo hồ sơ đã duyệt\"}"
+        },
+        "url": "{{base}}/api/v1/projects/{{project}}/normal-repair-lots/{{lot}}/dispatches"
+      }
+    }
+  ]
+}

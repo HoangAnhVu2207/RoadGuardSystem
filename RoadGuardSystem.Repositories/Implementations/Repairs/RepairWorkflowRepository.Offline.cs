@@ -56,7 +56,10 @@ public sealed partial class RepairWorkflowRepository : IOfflineRepairCommandAdap
                 .SingleOrDefaultAsync(row => row.Id == source.PolicyRevisionId && row.ProjectId == query.ProjectId, token);
             var obligation = await db.Set<RepairObligation>().AsNoTracking().Include(row => row.Scope).SingleAsync(row => row.Id == item.ObligationId, token);
             var effectiveProject = await ObligationResponsibilityScope.ResolveAsync(db, obligation.Id, obligation.ProjectId, token);
-            var coverage = await RoadCoverageResolver.Resolve(db, effectiveProject, obligation.Scope, clock.GetUtcNow(), token);
+            var coverage = await RoadCoverageResolver.Resolve(db, effectiveProject, obligation.Scope,
+                query.FastTrack?.IssuedAt ?? clock.GetUtcNow(), token);
+            var authority = query.FastTrack is { } preparation
+                ? await PrepareFastTrackOfflineAuthorityAsync(preparation, item, source, policy, coverage, token) : null;
             return new(item.Id, source.TaskId, source.AssignmentId, source.CrewId, version,
                 source.AuthorizationId, source.PolicyRevisionId, source.PolicyContentHash,
                 new
@@ -102,7 +105,7 @@ public sealed partial class RepairWorkflowRepository : IOfflineRepairCommandAdap
                     coverageMapping = coverage.Mapping,
                     coverageSourceHash = coverage.Mapping is null ? null : RoadCoverageResolver.Hash(coverage.Mapping),
                     executeAuthority = "REVALIDATE_CURRENT_SOURCE_AT_ADMISSION"
-                });
+                }, authority);
         }
         catch (Denied) { return null; }
     }
@@ -163,6 +166,9 @@ public sealed partial class RepairWorkflowRepository : IOfflineRepairCommandAdap
             command.Admission.GrantId is null ? "SYNC" : "HANDOVER", false, command.Admission.GrantId, command.Admission.AdmissionId);
         var actual = await new OfflineAdmissionValidator(db, clock).ValidateRepairAsync(operation, command.ProjectId, caller, token);
         if (actual is null || actual != command.Admission) throw new OfflineAdmissionRejectedException(403, "offline_admission_proof_unavailable");
+        if (operation.Kind == "REPAIR_EXECUTION_START" &&
+            await IsDelegatedDiscoveryTaskAsync(db, command.ProjectId, operation.TaskId, token))
+            throw new OfflineAdmissionRejectedException(409, "field_observation_online_start_required");
         return actual;
     }
 
@@ -211,7 +217,7 @@ public sealed partial class RepairWorkflowRepository : IOfflineRepairCommandAdap
     private (DateTimeOffset? VerifiedAt, RepairTimeProvenance Provenance) RepairExecutionTime(DateTimeOffset received)
     {
         if (offlineRepairContext is null) return (received, RepairTimeProvenance.VerifiedOnline);
-        // A signed payload proves identity/integrity only. New imports remain uncertain; independent reconciliation owns historical proof.
+        // A signed payload proves identity/integrity only. No independent FT time-verification producer is implemented.
         return (null, RepairTimeProvenance.Uncertain);
     }
     private void RequireOfflineTransaction()

@@ -103,6 +103,11 @@ public sealed class AiVideoTelemetryHttpTests(AuthenticationSqlServerFixture sql
         using var anonymous = Client(factory);
         using var anonymousDetections = await anonymous.GetAsync(detectionsPath);
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousDetections.StatusCode);
+        var thumbnailPath = $"/api/v1/files/{Guid.NewGuid():D}/thumbnail/content";
+        using var anonymousThumbnail = await anonymous.GetAsync(thumbnailPath);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousThumbnail.StatusCode);
+        using var missingThumbnail = await client.GetAsync(thumbnailPath);
+        await Problem(missingThumbnail, 404, "file_not_found");
     }
 
     [Theory]

@@ -16,7 +16,7 @@ public sealed class FieldInspectionReview
         string decision, string reason, DateTimeOffset at)
     {
         if (new[] { id, project, task, submission, actor }.Any(x => x == Guid.Empty) ||
-            decision is not ("CONFIRM" or "NO_DEFECT" or "SUPPLEMENT") || string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 2000)
+            decision is not ("CONFIRM" or "NO_DEFECT" or "SUPPLEMENT" or "REJECT") || string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 2000)
             throw new ArgumentException("A bounded actor review decision is required.");
         return new FieldInspectionReview
         {
@@ -28,7 +28,7 @@ public sealed class FieldInspectionReview
             Decision = decision,
             Reason = reason.Trim(),
             OccurredAt = at.ToUniversalTime(),
-            ReceiptActivation = decision == "SUPPLEMENT" ? "BUSINESS_ACK_REQUIRED" : "NOT_APPLICABLE"
+            ReceiptActivation = decision is "SUPPLEMENT" or "REJECT" ? "BUSINESS_ACK_REQUIRED" : "NOT_APPLICABLE"
         };
     }
 }

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.BusinessObjects.Auditing;
@@ -8,6 +9,7 @@ using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Messaging;
 using RoadGuardSystem.BusinessObjects.Processing;
+using RoadGuardSystem.BusinessObjects.Processing.Worker;
 using RoadGuardSystem.Repositories.Idempotency;
 using RoadGuardSystem.Repositories.Processing;
 using RoadGuardSystem.aBusinessObjects.Commons;
@@ -45,6 +47,9 @@ public sealed class ProcessingV2PersistenceService : IProcessingV2Repository
                                      join survey in _context.Surveys.AsNoTracking() on data.SurveyId equals survey.Id
                                      where data.Id == request.DatasetId && data.Status == SurveyDataVersionStatus.ServerConfirmed && data.IntegrityStatus == SurveyDataIntegrityStatus.Passed
                                      select new { data, survey.ProjectId }).SingleOrDefaultAsync(token) ?? throw new ScopeNotFoundException();
+                // REAL survey jobs are admitted per verified video by the GPS coordinator.
+                if (request.Mode == "REAL")
+                    return (Guid.NewGuid(), JsonSerializer.Serialize(new StoredJobOutcome(ProcessingJobPersistenceStatus.Conflict, null)));
                 var modelReleased = await _context.AIModelVersions.AsNoTracking().AnyAsync(model => model.Id == request.ModelVersionId && model.Status == AIModelVersionStatus.Released, token);
                 if (!modelReleased) return (Guid.NewGuid(), JsonSerializer.Serialize(new StoredJobOutcome(ProcessingJobPersistenceStatus.Conflict, null)));
                 var rangeMetadata = JsonSerializer.Serialize(new { scope = JsonSerializer.Deserialize<JsonElement>(request.ScopeJson) });
@@ -109,21 +114,35 @@ public sealed class ProcessingV2PersistenceService : IProcessingV2Repository
             {
                 var tracked = await LockJobAsync(request.JobId, token) ?? throw new ScopeNotFoundException();
                 if (!TryDecodeVersion(request.ExpectedVersion, out var expected) || !tracked.RowVersion.SequenceEqual(expected)) return (Guid.NewGuid(), JsonSerializer.Serialize(new StoredJobOutcome(ProcessingJobPersistenceStatus.ConcurrencyConflict, null)));
+                AiVideoWorkItem? work = null;
+                JsonObject? admission = null;
+                if (tracked.Mode == "REAL")
+                {
+                    work = await _context.AiVideoWorkItems.SingleOrDefaultAsync(x => x.ProcessingJobId == tracked.Id, token);
+                    if (work is not null)
+                    {
+                        var checks = await SurveyVideoGpsChecks.ReadAsync(_context, work.DatasetId, token);
+                        admission = JsonNode.Parse(work.AdmissionJson)?.AsObject();
+                        var telemetry = admission?["telemetryInput"];
+                        if (checks.GetValueOrDefault(work.SourceVideoFileId) is not { Status: "PASSED", Proof: { } proof } check ||
+                            admission?["inputSha256"]?.GetValue<string>() != check.SourceSha256 ||
+                            telemetry?["outcome"]?.GetValue<string>() != "EXTRACTED_VALID" ||
+                            telemetry?["sha256"]?.GetValue<string>() != proof.SrtSha256 ||
+                            telemetry?["bytes"]?.GetValue<long>() != proof.SrtBytes)
+                            admission = null;
+                    }
+                    if (admission is null)
+                        return await QueueLegacyGpsRecheckAsync(tracked, work, request, token);
+                }
                 _context.Entry(tracked).Property(value => value.RowVersion).OriginalValue = expected;
                 try { tracked.Retry(); } catch (InvalidOperationException) { return (Guid.NewGuid(), JsonSerializer.Serialize(new StoredJobOutcome(ProcessingJobPersistenceStatus.Conflict, null))); }
                 var nextAttempt = (await _context.ProcessingAttempts.AsNoTracking().Where(value => value.ProcessingJobId == tracked.Id).MaxAsync(value => (int?)value.AttemptNo, token) ?? 0) + 1;
                 var attempt = ProcessingAttempt.Create(Guid.NewGuid(), tracked.Id, nextAttempt, DateTimeOffset.UtcNow, null, null, null);
                 _context.ProcessingAttempts.Add(attempt);
-                if (tracked.Mode == "REAL")
+                if (work is not null && admission is not null)
                 {
-                    var work = await _context.Set<RoadGuardSystem.BusinessObjects.Processing.Worker.AiVideoWorkItem>()
-                        .SingleOrDefaultAsync(x => x.ProcessingJobId == tracked.Id, token);
-                    if (work is not null)
-                    {
-                        var admission = System.Text.Json.Nodes.JsonNode.Parse(work.AdmissionJson)!.AsObject();
-                        admission["attemptId"] = attempt.Id;
-                        work.AdvanceAttempt(attempt.Id, admission.ToJsonString(), DateTimeOffset.UtcNow);
-                    }
+                    admission["attemptId"] = attempt.Id;
+                    work.AdvanceAttempt(attempt.Id, admission.ToJsonString(), DateTimeOffset.UtcNow);
                 }
                 _context.OutboxMessages.Add(OutboxMessage.Create(Guid.NewGuid(), "processing_job.dispatch", DateTimeOffset.UtcNow, tracked.Id, JsonSerializer.Serialize(new { jobId = tracked.Id, attemptId = attempt.Id, attemptNumber = nextAttempt, tracked.ManifestHash })));
                 _context.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), request.ActorUserId, DateTimeOffset.UtcNow, "processing_job_retried", "ProcessingJob", tracked.Id, null, JsonSerializer.Serialize(new { request.Reason }), "Processing job retried", "p2-032", request.CorrelationId, ["reason"]));
@@ -134,6 +153,40 @@ public sealed class ProcessingV2PersistenceService : IProcessingV2Repository
         }
         catch (ScopeNotFoundException) { return new(ProcessingJobPersistenceStatus.NotFound); }
         catch (DbUpdateConcurrencyException) { return new(ProcessingJobPersistenceStatus.ConcurrencyConflict); }
+    }
+
+    private async Task<(Guid, string)> QueueLegacyGpsRecheckAsync(
+        ProcessingJob job, AiVideoWorkItem? work, ProcessingJobRetryRequest request, CancellationToken token)
+    {
+        (Guid, string) Conflict() => (Guid.NewGuid(), JsonSerializer.Serialize(
+            new StoredJobOutcome(ProcessingJobPersistenceStatus.Conflict, null)));
+        if (work is null || work.ProjectId != job.ProjectId ||
+            job.Status != ProcessingJobStatus.RetryableFailure && job.ErrorCode != "GPS_PREFLIGHT_REQUIRED")
+            return Conflict();
+        await SurveyVideoGpsChecks.LockDatasetAsync(_context, work.DatasetId, token);
+        var source = await new AiVideoWorkRepository(_context)
+            .SourceAsync(work.DatasetId, work.ProjectId, work.SourceVideoFileId, token);
+        if (source is null) return Conflict();
+        var checks = await SurveyVideoGpsChecks.ReadAsync(_context, work.DatasetId, token);
+        var payload = SurveyVideoGpsChecks.RecheckPayload(source.FileId);
+        var exists = await _context.OutboxMessages.AsNoTracking().AnyAsync(x => x.CorrelationId == work.DatasetId &&
+            x.MessageType == SurveyVideoGpsChecks.RecheckIntentType && x.PayloadJson == payload, token);
+        if (!exists)
+        {
+            if (checks.ContainsKey(source.FileId)) return Conflict();
+            var now = DateTimeOffset.UtcNow;
+            _context.OutboxMessages.Add(OutboxMessage.Create(Guid.NewGuid(), SurveyVideoGpsChecks.RecheckIntentType,
+                now, work.DatasetId, payload));
+            SurveyVideoGpsChecks.Record(_context, work.DatasetId, now, new(source.FileId, 0, "PENDING", null, source.Sha256));
+            _context.AuditLogs.Add(AuditLog.Create(Guid.NewGuid(), request.ActorUserId, now, "processing_job_gps_recheck_requested",
+                "ProcessingJob", job.Id, null, JsonSerializer.Serialize(new { request.Reason, work.DatasetId, source.FileId }),
+                "Source queued for GPS verification", "p2-032", request.CorrelationId, ["reason", "datasetId", "fileId"]));
+            await _context.SaveChangesAsync(token);
+        }
+        var attempts = await _context.ProcessingAttempts.AsNoTracking().CountAsync(x => x.ProcessingJobId == job.Id, token);
+        var view = new ProcessingJobPersistenceView(job.Id, job.ProjectId, ToApiStatus(job.Status), null,
+            attempts, Version(job), job.ErrorCode, work.DatasetId, source.FileId);
+        return (job.Id, JsonSerializer.Serialize(new StoredJobOutcome(ProcessingJobPersistenceStatus.Success, view)));
     }
 
     public async Task<ProcessingJobPersistenceResult> ReceiveResultAsync(ProcessingAiResultRequest request, CancellationToken cancellationToken = default)

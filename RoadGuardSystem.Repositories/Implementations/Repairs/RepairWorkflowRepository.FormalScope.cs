@@ -58,6 +58,14 @@ public sealed partial class RepairWorkflowRepository
                 {
                     var defect = await FreshAnchor(project, defectId, token);
                     var scope = await RequestedScopeAsync(project, actor, defect, VersionOf(defect), requested, token);
+                    await LockDiscoveryRoadAsync(db, project, scope.PhysicalRoadId, token);
+                    var pointConflict = await PointScopeConflictAsync(db, project, scope, defectId, null, token);
+                    if (pointConflict is not null)
+                    {
+                        await tx.CommitAsync(token);
+                        return new RepairWorkflowResult(200, Value: new FormalRepairEligibilityFact(false, pointConflict,
+                            "A retained point already owns this formal scope; no duplicate repair authority was created."));
+                    }
                     var obligations = await db.Set<RepairObligation>().AsNoTracking().Include(x => x.Scope)
                         .Where(x => x.DefectId == defectId && x.Kind == RepairObligationKind.FormalRepair).ToArrayAsync(token);
                     var conflict = FormalRepairScopeAdmission.Evaluate(scope, obligations);

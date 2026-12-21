@@ -8,4 +8,5 @@
   <Project Path="tests/RoadGuardSystem.ApiTests/RoadGuardSystem.ApiTests.csproj" />
   <Project Path="tests/RoadGuardSystem.IntegrationTests/RoadGuardSystem.IntegrationTests.csproj" />
   <Project Path="tools/RoadGuardSystem.Seeder/RoadGuardSystem.Seeder.csproj" />
+  <Project Path="tools/RoadGuardSystem.MobileFixture/RoadGuardSystem.MobileFixture.csproj" />
 </Solution>

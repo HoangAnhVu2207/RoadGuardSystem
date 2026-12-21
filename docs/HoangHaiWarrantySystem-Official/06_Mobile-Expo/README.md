@@ -1,5 +1,7 @@
 # Mobile Expo — Operator and Crew integration
 
+Operator nộp nguồn gốc. Crew gửi kết quả chưa thấy hoặc chưa tiếp cận được và nhận yêu cầu bổ sung từ PM. [Ảnh thu nhỏ WebP, video gốc và kết quả xác minh tại hiện trường](../../../deploy/fe-handoff/VIDEO-FIELD-REVIEW.md) · [Phạm vi kiểm local](../../../planning/development/VIDEO-FIELD-CONVERGENCE.md)
+
 <!-- CURRENT-DOCS-SYNC-BEGIN -->
 
 ## Current integration — 2026-10-27

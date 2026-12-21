@@ -5,6 +5,7 @@ using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Surveys;
 using RoadGuardSystem.BusinessObjects.Auditing;
 using RoadGuardSystem.Repositories.Idempotency;
+using RoadGuardSystem.Repositories.Implementations.Processing;
 using RoadGuardSystem.Repositories.Surveys;
 namespace RoadGuardSystem.Repositories.Implementations.Surveys;
 
@@ -66,6 +67,8 @@ public sealed partial class SurveyV2PersistenceService
                 }
                 var selected = request.Sources.Select(x => x.TaskId).ToHashSet();
                 var covered = new HashSet<(Guid Route, Guid Set, Guid Segment, string Band)>();
+                var taskById = tasks.ToDictionary(task => task.Id);
+                var descendantCoverage = new Dictionary<Guid, HashSet<(Guid Route, Guid Set, Guid Segment, string Band)>>();
                 foreach (var source in request.Sources)
                 {
                     var task = tasks.SingleOrDefault(x => x.Id == source.TaskId && related.Contains(x.Id));
@@ -75,6 +78,9 @@ public sealed partial class SurveyV2PersistenceService
                                          where d.Id == source.DatasetId && s.SurveyRequestId == task.Id && s.ProjectId == project && d.Status == SurveyDataVersionStatus.ServerConfirmed
                                          select d).SingleOrDefaultAsync(ct);
                     if (dataset is null) throw new PlanCompletionReject("plan_dataset_lineage_invalid");
+                    var gps = await SurveyVideoGpsChecks.ReadReviewAsync(_context, dataset.Id, dataset.SourceManifest, ct);
+                    if (gps.BlockCode is { } gpsBlock)
+                        throw new PlanCompletionReject(gpsBlock);
                     var assessment = await SurveyAssessmentRepository.LatestFirst(_context.Set<DatasetAssessment>().Where(x => x.DatasetId == dataset.Id)).FirstOrDefaultAsync(ct);
                     if (assessment is null || assessment.Id != source.AssessmentId || assessment.MethodVersion != "pm-evidence-review.v1") throw new PlanCompletionReject("plan_assessment_not_current");
                     var taskScope = await TaskPlanScopeAsync(task, ct);
@@ -83,16 +89,26 @@ public sealed partial class SurveyV2PersistenceService
                     var submitted = ScopeKeys(manifest);
                     if (!taskScope.IsSubsetOf(required) || !submitted.IsSubsetOf(taskScope)) throw new PlanCompletionReject("plan_source_scope_mismatch");
                     var reviews = await _context.Set<DatasetAssessmentItem>().Where(x => x.AssessmentId == assessment.Id).ToArrayAsync(ct);
-                    foreach (var review in reviews)
+                    var reviewedScope = reviews.Where(review => review.PositionStatus == "PASS" &&
+                            review.QualityStatus == "PASS" && review.CoverageStatus == "PASS")
+                        .Select(review => (review.RouteVersionId, review.SegmentSetId, review.SegmentId, review.TargetBand))
+                        .Where(submitted.Contains).ToArray();
+                    covered.UnionWith(reviewedScope);
+                    if (!gps.Verified) continue;
+                    for (var parentId = task.ParentTaskId; parentId is Guid id; parentId = taskById[id].ParentTaskId)
                     {
-                        var key = (review.RouteVersionId, review.SegmentSetId, review.SegmentId, review.TargetBand);
-                        if (submitted.Contains(key) && review.PositionStatus == "PASS" && review.QualityStatus == "PASS" && review.CoverageStatus == "PASS") covered.Add(key);
+                        if (!descendantCoverage.TryGetValue(id, out var replacement))
+                            descendantCoverage[id] = replacement = [];
+                        replacement.UnionWith(reviewedScope);
                     }
                 }
                 if (!required.IsSubsetOf(covered)) throw new PlanCompletionReject("plan_scope_not_satisfied");
                 foreach (var task in tasks.Where(x => related.Contains(x.Id)))
                 {
                     if (task.Status is SurveyRequestStatus.Completed or SurveyRequestStatus.Cancelled) continue;
+                    if (task.Status == SurveyRequestStatus.SupplementRequired &&
+                        descendantCoverage.TryGetValue(task.Id, out var replacement) &&
+                        await CoversGpsRejectedSubmissionAsync(task.Id, replacement, ct)) continue;
                     if (!selected.Contains(task.Id) || task.Status is not (SurveyRequestStatus.Submitted or SurveyRequestStatus.SupplementRequired)) throw new PlanCompletionReject("plan_unhandled_task_branch");
                 }
                 plan.Complete();
@@ -111,6 +127,21 @@ public sealed partial class SurveyV2PersistenceService
         catch (JsonException) { return new(SurveyV2PersistenceStatus.PlanCompletionBlocked, ReasonCode: "plan_scope_unavailable"); }
         catch (InvalidOperationException) { return new(SurveyV2PersistenceStatus.PlanCompletionBlocked, ReasonCode: "plan_scope_unavailable"); }
         catch (DbUpdateConcurrencyException) { return new(SurveyV2PersistenceStatus.ConcurrencyConflict); }
+    }
+
+    private async Task<bool> CoversGpsRejectedSubmissionAsync(Guid taskId,
+        HashSet<(Guid Route, Guid Set, Guid Segment, string Band)> replacement, CancellationToken ct)
+    {
+        var source = await (from dataset in _context.SurveyDataVersions.AsNoTracking()
+                            join survey in _context.Surveys.AsNoTracking() on dataset.SurveyId equals survey.Id
+                            where survey.SurveyRequestId == taskId && dataset.Status == SurveyDataVersionStatus.ServerConfirmed
+                            orderby dataset.ConfirmedAt descending, dataset.Id descending
+                            select new { dataset.Id, dataset.SourceManifest, dataset.ScopeManifest }).FirstOrDefaultAsync(ct);
+        if (source is null || (await SurveyVideoGpsChecks.ReadReviewAsync(_context, source.Id, source.SourceManifest, ct)).BlockCode
+            != "survey_gps_supplement_required") return false;
+        var manifest = JsonSerializer.Deserialize<DatasetScopeItem[]>(source.ScopeManifest ?? "[]", DatasetScopeJsonOptions) ?? [];
+        ValidateCompletionScope(manifest);
+        return ScopeKeys(manifest).IsSubsetOf(replacement);
     }
     private static HashSet<(Guid Route, Guid Set, Guid Segment, string Band)> ScopeKeys(DatasetScopeItem[] items)
         => items.SelectMany(x => x.SegmentIds.Select(id => (x.RouteVersionId, x.SegmentSetId, id, x.TargetBand))).ToHashSet();

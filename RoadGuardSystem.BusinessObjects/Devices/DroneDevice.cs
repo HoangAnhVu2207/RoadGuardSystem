@@ -45,6 +45,14 @@ public sealed class DroneDevice
         };
     }
 
+    public void Update(DroneDeviceStatus status, string? model, string? checklistVersion)
+    {
+        if (!Enum.IsDefined(status)) throw new ArgumentOutOfRangeException(nameof(status));
+        Status = status;
+        Model = NormalizeOptional(model, nameof(model), 120);
+        ChecklistVersion = NormalizeOptional(checklistVersion, nameof(checklistVersion), 50);
+    }
+
     private static string ValidateRequired(string value, string parameterName, int maxLength)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value, parameterName);

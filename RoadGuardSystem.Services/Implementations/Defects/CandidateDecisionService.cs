@@ -13,9 +13,11 @@ using RoadGuardSystem.Services.Reports;
 
 namespace RoadGuardSystem.Services.Implementations.Defects;
 
-public sealed class CandidateDecisionService(ICandidateDecisionRepository repository, ICaseWorkflowRepository cases,
+public sealed partial class CandidateDecisionService(ICandidateDecisionRepository repository, ICaseWorkflowRepository cases,
     IAnhHuyProducerService producer, IEnumerable<IAiCandidateFactsReader> aiReaders, IProjectScopeGuard scope,
-    IdempotencyOperationService idempotency, RoadGuardSystem.Repositories.Projects.IProjectLifecycleRepository? lifecycle = null) : ICandidateDecisionService
+    IdempotencyOperationService idempotency, RoadGuardSystem.Repositories.Projects.IProjectLifecycleRepository? lifecycle = null,
+    RoadGuardSystem.Services.Processing.Worker.AiVideoTelemetryService? telemetry = null,
+    RoadGuardSystem.Repositories.Processing.IRealAiCandidateRepository? realAi = null) : ICandidateDecisionService
 {
     private sealed record DecisionSource(CandidateSourceFacts DomainFacts, ProjectGeometryContext Geometry, Guid? CaseId);
     public Task<CandidateDecisionResult> ReadAsync(Guid actor, UserRoleCode role, Guid projectId, Guid decisionId, CancellationToken ct)

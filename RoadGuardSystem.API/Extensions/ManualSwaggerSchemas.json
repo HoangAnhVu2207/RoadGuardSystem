@@ -6805,6 +6805,188 @@
       "dto": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeObservation",
       "property": "originalExchangeObserved",
       "description": "True only when the original issuance response and its receive counter were recorded. A later GET/replay is not the original exchange; otherwise false and estimate is unavailable."
+    },
+    {
+      "dto": "RoadGuardSystem.DTOs.Authentication.RegistrationIntentResponseDto",
+      "property": "expiresAt",
+      "description": "Persisted UTC expiry of the exact OTP/intent generation. Resend cooldown is separate; retry does not extend expiry."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackExecutionTimeFact",
+      "property": "supportedWorkflow",
+      "enum": [
+        "HYBRID"
+      ],
+      "description": "Supported for actions not yet performed: signed assessment, online START/FINISH. No replacement timestamps for committed claims."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackExecutionTimeFact",
+      "property": "timeReadiness",
+      "enum": [
+        "TIME_SOURCES_ESTABLISHED",
+        "INCOMPLETE"
+      ],
+      "description": "Time-only diagnostics, not evidence readiness, eligibility or permission to ACCEPT."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackExecutionTimeFact",
+      "property": "windowState",
+      "enum": [
+        "UNPROVEN",
+        "NOT_YET_OPEN",
+        "OPEN",
+        "EXPIRED"
+      ],
+      "description": "Original pinned authorization window at serverNow, not a new grant or full eligibility assessment."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionSyncFact",
+      "property": "state",
+      "enum": [
+        "COMMITTED",
+        "REPLAYED"
+      ],
+      "description": "Stored durable signed result; does not establish original time or review readiness."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance",
+      "property": "basis",
+      "enum": [
+        "FT_SIGNED_EVIDENCE_REVIEW_V1",
+        "FT_RECONCILED_EVIDENCE_REVIEW_V2"
+      ],
+      "description": "V1 requires both signed events admitted in-window. V2 includes mixed sources, delayed signed finish and an admitted conditional offline authority batch. V2 requires timingExceptionAcknowledged=true. Original physical time remains unverified.",
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact",
+      "property": "originalTimeVerified",
+      "enum": [
+        false
+      ],
+      "description": "Always false for this result-acceptance policy; never a time attestation."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact",
+      "property": "executionTimeCompliance",
+      "enum": [
+        "NOT_VERIFIED"
+      ],
+      "description": "Actual offline execution timing compliance is not established by this decision."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance",
+      "property": "evidenceReviewed",
+      "enum": [
+        true
+      ],
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance",
+      "property": "originalTimeUnverifiedAcknowledged",
+      "enum": [
+        true
+      ],
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance",
+      "property": "afterEvidenceConfirmed",
+      "enum": [
+        true
+      ],
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance",
+      "property": "authorizationWindowReviewed",
+      "enum": [
+        true
+      ],
+      "required": true
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance",
+      "property": "timingExceptionAcknowledged",
+      "enum": [
+        true
+      ],
+      "description": "Required true only for V2. Omit for V1; null is omitted from legacy fingerprints."
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackTimeReconciliation",
+      "property": "eventPattern",
+      "enum": [
+        "INCOMPLETE",
+        "ONLINE",
+        "FULL_SIGNED",
+        "MIXED"
+      ]
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackTimeReconciliation",
+      "property": "status",
+      "enum": [
+        "START_SOURCE_REQUIRED",
+        "FINISH_SOURCE_REQUIRED",
+        "SOURCE_CONTRADICTORY",
+        "AUTHORITY_WINDOW_UNPROVEN",
+        "START_ADMISSION_OUTSIDE_WINDOW",
+        "DECLARATION_OUTSIDE_WINDOW_OR_ORDER",
+        "SERVER_EVENTS_IN_WINDOW",
+        "FINISH_RECEIVED_AFTER_WINDOW",
+        "ADMISSIONS_IN_WINDOW",
+        "OFFLINE_AUTHORITY_BATCH_ADMITTED"
+      ]
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackTimeReconciliation",
+      "property": "suggestedAction",
+      "enum": [
+        "RECOVER_ORIGINAL_START_SOURCE",
+        "SYNC_OR_RECORD_ORIGINAL_FINISH",
+        "RESOLVE_SOURCE_CONFLICT",
+        "RECOVER_AUTHORITY_SOURCE",
+        "RESOLVE_ORIGINAL_START_AUTHORITY",
+        "RESOLVE_TIME_DECLARATION",
+        "USE_STANDARD_REVIEW",
+        "EXPLICIT_RECONCILED_RESULT_REVIEW"
+      ]
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackTimeReconciliation",
+      "property": "startSource",
+      "enum": [
+        "MISSING",
+        "SERVER_ONLINE",
+        "SIGNED_CLAIM",
+        "INVALID"
+      ]
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackTimeReconciliation",
+      "property": "finishSource",
+      "enum": [
+        "MISSING",
+        "SERVER_ONLINE",
+        "SIGNED_CLAIM",
+        "INVALID"
+      ]
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackTimeReconciliation",
+      "property": "physicalExecutionTime",
+      "enum": [
+        "NOT_VERIFIED"
+      ]
+    },
+    {
+      "dto": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackTimeReconciliation",
+      "property": "originalTimeVerified",
+      "enum": [
+        false
+      ]
     }
   ],
   "queryParameters": [
@@ -7096,7 +7278,7 @@
               "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact"
             }
           ],
-          "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
+          "description": "GET-only NORMAL/FastTrack execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
         }
       }
     },
@@ -7256,7 +7438,7 @@
               "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact"
             }
           ],
-          "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
+          "description": "GET-only NORMAL/FastTrack execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
         }
       }
     },
@@ -7270,7 +7452,7 @@
               "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact"
             }
           ],
-          "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
+          "description": "GET-only NORMAL/FastTrack execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
         }
       }
     },
@@ -7284,7 +7466,7 @@
               "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionTimeFact"
             }
           ],
-          "description": "GET-only NORMAL execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
+          "description": "GET-only NORMAL/FastTrack execution time diagnostics. Omitted for legacy write receipts or unavailable binding; does not authorize review."
         }
       }
     },
@@ -7325,6 +7507,15 @@
               "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.NormalOfflineReviewAvailabilityFact"
             }
           ]
+        },
+        "fastTrack": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackExecutionTimeFact"
+            }
+          ]
         }
       }
     },
@@ -7351,6 +7542,15 @@
               "clrType": "RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance"
             }
           ]
+        },
+        "fastTrackOfflineAcceptance": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance"
+            }
+          ]
         }
       }
     },
@@ -7362,6 +7562,15 @@
           "allOf": [
             {
               "clrType": "RoadGuardSystem.BusinessObjects.Repairs.NormalOfflineAcceptance"
+            }
+          ]
+        },
+        "fastTrackOfflineAcceptance": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackOfflineAcceptance"
             }
           ]
         }
@@ -7401,6 +7610,15 @@
           "allOf": [
             {
               "clrType": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeAssessment"
+            }
+          ]
+        },
+        "sync": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.RepairExecutionSyncFact"
             }
           ]
         }
@@ -7445,6 +7663,89 @@
           "allOf": [
             {
               "clrType": "RoadGuardSystem.BusinessObjects.Offline.OfflineTimeObservation"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackExecutionTimeFact": {
+      "properties": {
+        "offlineReview": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewAvailabilityFact"
+            }
+          ]
+        },
+        "timeReconciliation": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackTimeReconciliation"
+            }
+          ]
+        },
+        "reconciledReview": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewAvailabilityFact"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewAvailabilityFact": {
+      "properties": {
+        "currentDecision": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.DTOs.Repairs.RepairReviewHistoryView": {
+      "properties": {
+        "fastTrackOfflineAcceptance": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.Repositories.Repairs.RepairReviewHistoryFact": {
+      "properties": {
+        "fastTrackOfflineAcceptance": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact"
+            }
+          ]
+        }
+      }
+    },
+    "RoadGuardSystem.BusinessObjects.PersistenceFacts.Repairs.FastTrackOfflineReviewDecisionFact": {
+      "properties": {
+        "timeReconciliation": {
+          "type": "object",
+          "nullable": true,
+          "allOf": [
+            {
+              "clrType": "RoadGuardSystem.BusinessObjects.Repairs.FastTrackTimeReconciliation"
             }
           ]
         }

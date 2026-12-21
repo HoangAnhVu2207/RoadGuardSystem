@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.BusinessObjects.Inspections;
 using RoadGuardSystem.BusinessObjects.Messaging;
 
 namespace RoadGuardSystem.Repositories.Messaging;
@@ -32,6 +33,25 @@ public sealed partial class H6ProtectedNotificationRepository
             role == UserRoleCode.Supervisor && EF.Functions.Collate(row.SourceEntityType, ExactNames) == "PasswordRecoveryRequest" &&
                 EF.Functions.Collate(row.EventType, ExactNames) == "password_recovery_requested" && db.PasswordRecoveryRequests.Any(source => source.Id == row.SourceEntityId && source.TargetUserId.HasValue))
             .Select(row => row.Id);
+        if (role == UserRoleCode.ProjectManager)
+        {
+            var observationNotices =
+                from scope in db.Set<H6NotificationScopeRow>()
+                join occurrence in db.Set<H6NotificationOccurrenceRow>() on scope.OccurrenceId equals (Guid?)occurrence.Id
+                join observation in db.Set<FieldDiscovery>() on scope.SourceId equals observation.Id
+                join entry in db.Set<FieldDiscoveryEntry>() on occurrence.OriginEventId equals entry.Id
+                where scope.SourceKind == "FieldObservation" && scope.EventType == "field.observation.submitted.v1" &&
+                    scope.ProjectId == observation.ProjectId && projects.Contains(observation.ProjectId) &&
+                    occurrence.SourceKind == scope.SourceKind && occurrence.SourceId == observation.Id &&
+                    occurrence.EventType == scope.EventType && occurrence.ProjectId == observation.ProjectId &&
+                    entry.ObservationId == observation.Id && entry.ProjectId == observation.ProjectId &&
+                    entry.Kind == "SUBMISSION" && entry.ActorId == observation.CrewId &&
+                    observation.LatestSubmissionId != null && observation.State != "DRAFT"
+                select new { scope.NotificationId, scope.SourceId, occurrence.OccurrenceKey };
+            ids = ids.Union(owned.Where(row => EF.Functions.Collate(row.SourceEntityType, ExactNames) == "FieldObservation" &&
+                observationNotices.Any(scope => scope.NotificationId == row.Id && scope.SourceId == row.SourceEntityId &&
+                    scope.OccurrenceKey == row.EventType)).Select(row => row.Id));
+        }
         if (role == UserRoleCode.RepairCrew)
         {
             // The former assignee can read the notice while their project membership is active.

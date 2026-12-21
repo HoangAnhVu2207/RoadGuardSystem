@@ -28,7 +28,7 @@ def migration_range(before, after):
 
 
 def write_manifest(output, sha, branch, revision, config, api, ai, minio, sql,
-                   enabled, model_hash, released_model, before, after):
+                   enabled, model_hash, released_model, before, after, candidate_path=None):
     checked(sha, r'[0-9a-f]{40}')
     if Path(revision).read_text().strip() != sha:
         raise ValueError('Release SHA differs from REVISION')
@@ -54,6 +54,12 @@ def write_manifest(output, sha, branch, revision, config, api, ai, minio, sql,
         'rgAiEnabled': enabled,
         'activatedAtUtc': datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
     }
+    if candidate_path and Path(candidate_path).exists():
+        from release_candidate import read_candidate
+
+        if not images['ai']:
+            raise ValueError('A digest release requires a verified running AI image')
+        receipt['candidate'] = read_candidate(candidate_path, sha)
     if enabled:
         model = checked(ai_settings['ReleasedModelVersionId'].lower(),
                         r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')

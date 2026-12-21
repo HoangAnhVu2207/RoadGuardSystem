@@ -1,0 +1,16 @@
+# Development handoff only. Signed origin/port stays the same as compose.yaml.
+# docker compose -f compose.yaml -f compose.local-cors.yaml ...
+services:
+  minio:
+    ports: !reset []
+  storage-cors:
+    build:
+      context: ./local-storage-cors
+    environment:
+      RG_LOCAL_STORAGE_CORS: '1'
+      RG_STORAGE_UPSTREAM: http://minio:9000
+      RG_STORAGE_EXPLICIT_ORIGINS: ${RG_STORAGE_EXPLICIT_ORIGINS:-}
+    ports: ['127.0.0.1:${RG_FE_OBJECT_PORT:-19001}:9000']
+    depends_on:
+      minio: {condition: service_started}
+    networks: [internal, edge]

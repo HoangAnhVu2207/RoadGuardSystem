@@ -166,6 +166,7 @@ public sealed class BaselineConcurrencyAcceptanceTests(AuthenticationSqlServerFi
         var submitted = await Command(client, $"/api/v1/survey-tasks/{task}/datasets", submit, accepted.Headers.ETag!.Tag);
         submitted.StatusCode.Should().Be(HttpStatusCode.Created);
         var dataset = (await Body(submitted)).GetProperty("id").GetGuid();
+        await SurveyGpsTestEvidence.MarkPassedAsync(sql, dataset);
         var detail = await client.GetAsync(submitted.Headers.Location);
         detail.StatusCode.Should().Be(HttpStatusCode.OK);
         (await Body(detail)).GetProperty("submittedBy").GetGuid().Should().Be(first.Id);

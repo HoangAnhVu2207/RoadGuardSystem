@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
+using RoadGuardSystem.BusinessObjects.Files;
 using RoadGuardSystem.BusinessObjects.Repairs;
 
 namespace RoadGuardSystem.Repositories.Implementations.Repairs;
@@ -11,12 +12,15 @@ internal static class RoadCoverageResolver
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal static string Hash(object value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, Json))).ToLowerInvariant();
     internal sealed record SourcePin(RoadCoverageSourceFact View, object Facts, bool Synthetic = false);
-    internal static async Task<SourcePin?> File(RoadGuardDbContext db, Guid project, Guid id, CancellationToken token)
+    internal static async Task<SourcePin?> File(RoadGuardDbContext db, Guid project, Guid id, CancellationToken token, bool maintenanceOnly = false)
     {
         var row = await (from file in db.Files.AsNoTracking()
                          join scope in db.FileScopes.AsNoTracking() on file.Id equals scope.FileId
                          join upload in db.UploadSessions.AsNoTracking() on file.Id equals upload.FileId
                          where file.Id == id && scope.ProjectId == project && upload.Status == UploadSessionStatus.Verified
+                             && (!maintenanceOnly || (scope.TargetId == project && file.MimeType == "application/pdf" &&
+                                 scope.Purpose == upload.Purpose &&
+                                 (scope.Purpose == UploadAdmissionPolicy.MaintenanceBasis || scope.Purpose == "TEST_ONLY_COVERAGE")))
                          select new
                          {
                              file.Id,
@@ -33,9 +37,10 @@ internal static class RoadCoverageResolver
         var synthetic = row.Purpose.StartsWith("TEST_ONLY", StringComparison.Ordinal) || row.StorageUri.StartsWith("TEST_ONLY/", StringComparison.Ordinal);
         return new(new("MAINTENANCE_BASIS", id, id, Hash(row), Provenance: synthetic ? "TEST_ONLY" : "SOURCE_NOT_EXTERNALLY_VERIFIED"), row, synthetic);
     }
-    internal static async Task<SourcePin?> Source(RoadGuardDbContext db, Guid project, string kind, Guid id, CancellationToken token)
+    internal static async Task<SourcePin?> Source(RoadGuardDbContext db, Guid project, string kind, Guid id, CancellationToken token,
+        bool maintenanceOnly = false)
     {
-        if (kind == "MAINTENANCE_BASIS") return await File(db, project, id, token);
+        if (kind == "MAINTENANCE_BASIS") return await File(db, project, id, token, maintenanceOnly);
         if (kind == "HANDOVER")
         {
             var document = await db.HandoverDocuments.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id && row.ProjectId == project, token);

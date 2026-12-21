@@ -1,0 +1,47 @@
+# Shared Drone registry administration
+
+TARGET_CONFIRMED owner 2026-12-03, attachment dfafceef-9c24-4e67-b981-6e9b0a37710c. Base54e74bee52da5629c4cb3737a79c720bfa4ea441; clean existing D:/RG-offline-time-anchors reused on codex/drone-registry. Main checkout16 WIP/untracked paths preserved. Scope: Supervisor registry read/create/update, existing Operator eligibility and submit race, SQL/HTTP/contract/handoff; direct develop push after checks. No deploy/runtime/migration production.
+
+Registry global, no project/operator ownership or reservation. Only current assigned Operator with project membership reads eligible Active drones. Existing domain statuses ACTIVE/MAINTENANCE/RETIRED (not invented INACTIVE). No hard delete or historical dataset mutation.
+
+Design: reuse catalog admin audit-generation/content hash version convention. Append-only DroneDevice admin audit count participates in SHA256 version, so ABA writes still change version and existing seeded rows have generation0. No new column/table or migration needed. Registry writes serializable under device/serial locks, current Supervisor authority on replay and new commands, unique index authoritative for serial. Serial trimming preserves case (existing index/collation handles equivalence); ASCII required to avoid lossy varchar encoding. Operator submission holds shared device state lock until transaction commit, registry PATCH holds update lock; whichever acquires first controls admissible write, committed dataset replay unchanged.
+
+CURRENT_VERIFIED read-only live checkpoint after reconnect: active release 54e74bee52da5629c4cb3737a79c720bfa4ea441; task 8b2bdc95-4dde-441d-9ee2-948ae7f385ae belongs to PRJ-VGP-Q9-001. Scoped SQL found zero registry rows. Granted Operator HTTP task read200, eligible-drones200 {items:[],nextCursor:null}, without cursor; no assignment filter caused the empty result. Evidence retained outside Git under D:/RG-local-upgrade/20261203-drone-registry. Owner's final reply supersedes the earlier provisioning proposal: no Ubuntu registry writes, synthetic isolated tests only, no further SSH needed.
+
+Self-review pass1: traced Controller/service/repository/entity/receipt, existing DefectTypeAdminRepository generation convention, auth selector/CSRF and Survey eligibility/submit transaction. Scope remains global registry; no allocation, reservation, project filter, enum extension or history mutation. Current Supervisor authority is checked for fresh commands and receipt replay. No schema change, so no migration/catalog/Seeder change required. Main WIP remains untouched.
+
+Self-review pass2: reviewed nullable PATCH flags, canonical trimmed serial and SQL collation uniqueness, strong ETag rejection, audit generation against ABA and exact receipt snapshots. Added real concurrent same-key create/update HTTP checks: initial create race exposed serial conflict before receipt reconciliation; fixed by one bounded receipt recheck after rollback with current authority guard, not by accepting duplicate/conflicting writes. Positional-record validation metadata initially caused500; moved Required to constructor parameters. Final checks recorded below; earlier failing runs preserved outside repo. This is Codex self-review, not independent external review or FE acceptance.
+
+Verification ledger (overlapping runs, NOT additive):
+- focused/drone-survey.trx:4 pass/1 fail/0 skip; failure was Swagger unavailable in authentication-only factory; runtime contract read moved to Development factory.
+- contract/registry-contract.trx:45 pass/0 fail/0 skip before final race additions.
+- final/final.trx:42 pass/5 fail/0 skip; all five failures traced to Required on positional record properties, fixed at constructor parameters.
+- verified/verified.trx:46 pass/1 fail/0 skip; newly added simultaneous same-key create exposed receipt reconciliation race, production fix and same-key PATCH race added.
+- Accepted broader analyzer build:0 errors,642 warnings (existing solution warning backlog remains; not represented as warning-free).
+- dotnet format RoadGuardSystem.slnx --no-restore --verify-no-changes --include <changed C# paths>:exit0 on final code. An earlier invocation using nonexistent .sln failed; corrected to the actual .slnx.
+- Verify-LaneDiscovery.ps1:252 classes,0 separately assigned methods; API lane4 includes all3 new Fact identities. No SQL integration identities changed.
+- Verify-TestLanes.Tests.ps1:12 gate fixtures pass, gate unchanged. Verify-AgentSetup.ps1:PASS.
+- No full local API/SQL lane or CI run claimed. SQL dependency is real isolated Testcontainers SQL Server; HTTP through TestServer, survey storage is its existing double. No real MinIO/flight/player/UI acceptance in this task. SQL device-lock race tested directly with concurrent HTTP status update; not claimed as a full concurrent flight-upload workload benchmark.
+- accepted/accepted.trx after DTO and receipt-race fixes:47 pass/0 fail/0 skip (3 Drone registry HTTP/SQL,2 Survey flow theory cases,41 ManualSwagger contracts,1 route inventory). Verify-TestResults gate PASS,47 unique identities. This supersedes earlier failed attempts, not added to them.
+- Final artifact comparison found positional-record Required missing from Swagger despite correct HTTP validation. Added explicit Create schema required fields/additionalProperties=false and exact schema assertions; rechecked affected Swagger group and exporting HTTP case separately below. No business logic changed after accepted47.
+- schema/schema.trx on final OpenAPI metadata:42 pass/0 fail/0 skip (41 ManualSwagger +1 registry HTTP concurrency/export case); overlaps accepted47, do not add counts. TRX gate PASS. Runtime final 2 Drone paths +4 DTO schemas matched committed handoff snapshot exactly; no Probe or unrelated paths imported. Final schema-only analyzer rebuild0 errors,415 warnings; earlier broader accepted build642 warnings. Build was not warning-free.
+- Final source scope:22 files (4-route vertical slice and DI/domain/submit lock,3 Drone Facts +2 existing Survey theory-case changes,API lane identities/inventory/source excerpts,OpenAPI/errors and handoff/spec). No workflow/gate/package/model/migration change. Source requires separate release before Ubuntu use; no runtime/UI/Mobile/real storage acceptance claimed.
+
+## Drone CI manifest follow-up — 2026-12-03
+
+Owner-assigned baseline482749ee6196683e87b763f4569763a043ce06e5. Scope restricted to tests/CI/api-lanes.json and this evidence section; production API/OpenAPI/security/gates unchanged. Current develop matched baseline at fetch; main16 WIP paths preserved.
+
+CURRENT_VERIFIED cause: run47076285397, API aggregate144152396265 failed Verify-TestLanes.ps1:45 because OpenAPI-fed MemberData generated4 new protected Drone operation cases absent from lane2 expectedNames. All9 original lane jobs had succeeded. Reproduced the exact aggregate failure locally on unmodified GitHub TRX before fixing manifest; not a production authorization failure.
+
+Added exact executed xUnit identities, including every parameter and the xUnit middle-dot truncation suffix where emitted, to the lane owning Milestone2AnonymousBoundaryHttpTests:
+- 8088D4F201C7B1ED GET /api/v1/drones
+- 9EC302B433296CEC POST /api/v1/drones
+- D46DC81F1C4730D4 GET /api/v1/drones/{droneId}
+- F1426E25621156B4 PATCH /api/v1/drones/{droneId}
+No existing expected identity removed or renamed. No wildcard, gate, workflow, generator, security or production code change.
+
+Evidence: downloaded actual api-results-lane-1 through9 archives from run47076285397 with existing authorized Git credential, retained outside repo with SHA256 checksums. Original artifact IDs in lane order:15702814786,15705085088,15703643245,15703953555,15705185069,15703273749,15704627484,15705380040,15705295329. Extracted TRX bytes unmodified; not synthesized or rewritten. Final Verify-ApiLanes.ps1 -ResultsPath <downloaded artifacts> -MatrixResult success:1838 unique identities,1837 passed,1 permitted skip. Skip is UploadApiTests.UploadEndpoints_CompleteMultipartUploadAgainstConfiguredMinio, existing optional externally configured MinIO smoke whitelist, unchanged.
+
+Fresh entire Milestone2AnonymousBoundaryHttpTests via dotnet test --no-build --no-restore --filter FullyQualifiedName~Milestone2AnonymousBoundaryHttpTests:310 pass/0 fail/0 skip,49 seconds, isolated SQL/TestServer. All310 local names exactly equal the class subset of GitHub lane2. Verify-TestResults.ps1 for fresh TRX:PASS. Verify-LaneDiscovery.ps1:252 classes,0 separately assigned methods, PASS. Verify-TestLanes.Tests.ps1:12 gate fixtures PASS. Full expected/observed comparison across9 lanes: no missing/unexpected/duplicate identity after fix. These are overlapping evidence sources, not additional unique tests. No full API/SQL rerun; existing production checks remain applicable because only manifest/docs changed.
+
+Self-review1: traced ProtectedOperations producer to handoff OpenAPI and executed assembly/TRX; copied actual full display names, including truncation, rather than inventing hashes or requestRoute formatting. Self-review2: whole9-lane set reconciliation and existing whitelist remained strict; diff only4 manifest additions plus task evidence. No schema/migration/runtime or FE contract change; no server action. Local reconciliation of the old run does not establish new CI PASS. Push only develop after staged/diff checks; do not release deploy in this follow-up.

@@ -69,6 +69,8 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ROADGUARD_HANDOFF: '1'
+      FileStorage__RootPath: /files
+      VideoPreview__Enabled: 'true'
       AiRealWorker__Enabled: 'true'
       AiRealWorker__WorkerEndpoint: http://ai:8999/
       AiRealWorker__ServiceTokenFile: /run/secrets/ai-token
@@ -79,6 +81,7 @@ services:
       - keys:/keys
       - ai-token:/run/secrets:ro
       - ai-spool:/ai-be-spool
+      - files:/files
     ports: ['127.0.0.1:${RG_FE_API_PORT:-18081}:8080']
     depends_on:
       sql: {condition: service_healthy}
@@ -143,3 +146,4 @@ volumes:
   ai-token: {}
   ai-work: {}
   ai-spool: {}
+  files: {}

@@ -22,7 +22,8 @@ namespace RoadGuardSystem.Repositories.Implementations.Inspections;
 
 public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext db, IdempotencyOperationService receipts,
     TimeProvider clock, IOfflineFieldAdmissionValidator? offlineAdmission = null,
-    IOfflineEvidenceAdmissionValidator? evidenceAdmission = null) : IFieldInspectionWorkflowRepository
+    IOfflineEvidenceAdmissionValidator? evidenceAdmission = null,
+    Microsoft.Extensions.Configuration.IConfiguration? policyConfiguration = null) : IFieldInspectionWorkflowRepository
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed class Denied(int status, string code) : Exception { public FieldWorkflowResultFact Result { get; } = new(status, code); }
@@ -31,11 +32,12 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
     private static void Deny(int status, string code) => throw new Denied(status, code);
     private static string Hash(object value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, Json))).ToLowerInvariant();
     private static T Decode<T>(string json) => JsonSerializer.Deserialize<T>(json, Json) ?? throw new ArgumentException("Missing structured facts.");
-    private static bool IsRead(string action) => action is "list" or "get" or "start-origin" or "submission" or "history" or "geometry" or "evidence" or "verification-source";
+    private static bool IsRead(string action) => action is "list" or "get" or "start-origin" or "submission" or "history" or "geometry" or "evidence" or "verification-source" or "location-sources";
 
     public async Task<FieldWorkflowResultFact> ExecuteAsync(FieldWorkflowCommand command,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken)
     {
+        var receivedAt = command.Action == "create" ? clock.GetUtcNow() : default;
         try
         {
             if (IsRead(command.Action))
@@ -56,7 +58,7 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
                     await Guard(token);
                     if (await db.IdempotencyRecords.AsNoTracking().AnyAsync(x => x.ProjectId == command.ProjectId && x.ActorUserId == command.Admission.CallerId &&
                         x.Operation == "h3.field." + command.Action + ".v1" && x.IdempotencyKey == command.Key, token)) throw new ExistingReceipt();
-                    var result = await ApplyBusinessAsync(command, token);
+                    var result = await ApplyBusinessAsync(command, receivedAt, token);
                     await db.SaveChangesAsync(token);
                     var value = await FinalizeResultAsync(command, result, token);
                     return (Guid.NewGuid(), JsonSerializer.Serialize(value.Value, Json));
@@ -77,12 +79,13 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
     public async Task<FieldWorkflowResultFact> ApplyInTransactionAsync(FieldWorkflowCommand command,
         Func<CancellationToken, Task<bool>> projectGuard, CancellationToken cancellationToken)
     {
+        var receivedAt = command.Action == "create" ? clock.GetUtcNow() : default;
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Caller-owned FIELD transaction required.");
         try
         {
             await GuardAsync(command, projectGuard, cancellationToken);
             if (IsRead(command.Action)) return await ReadAsync(command, cancellationToken);
-            var result = await ApplyBusinessAsync(command, cancellationToken);
+            var result = await ApplyBusinessAsync(command, receivedAt, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await GuardAsync(command, projectGuard, cancellationToken);
             return await FinalizeResultAsync(command, result, cancellationToken);
@@ -207,6 +210,16 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
             return new(200, Value: new { items = views, nextCursor = tasks.Length > query.Limit ? views[^1].Id : (Guid?)null });
         }
         var task = await TaskAsync(c.TaskId!.Value, token);
+        if (c.Action == "location-sources")
+        {
+            // Internal read only: the normal task guard ran in this transaction.
+            // Never resolve a current Defect's sources against an older task route.
+            if (c.Admission.CallerRole != UserRoleCode.RepairCrew) Deny(403, "access_forbidden");
+            if (!await db.Defects.AnyAsync(x => x.Id == task.DefectId && x.ProjectId == task.ProjectId &&
+                x.RoadSectionVersionId == task.RoadSectionVersionId, token)) return new(200);
+            return new(200, Value: await new RoadGuardSystem.Repositories.Implementations.Defects.CandidateDecisionRepository(db)
+                .SourcesAsync(task.ProjectId, task.DefectId, 20, 0, Guid.Empty, token));
+        }
         if (c.Action == "start-origin")
         {
             var origin = await db.Set<FieldTaskStartOrigin>().AsNoTracking().SingleOrDefaultAsync(x => x.TaskId == task.Id, token);
@@ -216,11 +229,15 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
         {
             var view = await ViewAsync(task, token, includeTaskCode: true);
             if (c.Admission.CallerRole == UserRoleCode.RepairCrew)
+            {
+                var assignment = await CurrentAssignmentAsync(task.Id, token);
                 view = view with
                 {
                     RepairContext = await CrewRepairContextAsync(c, task, token),
-                    DefectTarget = await DefectTargetAsync(task, token)
+                    DefectTarget = assignment?.TargetLongitude is double longitude && assignment.TargetLatitude is double latitude
+                        ? new(longitude, latitude) : await DefectTargetAsync(db, task, token)
                 };
+            }
             return new(200, Value: view, Version: Convert.ToBase64String(task.RowVersion));
         }
         if (c.Action == "history")
@@ -271,7 +288,8 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
             var id = c.Input is Guid input ? input : Guid.Empty;
             var row = await db.Set<FieldInspectionSubmission>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.TaskId == task.Id, token);
             if (row is null) Deny(404, "not_found");
-            var view = await SubmissionViewAsync(row, token, includeCurrent: true);
+            var view = await SubmissionViewAsync(row, token, includeCurrent: true,
+                includeLocationComparison: c.Admission.CallerRole == UserRoleCode.ProjectManager);
             return new(200, Value: view, Version: view.CurrentRepair is null ? row.ContentHash : Hash(view));
         }
         if (c.Action == "verification-source") return await VerificationSourceAsync(c, task, token);
@@ -280,7 +298,7 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
         Deny(404, "not_found"); return null!;
     }
 
-    private async Task<DefectTargetPointFact?> DefectTargetAsync(FieldInspectionTask task, CancellationToken token)
+    internal static async Task<DefectTargetPointFact?> DefectTargetAsync(RoadGuardDbContext db, FieldInspectionTask task, CancellationToken token)
     {
         var geometry = await db.Defects.AsNoTracking()
             .Where(row => row.Id == task.DefectId && row.ProjectId == task.ProjectId && row.RoadSectionVersionId == task.RoadSectionVersionId)
@@ -300,16 +318,23 @@ public sealed partial class FieldInspectionWorkflowRepository(RoadGuardDbContext
         var assignment = await CurrentAssignmentAsync(task.Id, token);
         var start = await db.Set<FieldTaskStartOrigin>().AsNoTracking().Where(x => x.TaskId == task.Id).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(token);
         var latest = await db.Set<FieldInspectionSubmission>().AsNoTracking().Where(x => x.TaskId == task.Id).OrderByDescending(x => x.Revision).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(token);
+        var policyIntent = await db.Set<RoadGuardSystem.BusinessObjects.Repairs.FieldPolicyTaskIntent>().AsNoTracking()
+            .SingleOrDefaultAsync(x => x.TaskId == task.Id && x.ProjectId == task.ProjectId, token);
         return new(task.Id, task.ProjectId, task.DefectId, task.SurveyId, task.SourceKind, task.RoadSectionVersionId, task.SegmentSetId, task.LayoutRevisionId,
             task.SlabId, task.Purpose.ToString(), task.TaskMode, task.Status.ToString(), assignment?.Id, assignment?.AssignedToUserId,
-            Convert.ToBase64String(task.RowVersion), start, latest, task.MapPublicationId, task.CrsProfileRevisionId, task.RequiredMeasurementType, task.MeasurementScope, task.Instructions, task.DueAt, TaskCode: includeTaskCode ? task.TaskCode : null);
+            Convert.ToBase64String(task.RowVersion), start, latest, task.MapPublicationId, task.CrsProfileRevisionId, task.RequiredMeasurementType, task.MeasurementScope, task.Instructions, task.DueAt,
+            TaskCode: includeTaskCode ? task.TaskCode : null, FieldDiscoveryId: task.FieldDiscoveryId, MeasurementExecutionMode: policyIntent?.Mode, PolicySetRevisionId: policyIntent?.PolicySetId);
     }
-    private async Task<FieldSubmissionViewFact> SubmissionViewAsync(FieldInspectionSubmission row, CancellationToken token, bool includeCurrent = false)
+    private async Task<FieldSubmissionViewFact> SubmissionViewAsync(FieldInspectionSubmission row, CancellationToken token,
+        bool includeCurrent = false, bool includeLocationComparison = false)
     {
         var payload = Decode<FieldSubmissionInputFact>(row.PayloadJson);
         var root = await db.Set<FieldInspectionSubmission>().AsNoTracking().SingleAsync(x => x.Id == row.RootId, token);
         return new(row.Id, row.TaskId, row.RootId, row.ParentId, row.Revision, row.ServerReceivedAt, root.ServerReceivedAt.AddHours(24), row.Readiness,
             Decode<string[]>(row.MissingReasonsJson), row.ContentHash, payload.Measurements ?? [], payload.Evidence ?? [], payload.CaptureType, payload.Repaired, payload.UnrepairedReason,
-            await SubmissionProofAsync(row, payload, token), await EvidenceReferencesAsync(row, payload, token), includeCurrent ? await SubmissionCurrentRepairAsync(row, token) : null);
+            await SubmissionProofAsync(row, payload, token), await EvidenceReferencesAsync(row, payload, token),
+            includeCurrent ? await SubmissionCurrentRepairAsync(row, token) : null, payload.VisitObservation,
+            includeLocationComparison
+                ? FieldLocationComparison.Read(row) ?? FieldLocationComparison.Unavailable("HISTORICAL_SUBMISSION") : null);
     }
 }

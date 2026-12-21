@@ -118,6 +118,7 @@ public sealed class SurveyV2Service : ISurveyV2Service
         var result = await _repository.CreateTaskAsync(new(actorUserId, projectId, request.Scope[0].RouteVersionId,
             request.OperatorId, type, request.DueAt, scope, accessPointJson, idempotencyKey, fingerprint,
             correlationId, scopeItems, request.PlanId, request.OccurrenceId), cancellationToken);
+        if (result.ScopeProblem is not null) return new(SurveyV2ServiceStatus.InvalidInput, ScopeProblem: result.ScopeProblem);
         if (result.ScheduleError is not null) return new(SurveyV2ServiceStatus.InvalidInput, ScheduleError: result.ScheduleError);
         return result.Status switch { SurveyV2PersistenceStatus.Success => new(SurveyV2ServiceStatus.Success, Task: ToTask(result.Task)), SurveyV2PersistenceStatus.Replayed => new(SurveyV2ServiceStatus.Replayed, Task: ToTask(result.Task)), SurveyV2PersistenceStatus.NotFound => new(SurveyV2ServiceStatus.NotFound), SurveyV2PersistenceStatus.TaskPlanMismatch => new(SurveyV2ServiceStatus.TaskPlanMismatch), SurveyV2PersistenceStatus.PlanStateConflict => new(SurveyV2ServiceStatus.PlanStateConflict), SurveyV2PersistenceStatus.SourceScopeConflict => new(SurveyV2ServiceStatus.SourceScopeConflict), SurveyV2PersistenceStatus.OperatorNotFound => new(SurveyV2ServiceStatus.OperatorNotFound), SurveyV2PersistenceStatus.IdempotentConflict => new(SurveyV2ServiceStatus.IdempotentConflict), _ => new(SurveyV2ServiceStatus.Conflict) };
     }
@@ -183,6 +184,7 @@ public sealed class SurveyV2Service : ISurveyV2Service
             string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 128 || string.IsNullOrWhiteSpace(expectedVersion)) return new(SurveyV2ServiceStatus.InvalidInput);
         var result = await _repository.MutateTaskAsync(new(actorUserId, taskId, "complete", request.Reason, null, null, null,
             expectedVersion.Trim('"'), idempotencyKey, Fingerprint(new { taskId, request, expectedVersion }), correlationId, request.DatasetId, request.AssessmentId), cancellationToken);
+        if (result.ReasonCode is { } reasonCode) return new(SurveyV2ServiceStatus.Conflict, ReasonCode: reasonCode);
         return result.Status switch
         {
             SurveyV2PersistenceStatus.Success => new(SurveyV2ServiceStatus.Success, Task: ToTask(result.Task)),
@@ -211,7 +213,7 @@ public sealed class SurveyV2Service : ISurveyV2Service
     public Task<SurveyV2ServiceResult> RequestSupplementAsync(Guid actorUserId, UserRoleCode role, Guid taskId, SupplementSurveyTaskV2RequestDto request, string idempotencyKey, string expectedVersion, Guid? correlationId, CancellationToken cancellationToken = default)
     {
         if (request is null) return Task.FromResult(new SurveyV2ServiceResult(SurveyV2ServiceStatus.InvalidInput));
-        return MutateTaskAsync(actorUserId, role, taskId, "supplement", request.Reason, request.OperatorId, null, JsonSerializer.Serialize(request.Scope), idempotencyKey, expectedVersion, correlationId, cancellationToken);
+        return MutateTaskAsync(actorUserId, role, taskId, "supplement", request.Reason, request.OperatorId, request.DueAt, JsonSerializer.Serialize(request.Scope), idempotencyKey, expectedVersion, correlationId, cancellationToken);
     }
 
     public async Task<SurveyV2ServiceResult> SubmitDatasetAsync(Guid actorUserId, UserRoleCode role, Guid taskId, SubmitDatasetRequestDto request, string idempotencyKey, string expectedVersion, Guid? correlationId, CancellationToken cancellationToken = default)
@@ -346,6 +348,7 @@ public sealed class SurveyV2Service : ISurveyV2Service
 
         var fingerprint = Fingerprint($"{operation}|{taskId:N}|{reason}|{operatorId:N}|{dueAt:O}|{scopeJson}|{expectedVersion}");
         var result = await _repository.MutateTaskAsync(new(actorUserId, taskId, operation, reason, operatorId, dueAt, scopeJson, expectedVersion.Trim().Trim('"'), idempotencyKey, fingerprint, correlationId), cancellationToken);
+        if (result.ScopeProblem is not null) return new(SurveyV2ServiceStatus.InvalidInput, ScopeProblem: result.ScopeProblem);
         if (result.ScheduleError is not null) return new(SurveyV2ServiceStatus.InvalidInput, ScheduleError: result.ScheduleError);
         return result.Status switch
         {
@@ -390,14 +393,17 @@ public sealed class SurveyV2Service : ISurveyV2Service
         var files = JsonSerializer.Deserialize<DatasetSourceFileDto[]>(dataset.SourceJson, ResponseJsonOptions) ?? [];
         var scope = JsonSerializer.Deserialize<BandScopeDto[]>(dataset.ScopeJson, ResponseJsonOptions) ?? [];
         var pairs = JsonSerializer.Deserialize<DatasetPairDto[]>(dataset.PairsJson, ResponseJsonOptions) ?? [];
+        var videoGpsChecks = (dataset.VideoGpsChecks ?? []).Select(check =>
+            new DatasetVideoGpsCheckDto(check.VideoFileId, check.Status, check.ReasonCode)).ToArray();
         return (SurveyV2ServiceStatus.Success, new DatasetDetailView(id, dataset.TaskId, dataset.ProjectId, id, dataset.SubmittedBy, dataset.SubmittedAt,
-            dataset.RecordedAt, dataset.DeviceId, scope, dataset.IntegrityStatus, files.Any(f => f.Purpose == "TELEMETRY") ? "PRESENT" : "MISSING", files, pairs, dataset.Version, dataset.SurveyId), dataset.Version);
+            dataset.RecordedAt, dataset.DeviceId, scope, dataset.IntegrityStatus, files.Any(f => f.Purpose == "TELEMETRY") ? "PRESENT" : "MISSING",
+            files, pairs, dataset.Version, dataset.SurveyId, videoGpsChecks), dataset.Version);
     }
 
     private async Task<bool> InScope(Guid actor, UserRoleCode role, Guid project, CancellationToken token) => await _scopeGuard.AuthorizeAsync(actor, role, project, token) is not null;
     private static bool IsManager(Guid id, UserRoleCode role) => id != Guid.Empty && role == UserRoleCode.ProjectManager;
     private static bool TryType(string value, out SurveyType type) { type = value?.Trim().ToUpperInvariant() switch { "BASELINE" => SurveyType.Original, "PERIODIC" => SurveyType.Periodic, "AD_HOC" => SurveyType.Supplementary, _ => SurveyType.Unknown }; return type != SurveyType.Unknown; }
-    private static SurveyV2ServiceResult MapPlan(SurveyV2PlanPersistenceResult result) => result.Status switch { SurveyV2PersistenceStatus.Forbidden => new(SurveyV2ServiceStatus.Forbidden), SurveyV2PersistenceStatus.ActivePlanConflict => new(SurveyV2ServiceStatus.ActivePlanConflict, ExistingPlanId: result.ExistingPlanId, ExistingPlanStatus: result.ExistingPlanStatus), SurveyV2PersistenceStatus.SourceScopeConflict => new(SurveyV2ServiceStatus.SourceScopeConflict), SurveyV2PersistenceStatus.Success => new(SurveyV2ServiceStatus.Success, ToPlan(result.Plan)), SurveyV2PersistenceStatus.Replayed => new(SurveyV2ServiceStatus.Replayed, ToPlan(result.Plan)), SurveyV2PersistenceStatus.NotFound => new(SurveyV2ServiceStatus.NotFound), SurveyV2PersistenceStatus.IdempotentConflict => new(SurveyV2ServiceStatus.IdempotentConflict), SurveyV2PersistenceStatus.Conflict => new(SurveyV2ServiceStatus.Conflict), _ => new(SurveyV2ServiceStatus.InvalidInput, ScheduleError: result.ScheduleError) };
+    private static SurveyV2ServiceResult MapPlan(SurveyV2PlanPersistenceResult result) => result.Status switch { SurveyV2PersistenceStatus.Forbidden => new(SurveyV2ServiceStatus.Forbidden), SurveyV2PersistenceStatus.ActivePlanConflict => new(SurveyV2ServiceStatus.ActivePlanConflict, ExistingPlanId: result.ExistingPlanId, ExistingPlanStatus: result.ExistingPlanStatus), SurveyV2PersistenceStatus.SourceScopeConflict => new(SurveyV2ServiceStatus.SourceScopeConflict), SurveyV2PersistenceStatus.Success => new(SurveyV2ServiceStatus.Success, ToPlan(result.Plan)), SurveyV2PersistenceStatus.Replayed => new(SurveyV2ServiceStatus.Replayed, ToPlan(result.Plan)), SurveyV2PersistenceStatus.NotFound => new(SurveyV2ServiceStatus.NotFound), SurveyV2PersistenceStatus.IdempotentConflict => new(SurveyV2ServiceStatus.IdempotentConflict), SurveyV2PersistenceStatus.Conflict => new(SurveyV2ServiceStatus.Conflict), _ => new(SurveyV2ServiceStatus.InvalidInput, ScheduleError: result.ScheduleError, ScopeProblem: result.ScopeProblem) };
     private static SurveyPlanV2ResponseDto? ToPlan(SurveyV2PlanPersistenceView? value)
     {
         if (value is null) return null;

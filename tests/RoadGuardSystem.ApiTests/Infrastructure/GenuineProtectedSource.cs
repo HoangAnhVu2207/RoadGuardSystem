@@ -22,7 +22,8 @@ namespace RoadGuardSystem.ApiTests.Infrastructure;
 // Reuses H4 genuine Reporter -> case -> accepted Defect lineage with authenticated test actors.
 internal static class GenuineProtectedSource
 {
-    internal static async Task<Source> Seed(RoadGuardDbContext db, AuthenticationSqlServerFixture sql, byte[]? reporterPng = null)
+    internal static async Task<Source> Seed(RoadGuardDbContext db, AuthenticationSqlServerFixture sql, byte[]? reporterPng = null,
+        bool useLegacyUploadSchema = false)
     {
         sql.GetOwnedSeedDatabaseIdentity(); var now = DateTimeOffset.UtcNow;
         async Task<ApplicationUser> User(UserRoleCode role) => await sql.CreateUserAsync("source-" + Guid.NewGuid().ToString("N"), "Current1!", role);
@@ -62,12 +63,31 @@ internal static class GenuineProtectedSource
         var file = StoredFile.Create(Guid.NewGuid(), "private/h4-reporter-" + Guid.NewGuid().ToString("N"), "source.jpg",
             photoMediaType, reporterPng?.LongLength ?? 4, photoHash, reporter.Id, now, null);
         db.AddRange(file, FileScope.CreatePrivate(Guid.NewGuid(), file.Id, reporter.Id, now)); await db.SaveChangesAsync();
-        var upload = UploadSession.Create(Guid.NewGuid(), file.Id, reporter.Id, file.StorageUri, "REPORT_PHOTO", photoMediaType, reporterPng?.LongLength ?? 4,
-            photoHash, 8388608, now.AddHours(24)); upload.StartUploading("fixture", now);
-        db.Add(upload); await db.SaveChangesAsync(); upload.StartVerification(Convert.ToBase64String(upload.RowVersion), now);
-        await db.SaveChangesAsync(); upload.MarkVerified(); await db.SaveChangesAsync();
+        var uploadId = Guid.NewGuid();
+        var uploadExpiry = now.AddHours(24);
+        var photoSize = reporterPng?.LongLength ?? 4;
+        byte[] uploadVersion;
+        if (useLegacyUploadSchema)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT dbo.UploadSessions (Id, FileId, OwnerUserId, ObjectKey, Purpose, MediaType, ExpectedSizeBytes,
+                    ExpectedChecksumSha256, PartSizeBytes, ExpiresAt, Status, StorageUploadId)
+                VALUES ({uploadId}, {file.Id}, {reporter.Id}, {file.StorageUri}, 'REPORT_PHOTO', {photoMediaType},
+                    {photoSize}, {photoHash}, 8388608, {uploadExpiry}, {(byte)UploadSessionStatus.Verified}, 'fixture')
+                """);
+            uploadVersion = await db.Database.SqlQuery<byte[]>($"SELECT RowVersion AS [Value] FROM dbo.UploadSessions WHERE Id = {uploadId}").SingleAsync();
+        }
+        else
+        {
+            var upload = UploadSession.Create(uploadId, file.Id, reporter.Id, file.StorageUri, "REPORT_PHOTO", photoMediaType,
+                photoSize, photoHash, 8388608, uploadExpiry);
+            upload.StartUploading("fixture", now);
+            db.Add(upload); await db.SaveChangesAsync(); upload.StartVerification(Convert.ToBase64String(upload.RowVersion), now);
+            await db.SaveChangesAsync(); upload.MarkVerified(); await db.SaveChangesAsync();
+            uploadVersion = upload.RowVersion;
+        }
         var report = Report.Create(Guid.NewGuid(), reporter.Id, "genuine Reporter without Survey", now,
-            [VerifiedEvidenceReference.Create(Guid.NewGuid(), file.Id, Convert.ToBase64String(upload.RowVersion), reporter.Id)]);
+            [VerifiedEvidenceReference.Create(Guid.NewGuid(), file.Id, Convert.ToBase64String(uploadVersion), reporter.Id)]);
         var incident = IncidentCase.CreateUnassigned(Guid.NewGuid(), report.Id, now);
         incident.Triage(project.Id, CaseVerificationMethod.ExistingEvidence, "actual retained source", now);
         db.AddRange(report, incident); db.Set<HuyCaseReportLink>().Add(new()

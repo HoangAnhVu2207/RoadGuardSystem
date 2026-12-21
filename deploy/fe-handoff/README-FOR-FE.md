@@ -1,3 +1,13 @@
+> Local additive group/batch feature: [contract and Web/Mobile handoff](DEFECT-GROUP-MEASUREMENT-BATCH.md). The 12 additive operations are extracted from runtime; unrelated pinned operations are preserved; feature defaults off. This does not indicate an Ubuntu rollout. The older inventory counts below are historical.
+
+[FastTrack: đối soát thời gian, mixed và FINISH sync muộn](FAST-TRACK-TIME-RECONCILIATION.md) — V2 review theo chứng cứ; giữ nguồn online, không giả verified cho offline. [File đầy đủ gửi Tùng](TUNG-FULL-SIGNED-FASTTRACK.md).
+
+[FastTrack Full Signed: PM nghiệm thu kết quả theo chứng cứ](FAST-TRACK-OFFLINE-EVIDENCE-ACCEPTANCE.md) — V1 giữ nguyên contract; giữ giờ gốc và tuân thủ thời gian NOT_VERIFIED; hỗ trợ đọc lại hồ sơ đã sync.
+
+[Signed FastTrack: Hybrid và diagnostics thời gian](SIGNED-FASTTRACK-HYBRID.md) — signed assessment + online START/FINISH; full signed ACK không đồng nghĩa nghiệm thu.
+
+[Web telemetry cookie, occurrence version và notification metadata](WEB-TELEMETRY-OCCURRENCE-NOTIFICATION-READS.md) — source/HTTP verified riêng với runtime chưa xác minh.
+
 [Mốc server và estimate Offline cho Mobile/Web](OFFLINE-SERVER-TIME-ANCHORS.md) — không xác minh giờ gốc; tiếp nối nghiệm thu NORMAL Offline.
 
 # RoadGuard FE handoff — preparation
@@ -59,3 +69,8 @@ Current acceptance and missing work are recorded in [the kit checklist](FE-INTEG
 Current functional integration entry points: [business flows](FE-BUSINESS-FLOW-GUIDE.md), [all API functions](FE-API-FUNCTIONAL-GUIDE.md), [test instructions](FE-API-TEST-GUIDE.md). Missing screen names do not block H02; missing mandatory contract, security or runtime evidence does.
 
 Focused 2026-11-28 BE contract: [FIELD current state, approved REAL export, project timeline and formal scope admission](FIELD-REAL-EXPORT-TIMELINE-FORMAL-GUARDS.md). Includes the GPS/proof contract already delivered in d800e35 and separates new read projections from historical snapshots.
+# Reporter registration OTP
+
+[API-010/011/012 expiry, error codes and expired Pending recovery](REPORTER-REGISTRATION-OTP.md) — source update2026-12-02; deployment/runtime update requires separate authorization.
+
+Shared Drone registry: [Supervisor create/read/update and Operator selection](DRONE-REGISTRY.md). No device assignment to project/operator; requires separately released backend source.

@@ -103,7 +103,9 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 command.ItemId, command.TaskId, ct), async ct =>
             {
                 if (command.Input.Decision is not ("SUPPLEMENT" or "ACCEPT") || string.IsNullOrWhiteSpace(command.Input.Reason) ||
-                    command.Input.Reason.Length > 2000 || command.Input.NormalOfflineAcceptance is { } confirmation && !confirmation.IsValid(command.Input.Decision, command.Input.Reason)) Deny(400, "validation_error");
+                    command.Input.Reason.Length > 2000 || command.Input.NormalOfflineAcceptance is { } confirmation && !confirmation.IsValid(command.Input.Decision, command.Input.Reason) ||
+                    command.Input.FastTrackOfflineAcceptance is { } ftConfirmation && !ftConfirmation.IsValid(command.Input.Decision, command.Input.Reason) ||
+                    command.Input.NormalOfflineAcceptance is not null && command.Input.FastTrackOfflineAcceptance is not null) Deny(400, "validation_error");
                 var package = await LockedPackage(command.PackageId, ct);
                 await FreshAnchor(package.ProjectId, package.DefectId, ct, command.ItemId);
                 var item = package.Items.Single(row => row.Id == command.ItemId);
@@ -132,6 +134,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 var evidence = new List<RepairEvidenceReference>();
                 var reviewIdentity = Guid.NewGuid();
                 NormalOfflineReviewDecisionFact? offlineDecision = null;
+                FastTrackOfflineReviewDecisionFact? fastTrackDecision = null;
                 var offlineAcceptance = command.Input.NormalOfflineAcceptance;
                 if (offlineAcceptance is not null)
                 {
@@ -153,7 +156,36 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                         executionFinish.Id, executionFinish.OriginId, executionFinish.ContentHash, checkedSource.StartAdmission!.AdmissionId, checkedSource.FinishAdmission!.AdmissionId,
                         checkedSource.StartAdmission.ImporterId, checkedSource.FinishAdmission.ImporterId, false, checkedSource.EvidenceFacts!);
                 }
-                if (command.Input.Decision == "ACCEPT" && offlineAcceptance is null)
+                if (command.Input.FastTrackOfflineAcceptance is { } ftAcceptance)
+                {
+                    var reconciled = ftAcceptance.Basis == FastTrackOfflineAcceptance.ReconciledPolicy;
+                    var checkedFt = await FastTrackOfflineReviewSource.ReadAsync(db, clock, item, ct, reconciled);
+                    if (checkedFt.Code is not null) Deny(409, checkedFt.Code);
+                    var execution = checkedFt.Execution!;
+                    var executionStart = execution.Start!; var executionFinish = execution.Finish!;
+                    await db.Entry(item).Collection(row => row.Attempts).LoadAsync(ct);
+                    evidence.AddRange(execution.Evidence!);
+                    try
+                    {
+                        item.ReviewFastTrackOffline(command.ActorId, command.Role, now, evidence,
+                            new(item.Id, link.AttemptId, binding.TaskId, binding.AssignmentId, binding.CrewId,
+                                executionStart.Id, executionFinish.Id, executionStart.ContentHash, executionFinish.ContentHash,
+                                checkedFt.Authorization!.Id, checkedFt.Eligibility!.Id, ftAcceptance,
+                                executionStart.VerifiedOriginalAt, executionFinish.VerifiedOriginalAt), command.Input.Reason);
+                    }
+                    catch (InvalidOperationException) { Deny(409, "repair_review_source_insufficient"); }
+                    fastTrackDecision = new(reviewIdentity, ftAcceptance.Basis, command.ActorId, command.ProjectId,
+                        now, command.Input.Reason, ftAcceptance, item.Id, binding.Id, binding.TaskId, binding.AssignmentId,
+                        link.AttemptId, link.Id, submission.Id, submission.ContentHash, binding.CrewId,
+                        executionStart.Id, executionFinish.Id, executionStart.ContentHash, executionFinish.ContentHash,
+                        execution.StartAdmission?.AdmissionId, execution.FinishAdmission?.AdmissionId,
+                        checkedFt.Authorization!.Id, checkedFt.Eligibility!.Id, checkedFt.CoverageMappingId!.Value, binding.PolicyRevisionId!.Value,
+                        checkedFt.AuthorityBatch?.IssuedAt ?? checkedFt.Authorization.VerifiedStartedAt!.Value,
+                        checkedFt.AuthorityBatch?.ExecutionExpiresAt ?? checkedFt.Authorization.ExpiresAt!.Value,
+                        executionStart.ServerReceivedAt, executionFinish.ServerReceivedAt, false, "NOT_VERIFIED", execution.EvidenceFacts!,
+                        checkedFt.Reconciliation, checkedFt.AuthorityBatch);
+                }
+                if (command.Input.Decision == "ACCEPT" && offlineAcceptance is null && fastTrackDecision is null)
                 {
                     var reasons = JsonSerializer.Deserialize<string[]>(submission.MissingReasonsJson, Json);
                     var payload = JsonSerializer.Deserialize<RepairFieldSubmissionData>(submission.PayloadJson, Json);
@@ -224,7 +256,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                     binding.ChecklistVersion, command.ActorId, command.Role, command.Input.Decision, command.Input.Reason,
                     now, command.Input.Decision == "ACCEPT",
                     command.Input.Decision == "ACCEPT" ? RepairFactState.Confirmed : RepairFactState.Unknown,
-                    ReviewFactsJson(source.Id, source.ReceiptActivation, evidence, link.ExecutionFinishId, offlineDecision));
+                    ReviewFactsJson(source.Id, source.ReceiptActivation, evidence, link.ExecutionFinishId, offlineDecision, fastTrackDecision));
                 db.AddRange(source, review);
                 native.Transition(command.Input.Decision == "ACCEPT" ? FieldInspectionTaskStatus.Completed :
                     FieldInspectionTaskStatus.SupplementRequired);
@@ -267,7 +299,8 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                         fieldReviewId = source.Id,
                         submissionId = submission.Id,
                         link.ReviewClockId,
-                        normalOfflineAcceptance = offlineDecision
+                        normalOfflineAcceptance = offlineDecision,
+                        fastTrackOfflineAcceptance = fastTrackDecision
                     });
                 await db.SaveChangesAsync(ct);
                 return (review.Id, new ProducingOutcome<RepairAttemptReviewFact>(
@@ -403,6 +436,8 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                         Deny(409, "execution_finish_source_conflict");
                 }
                 else if (command.Input.ExecutionFinishId is not null) Deny(409, "execution_finish_source_conflict");
+                if (item.Mode == RepairMode.FastTrack && physicalStart.TimeProvenance == RepairTimeProvenance.Uncertain)
+                    await GuardFastTrackOfflineIntakeAsync(item, binding, physicalStart, finish, submission, ct);
                 var reviewClock = await db.Set<DeadlineClock>().FromSqlInterpolated(
                     $"SELECT * FROM [DeadlineClocks] WITH (UPDLOCK,HOLDLOCK) WHERE [TargetId]={binding.TaskId} AND [Kind]={(byte)DeadlineClockKind.ProjectManagerReview}")
                     .AsNoTracking().SingleOrDefaultAsync(row => row.ProjectId == package.ProjectId &&
@@ -452,200 +487,254 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
         => ProduceAsync(command.ActorId, command.Role, UserRoleCode.ProjectManager, command.ProjectId, command.Key, PackageCreateOperation, command,
             ct => GuardDefectResource(command.ProjectId, command.Input.DefectId, ct), async ct =>
             {
-                var defect = await FreshAnchor(command.ProjectId, command.Input.DefectId, ct);
-                if (VersionOf(defect) != command.ExpectedDefectVersion || command.Input.DefectVersion != command.ExpectedDefectVersion)
-                    Deny(409, "concurrency_conflict");
-                if (command.Input.Obligations is null || command.Input.Obligations.Length is < 1 or > 100) Deny(400, "validation_error");
-                var obligations = new List<RepairObligation>();
-                foreach (var input in command.Input.Obligations)
-                {
-                    var scope = await RequestedScopeAsync(command.ProjectId, command.ActorId, defect, command.ExpectedDefectVersion, input.Scope, ct);
-                    var kind = input.Kind switch
-                    {
-                        "FORMAL_REPAIR" => RepairObligationKind.FormalRepair,
-                        "TEMPORARY_SAFETY" => RepairObligationKind.TemporarySafety,
-                        _ => (RepairObligationKind)0
-                    };
-                    if (kind == 0) Deny(400, "validation_error");
-                    var existing = await db.Set<RepairObligation>().AsNoTracking().Include(row => row.Scope)
-                        .Where(row => row.DefectId == defect.Id && row.Kind == kind && (kind == RepairObligationKind.FormalRepair || row.EffectiveResolutionDecisionId == null && row.SafetyResolutionId == null)).ToArrayAsync(ct);
-                    if (kind == RepairObligationKind.FormalRepair)
-                    {
-                        var conflict = FormalRepairScopeAdmission.Evaluate(scope, existing.Concat(obligations));
-                        if (conflict is not null) Deny(409, conflict.Code);
-                    }
-                    else if (existing.Any(row => scope.Compare(row.Scope) != RepairScopeComparison.Disjoint) ||
-                        obligations.Where(row => row.Kind == kind).Any(row => scope.Compare(row.Scope) != RepairScopeComparison.Disjoint))
-                        Deny(409, "active_scope_conflict");
-                    obligations.Add(RepairObligation.Create(Guid.NewGuid(), command.ProjectId, defect.Id, kind, input.Mandatory, scope));
-                }
-                var package = RepairPackage.Create(Guid.NewGuid(), command.ProjectId, defect.Id, obligations);
-                db.Add(package); db.Entry(package).Property(row => row.DefectStatusAtAnchor).CurrentValue = defect.Status;
-                AuditProducer(command.ActorId, "repair_package_created", "RepairPackage", package.Id, command.Input.Reason,
-                    new { package.ProjectId, package.DefectId, sourceStatus = defect.Status.ToString(), obligations = obligations.Select(row => row.Id) });
-                await db.SaveChangesAsync(ct); var version = VersionOf(package);
-                return (package.Id, new ProducingOutcome<RepairPackageFact>(PackageView(package, version), version));
+                if (await db.Set<NormalRepairLotMember>().AnyAsync(x => x.Reserved && x.DefectId == command.Input.DefectId, ct))
+                    Deny(409, "normal_lot_reserved");
+                return await CreatePackageCore(command, ct);
             }, cancellationToken);
+
+    private async Task<(Guid Id, ProducingOutcome<RepairPackageFact> Outcome)> CreatePackageCore(RepairPackageCreateCommand command, CancellationToken ct)
+    {
+        var defect = await FreshAnchor(command.ProjectId, command.Input.DefectId, ct);
+        if (VersionOf(defect) != command.ExpectedDefectVersion || command.Input.DefectVersion != command.ExpectedDefectVersion)
+            Deny(409, "concurrency_conflict");
+        if (command.Input.Obligations is null || command.Input.Obligations.Length is < 1 or > 100) Deny(400, "validation_error");
+        var obligations = new List<RepairObligation>();
+        foreach (var input in command.Input.Obligations)
+        {
+            var scope = await RequestedScopeAsync(command.ProjectId, command.ActorId, defect, command.ExpectedDefectVersion, input.Scope, ct);
+            await LockDiscoveryRoadAsync(db, command.ProjectId, scope.PhysicalRoadId, ct);
+            var kind = input.Kind switch
+            {
+                "FORMAL_REPAIR" => RepairObligationKind.FormalRepair,
+                "TEMPORARY_SAFETY" => RepairObligationKind.TemporarySafety,
+                _ => (RepairObligationKind)0
+            };
+            if (kind == 0) Deny(400, "validation_error");
+            var existing = await db.Set<RepairObligation>().AsNoTracking().Include(row => row.Scope)
+                .Where(row => row.DefectId == defect.Id && row.Kind == kind && (kind == RepairObligationKind.FormalRepair || row.EffectiveResolutionDecisionId == null && row.SafetyResolutionId == null)).ToArrayAsync(ct);
+            if (kind == RepairObligationKind.FormalRepair)
+            {
+                var pointConflict = await PointScopeConflictAsync(db, command.ProjectId, scope, defect.Id, null, ct);
+                if (pointConflict is not null) Deny(409, pointConflict);
+                var conflict = FormalRepairScopeAdmission.Evaluate(scope, existing.Concat(obligations));
+                if (conflict is not null) Deny(409, conflict.Code);
+            }
+            else if (existing.Any(row => scope.Compare(row.Scope) != RepairScopeComparison.Disjoint) ||
+                obligations.Where(row => row.Kind == kind).Any(row => scope.Compare(row.Scope) != RepairScopeComparison.Disjoint))
+                Deny(409, "active_scope_conflict");
+            obligations.Add(RepairObligation.Create(Guid.NewGuid(), command.ProjectId, defect.Id, kind, input.Mandatory, scope));
+        }
+        var package = RepairPackage.Create(Guid.NewGuid(), command.ProjectId, defect.Id, obligations);
+        db.Add(package); db.Entry(package).Property(row => row.DefectStatusAtAnchor).CurrentValue = defect.Status;
+        AuditProducer(command.ActorId, "repair_package_created", "RepairPackage", package.Id, command.Input.Reason,
+            new { package.ProjectId, package.DefectId, sourceStatus = defect.Status.ToString(), obligations = obligations.Select(row => row.Id) });
+        await db.SaveChangesAsync(ct); var version = VersionOf(package);
+        return (package.Id, new ProducingOutcome<RepairPackageFact>(PackageView(package, version), version));
+    }
 
     public Task<RepairWorkflowResult> ProposeItemAsync(RepairItemProposeCommand command, CancellationToken cancellationToken)
         => ProduceAsync(command.ActorId, command.Role, UserRoleCode.ProjectManager, command.ProjectId, command.Key, ProposeOperation, command,
             ct => GuardPackageResource(command.ProjectId, command.PackageId, ct), async ct =>
             {
-                var package = await LockedPackage(command.PackageId, ct); await FreshAnchor(command.ProjectId, package.DefectId, ct);
-                if (VersionOf(package) != command.ExpectedPackageVersion) Deny(409, "concurrency_conflict");
-                var obligation = package.Obligations.SingleOrDefault(row => row.Id == command.Input.ObligationId);
-                if (obligation is null) Deny(404, "not_found");
-                if (obligation.IsResolved || obligation.CurrentRepairItemId is not null ||
-                    package.Items.Any(row => row.ObligationId == obligation.Id)) Deny(409, "explicit_successor_required");
-                var mode = command.Input.Mode switch { "NORMAL" => RepairMode.Normal, "FAST_TRACK" => RepairMode.FastTrack, _ => (RepairMode)0 };
-                if (mode == 0 || obligation.Kind != RepairObligationKind.FormalRepair) Deny(400, "validation_error");
-                var formalScopes = await db.Set<RepairObligation>().AsNoTracking().Include(row => row.Scope)
-                    .Where(row => row.DefectId == package.DefectId && row.Kind == RepairObligationKind.FormalRepair).ToArrayAsync(ct);
-                var conflict = FormalRepairScopeAdmission.Evaluate(obligation.Scope, formalScopes, obligation.Id);
-                if (conflict is not null) Deny(409, conflict.Code);
-                var now = clock.GetUtcNow(); var item = RepairItem.ProposeWithPlan(Guid.NewGuid(), obligation, mode,
-                    command.ActorId, command.Role, now, new(command.Input.RepairPlan, command.Input.ChecklistVersion));
-                package.AddItem(item); Touch(package); await db.SaveChangesAsync(ct);
-                db.Entry(obligation).Property(row => row.CurrentRepairItemId).CurrentValue = item.Id;
-                var source = Lifecycle(item, command.ActorId, command.Role, "PROPOSED", command.Input.Reason, command.ExpectedPackageVersion, now);
-                if (mode == RepairMode.Normal)
-                {
-                    db.Set<DeadlineClock>().Add(DeadlineClock.Create(Guid.NewGuid(), command.ProjectId,
-                        DeadlineClockKind.SupervisorInitialApproval, item.Id, source.Id, now));
-                    Notify(source, "review.supervisor_required.v1", "SUPERVISOR_REQUIRED");
-                }
-                AuditProducer(command.ActorId, "repair_item_proposed", "RepairItem", item.Id, command.Input.Reason,
-                    new { item.ObligationId, mode = item.Mode.ToString(), item.ProposalPlanHash, item.ChecklistVersion });
-                await db.SaveChangesAsync(ct); var version = VersionOf(item);
-                return (item.Id, new ProducingOutcome<RepairItemFact>(ItemView(item, version), version));
+                if (await db.Set<NormalRepairLotMember>().AnyAsync(x => x.Reserved && db.RepairObligations.Any(o => o.Id == command.Input.ObligationId && o.DefectId == x.DefectId), ct))
+                    Deny(409, "normal_lot_reserved");
+                return await ProposeItemCore(command, ct);
             }, cancellationToken);
+
+    private async Task<(Guid Id, ProducingOutcome<RepairItemFact> Outcome)> ProposeItemCore(RepairItemProposeCommand command, CancellationToken ct)
+    {
+        var package = await LockedPackage(command.PackageId, ct); await FreshAnchor(command.ProjectId, package.DefectId, ct);
+        if (VersionOf(package) != command.ExpectedPackageVersion) Deny(409, "concurrency_conflict");
+        var obligation = package.Obligations.SingleOrDefault(row => row.Id == command.Input.ObligationId);
+        if (obligation is null) Deny(404, "not_found");
+        if (obligation.IsResolved || obligation.CurrentRepairItemId is not null ||
+            package.Items.Any(row => row.ObligationId == obligation.Id)) Deny(409, "explicit_successor_required");
+        var mode = command.Input.Mode switch { "NORMAL" => RepairMode.Normal, "FAST_TRACK" => RepairMode.FastTrack, _ => (RepairMode)0 };
+        if (mode == 0 || obligation.Kind != RepairObligationKind.FormalRepair) Deny(400, "validation_error");
+        var formalScopes = await db.Set<RepairObligation>().AsNoTracking().Include(row => row.Scope)
+            .Where(row => row.DefectId == package.DefectId && row.Kind == RepairObligationKind.FormalRepair).ToArrayAsync(ct);
+        var conflict = FormalRepairScopeAdmission.Evaluate(obligation.Scope, formalScopes, obligation.Id);
+        if (conflict is not null) Deny(409, conflict.Code);
+        if (command.Input.MeasuredSource is { } measured)
+        {
+            if (mode != RepairMode.Normal) Deny(400, "point_measurement_normal_only");
+            var accepted = await AcceptedPointMeasurementSource.ReadAsync(db, command.ProjectId, package.DefectId, measured, ct);
+            if (accepted is null || !PointMeasurementCovers(accepted, obligation.Scope))
+                Deny(409, "accepted_measurement_source_required");
+        }
+        var now = clock.GetUtcNow(); var item = RepairItem.ProposeWithPlan(Guid.NewGuid(), obligation, mode,
+            command.ActorId, command.Role, now, new(command.Input.RepairPlan, command.Input.ChecklistVersion));
+        package.AddItem(item); Touch(package); await db.SaveChangesAsync(ct);
+        if (command.Input.MeasuredSource is { } pin)
+            db.Add(new FieldPolicyNormalPlanSource(item.Id, command.ProjectId, item.DefectId,
+                pin.Id, pin.Version, pin.ContentHash, command.ActorId, now));
+        db.Entry(obligation).Property(row => row.CurrentRepairItemId).CurrentValue = item.Id;
+        var source = Lifecycle(item, command.ActorId, command.Role, "PROPOSED", command.Input.Reason, command.ExpectedPackageVersion, now);
+        if (mode == RepairMode.Normal)
+        {
+            db.Set<DeadlineClock>().Add(DeadlineClock.Create(Guid.NewGuid(), command.ProjectId,
+                DeadlineClockKind.SupervisorInitialApproval, item.Id, source.Id, now));
+            Notify(source, "review.supervisor_required.v1", "SUPERVISOR_REQUIRED");
+        }
+        AuditProducer(command.ActorId, "repair_item_proposed", "RepairItem", item.Id, command.Input.Reason,
+            new { item.ObligationId, mode = item.Mode.ToString(), item.ProposalPlanHash, item.ChecklistVersion });
+        await db.SaveChangesAsync(ct); var version = VersionOf(item);
+        return (item.Id, new ProducingOutcome<RepairItemFact>(ItemView(item, version), version));
+    }
 
     public Task<RepairWorkflowResult> ApproveItemAsync(RepairItemApprovalCommand command, CancellationToken cancellationToken)
         => ProduceAsync(command.ActorId, command.Role, UserRoleCode.Supervisor, command.ProjectId, command.Key, ApproveOperation, command,
             ct => GuardItemResource(command.ProjectId, command.PackageId, command.ItemId, ct), async ct =>
             {
-                var package = await LockedPackage(command.PackageId, ct); await FreshAnchor(package.ProjectId, package.DefectId, ct, command.ItemId);
-                var item = package.Items.Single(row => row.Id == command.ItemId); var obligation = package.Obligations.Single(row => row.Id == item.ObligationId);
-                if (VersionOf(item) != command.ExpectedItemVersion) Deny(409, "concurrency_conflict");
-                if (item.Mode != RepairMode.Normal || item.State != RepairItemState.AwaitingApproval ||
-                    obligation.CurrentRepairItemId != item.Id) Deny(409, "invalid_state_transition");
-                var now = clock.GetUtcNow(); item.Approve(command.ActorId, command.Role, now); Touch(package);
-                var source = Lifecycle(item, command.ActorId, command.Role, "APPROVED", command.Input.Reason, command.ExpectedItemVersion, now);
-                var deadline = await db.Set<DeadlineClock>().SingleOrDefaultAsync(row => row.TargetId == item.Id &&
-                    row.Kind == DeadlineClockKind.SupervisorInitialApproval, ct);
-                deadline?.Complete(now);
-                AuditProducer(command.ActorId, "repair_item_approved", "RepairItem", item.Id, command.Input.Reason,
-                    new { item.ApprovedPlanHash, item.ApprovedBy, item.ApprovedAt });
-                await db.SaveChangesAsync(ct); var version = VersionOf(item);
-                return (source.Id, new ProducingOutcome<RepairItemFact>(ItemView(item, version), version));
+                if (await db.Set<NormalRepairLotMember>().AnyAsync(x => x.Reserved && x.ItemId == command.ItemId, ct))
+                    Deny(409, "normal_lot_reserved");
+                return await ApproveItemCore(command, ct);
             }, cancellationToken);
+
+    private async Task<(Guid Id, ProducingOutcome<RepairItemFact> Outcome)> ApproveItemCore(RepairItemApprovalCommand command, CancellationToken ct)
+    {
+        var package = await LockedPackage(command.PackageId, ct); await FreshAnchor(package.ProjectId, package.DefectId, ct, command.ItemId);
+        var item = package.Items.Single(row => row.Id == command.ItemId); var obligation = package.Obligations.Single(row => row.Id == item.ObligationId);
+        if (VersionOf(item) != command.ExpectedItemVersion) Deny(409, "concurrency_conflict");
+        if (item.Mode != RepairMode.Normal || item.State != RepairItemState.AwaitingApproval ||
+            obligation.CurrentRepairItemId != item.Id) Deny(409, "invalid_state_transition");
+        await RecheckPointPlanSourceAsync(item, obligation, ct);
+        var now = clock.GetUtcNow(); item.Approve(command.ActorId, command.Role, now); Touch(package);
+        var source = Lifecycle(item, command.ActorId, command.Role, "APPROVED", command.Input.Reason, command.ExpectedItemVersion, now);
+        var deadline = await db.Set<DeadlineClock>().SingleOrDefaultAsync(row => row.TargetId == item.Id &&
+            row.Kind == DeadlineClockKind.SupervisorInitialApproval, ct);
+        deadline?.Complete(now);
+        AuditProducer(command.ActorId, "repair_item_approved", "RepairItem", item.Id, command.Input.Reason,
+            new { item.ApprovedPlanHash, item.ApprovedBy, item.ApprovedAt });
+        await db.SaveChangesAsync(ct); var version = VersionOf(item);
+        return (source.Id, new ProducingOutcome<RepairItemFact>(ItemView(item, version), version));
+    }
 
     public Task<RepairWorkflowResult> AssignItemAsync(RepairItemAssignCommand command, CancellationToken cancellationToken)
-        => ProduceAsync(command.ActorId, command.Role, UserRoleCode.ProjectManager, command.ProjectId, command.Key, AssignOperation, command,
+    {
+        var receivedAt = clock.GetUtcNow();
+        return ProduceAsync(command.ActorId, command.Role, UserRoleCode.ProjectManager, command.ProjectId, command.Key, AssignOperation, command,
             ct => GuardItemResource(command.ProjectId, command.PackageId, command.ItemId, ct), async ct =>
             {
-                var package = await LockedPackage(command.PackageId, ct); var defect = await FreshAnchor(package.ProjectId, package.DefectId, ct, command.ItemId);
-                var item = package.Items.Single(row => row.Id == command.ItemId); var obligation = package.Obligations.Single(row => row.Id == item.ObligationId);
-                if (VersionOf(item) != command.ExpectedItemVersion) Deny(409, "concurrency_conflict");
-                var input = command.Input.Task;
-                if (item.State != RepairItemState.ReadyToAssign || item.CurrentBindingId is not null || obligation.CurrentRepairItemId != item.Id)
-                    Deny(409, "invalid_state_transition");
-                if (input.DefectId != defect.Id || input.RouteVersionId != defect.RoadSectionVersionId ||
-                    input.DefectVersion != VersionOf(defect)) Deny(409, "repair_source_conflict");
-                if (input.Purpose != "POST_REPAIR" || input.RequiredMeasurementType is < 1 or > 6) Deny(400, "validation_error");
-                var check = await FieldCore().ValidateRepairTaskSourcesInTransactionAsync(package.ProjectId, input, defect, ct);
-                if (check.Code is not null) Deny(check.Status, check.Code);
-                var declaredFrame = "h4-frame-v1:" + SourceHash(new
-                {
-                    routeVersionId = input.RouteVersionId,
-                    input.SegmentSetId,
-                    input.LayoutRevisionId,
-                    input.SlabId,
-                    crsProfileRevisionId = input.CrsProfileRevisionId
-                });
-                if (declaredFrame != obligation.Scope.LocationVersion) Deny(409, "repair_scope_frame_mismatch");
-                RepairPolicyRevision? policy = null;
-                if (item.Mode == RepairMode.FastTrack)
-                {
-                    if (obligation.OriginalCrewFirstStartId is not null) Deny(409, "execution_regrant_policy_pending");
-                    policy = await db.Set<RepairPolicyRevision>().Include(row => row.Measurements).Include(row => row.Revocations)
-                        .SingleOrDefaultAsync(row => row.Id == command.Input.PolicyRevisionId && row.ProjectId == package.ProjectId, ct);
-                    if (policy is null || policy.IsRevoked || policy.DefectTypeCode != defect.DefectTypeCode ||
-                        policy.ChecklistVersion != item.ChecklistVersion || !await db.Set<RepairPolicyDraft>().AnyAsync(row =>
-                            row.ProjectId == package.ProjectId && row.PublishedRevisionId == policy.Id && row.CurrentChangeId != null, ct))
-                        Deny(409, "published_policy_source_required");
-                }
-                else if (command.Input.PolicyRevisionId is not null) Deny(400, "validation_error");
-                var now = clock.GetUtcNow(); item.Assign(input.AssignedToUserId, command.ActorId, command.Role, now);
-                // The existing-item UPDATE is not an EF FK dependency for a new native task INSERT.
-                // Persist the actual assignment state first so the native source guard observes it;
-                // all stages remain inside the same guarded serializable receipt transaction.
-                Touch(package); await db.SaveChangesAsync(ct);
-                var task = FieldInspectionTask.CreateRepair(Guid.NewGuid(), "REPAIR-" + Guid.NewGuid().ToString("N"), item,
-                    input.SurveyId, input.SourceKind, input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId, input.SlabId,
-                    FieldInspectionPurpose.PostRepair, input.RequiredMeasurementType, input.MeasurementScope, input.Instructions,
-                    input.DueAt, command.ActorId, input.MapPublicationId, input.CrsProfileRevisionId);
-                var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId,
-                    command.ActorId, now, null, FieldInspectionAssignmentStatus.Active, null);
-                db.AddRange(task, assignment); await db.SaveChangesAsync(ct);
-                RepairExecutionAuthorization? authorization = null;
-                if (policy is not null)
-                {
-                    authorization = RepairExecutionAuthorization.Issue(Guid.NewGuid(), package.ProjectId, defect.Id, task.Id,
-                        assignment.Id, input.AssignedToUserId, command.ActorId, now, command.Input.Reason, RepairTaskMode.ConditionalFastTrack,
-                        obligation.Scope.LocationVersion, policy.Id);
-                    db.Add(authorization); await db.SaveChangesAsync(ct);
-                }
-                var policyHash = policy is null ? null : SourceHash(new
-                {
-                    policy.Id,
-                    policy.ProjectId,
-                    policy.Revision,
-                    policy.DefectTypeCode,
-                    policy.ChecklistVersion,
-                    policy.PublishedAt,
-                    policy.PublishedBy,
-                    measurements = policy.Measurements.OrderBy(row => row.Code, StringComparer.Ordinal).ToArray(),
-                    stopConditions = policy.StopConditions.Order(StringComparer.Ordinal).ToArray()
-                });
-                var binding = new RepairFieldTaskBinding(Guid.NewGuid(), package.ProjectId, defect.Id, obligation.Id, item.Id,
-                    task.Id, assignment.Id, input.AssignedToUserId, item.Mode, authorization?.Id, policy?.Id, policyHash,
-                    item.ProposalPlanHash!, item.ChecklistVersion!, input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId,
-                    input.SlabId, input.MapPublicationId, input.CrsProfileRevisionId, obligation.Scope.LocationVersion,
-                    command.ActorId, now, command.Input.Reason, Convert.ToBase64String(task.RowVersion), SourceHash(new
-                    {
-                        assignment.Id,
-                        assignment.FieldInspectionTaskId,
-                        assignment.AssignedToUserId,
-                        assignment.AssignedByUserId,
-                        assignment.AssignedAt
-                    }));
-                db.Add(binding); await db.SaveChangesAsync(ct);
-                db.Entry(item).Property(row => row.CurrentBindingId).CurrentValue = binding.Id;
-                var source = Lifecycle(item, command.ActorId, command.Role, "ASSIGNED", command.Input.Reason, command.ExpectedItemVersion, now, binding.Id);
-                Notify(source, "repair.work.assigned.v1", "ASSIGNED");
-                AuditProducer(command.ActorId, "repair_item_assigned", "RepairItem", item.Id, command.Input.Reason,
-                    new
-                    {
-                        binding.Id,
-                        binding.TaskId,
-                        binding.AssignmentId,
-                        binding.CrewId,
-                        binding.AuthorizationId,
-                        binding.PolicyRevisionId,
-                        binding.PlanHash,
-                        binding.ChecklistVersion,
-                        binding.LocationVersion
-                    });
-                await db.SaveChangesAsync(ct); var version = VersionOf(item);
-                var view = new RepairTaskBindingFact(item.Id, obligation.Id, task.Id, assignment.Id, task.TaskMode,
-                    authorization?.Id, policy?.Id, task.RoadSectionVersionId, task.SegmentSetId, task.LayoutRevisionId,
-                    task.MapPublicationId, task.CrsProfileRevisionId, task.SlabId, obligation.OriginalCrewFirstStartId);
-                return (binding.Id, new ProducingOutcome<RepairTaskBindingFact>(view, version));
+                if (await db.Set<NormalRepairLotMember>().AnyAsync(x => x.Reserved && x.ItemId == command.ItemId, ct))
+                    Deny(409, "normal_lot_reserved");
+                var effect = await AssignItemCoreAsync(command, receivedAt, ct);
+                return (effect.Id, new ProducingOutcome<RepairTaskBindingFact>(effect.Value, effect.Version));
             }, cancellationToken);
+    }
+
+    private async Task<(Guid Id, RepairTaskBindingFact Value, string Version)> AssignItemCoreAsync(
+        RepairItemAssignCommand command, DateTimeOffset receivedAt, CancellationToken ct)
+    {
+        var package = await LockedPackage(command.PackageId, ct); var defect = await FreshAnchor(package.ProjectId, package.DefectId, ct, command.ItemId);
+        var item = package.Items.Single(row => row.Id == command.ItemId); var obligation = package.Obligations.Single(row => row.Id == item.ObligationId);
+        if (VersionOf(item) != command.ExpectedItemVersion) Deny(409, "concurrency_conflict");
+        await RecheckPointPlanSourceAsync(item, obligation, ct);
+        var input = command.Input.Task;
+        if (item.State != RepairItemState.ReadyToAssign || item.CurrentBindingId is not null || obligation.CurrentRepairItemId != item.Id)
+            Deny(409, "invalid_state_transition");
+        if (input.DefectId != defect.Id || input.RouteVersionId != defect.RoadSectionVersionId ||
+            input.DefectVersion != VersionOf(defect)) Deny(409, "repair_source_conflict");
+        if (input.Purpose != "POST_REPAIR" || input.RequiredMeasurementType is < 1 or > 6) Deny(400, "validation_error");
+        if (input.DueAt <= receivedAt) Deny(422, "due_at_must_be_future");
+        var check = await FieldCore().ValidateRepairTaskSourcesInTransactionAsync(package.ProjectId, input, defect, ct);
+        if (check.Code is not null) Deny(check.Status, check.Code);
+        var declaredFrame = "h4-frame-v1:" + SourceHash(new
+        {
+            routeVersionId = input.RouteVersionId,
+            input.SegmentSetId,
+            input.LayoutRevisionId,
+            input.SlabId,
+            crsProfileRevisionId = input.CrsProfileRevisionId
+        });
+        if (declaredFrame != obligation.Scope.LocationVersion) Deny(409, "repair_scope_frame_mismatch");
+        RepairPolicyRevision? policy = null;
+        if (item.Mode == RepairMode.FastTrack)
+        {
+            if (obligation.OriginalCrewFirstStartId is not null) Deny(409, "execution_regrant_policy_pending");
+            policy = await db.Set<RepairPolicyRevision>().Include(row => row.Measurements).Include(row => row.Revocations)
+                .SingleOrDefaultAsync(row => row.Id == command.Input.PolicyRevisionId && row.ProjectId == package.ProjectId, ct);
+            if (policy is null || policy.IsRevoked || policy.DefectTypeCode != defect.DefectTypeCode ||
+                policy.ChecklistVersion != item.ChecklistVersion || !await db.Set<RepairPolicyDraft>().AnyAsync(row =>
+                    row.ProjectId == package.ProjectId && row.PublishedRevisionId == policy.Id && row.CurrentChangeId != null, ct))
+                Deny(409, "published_policy_source_required");
+        }
+        else if (command.Input.PolicyRevisionId is not null) Deny(400, "validation_error");
+        var (binding, task, version) = await BindAssignedRepairAsync(package, obligation, item, defect, input,
+            policy, command.ActorId, command.Input.Reason, command.ExpectedItemVersion, clock.GetUtcNow(), ct);
+        await AuthorizePointPlanReuseAsync(item, task, command.ActorId, ct);
+        var view = new RepairTaskBindingFact(item.Id, obligation.Id, task.Id, binding.AssignmentId, task.TaskMode,
+            binding.AuthorizationId, binding.PolicyRevisionId, task.RoadSectionVersionId, task.SegmentSetId,
+            task.LayoutRevisionId, task.MapPublicationId, task.CrsProfileRevisionId, task.SlabId, obligation.OriginalCrewFirstStartId);
+        return (binding.Id, view, version);
+    }
+
+    private async Task<(RepairFieldTaskBinding Binding, FieldInspectionTask Task, string Version)> BindAssignedRepairAsync(
+        RepairPackage package, RepairObligation obligation, RepairItem item, Defect defect, RepairFieldTaskData input,
+        RepairPolicyRevision? policy, Guid manager, string reason, string previousVersion, DateTimeOffset now, CancellationToken token,
+        Guid? discoveryCrew = null)
+    {
+        item.Assign(input.AssignedToUserId, manager, UserRoleCode.ProjectManager, now);
+        // The native task trigger must see the item assignment before its INSERT.
+        Touch(package);
+        await db.SaveChangesAsync(token);
+        var task = FieldInspectionTask.CreateRepair(Guid.NewGuid(), "REPAIR-" + Guid.NewGuid().ToString("N"), item,
+            input.SurveyId, input.SourceKind, input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId, input.SlabId,
+            FieldInspectionPurpose.PostRepair, input.RequiredMeasurementType, input.MeasurementScope, input.Instructions,
+            input.DueAt, manager, input.MapPublicationId, input.CrsProfileRevisionId, input.FieldDiscoveryId);
+        var target = await FieldInspectionWorkflowRepository.DefectTargetAsync(db, task, token);
+        var assignment = FieldInspectionAssignment.Create(Guid.NewGuid(), task.Id, input.AssignedToUserId,
+            manager, now, null, FieldInspectionAssignmentStatus.Active, null, target?.Longitude, target?.Latitude);
+        db.AddRange(task, assignment);
+        await db.SaveChangesAsync(token);
+        RepairExecutionAuthorization? authorization = null;
+        if (policy is not null)
+        {
+            authorization = RepairExecutionAuthorization.Issue(Guid.NewGuid(), package.ProjectId, defect.Id, task.Id,
+                assignment.Id, input.AssignedToUserId, manager, now, reason, RepairTaskMode.ConditionalFastTrack,
+                obligation.Scope.LocationVersion, policy.Id);
+            db.Add(authorization);
+            await db.SaveChangesAsync(token);
+        }
+        var binding = new RepairFieldTaskBinding(Guid.NewGuid(), package.ProjectId, defect.Id, obligation.Id, item.Id,
+            task.Id, assignment.Id, input.AssignedToUserId, item.Mode, authorization?.Id, policy?.Id,
+            policy is null ? null : RepairFtEligibility.PolicyHash(policy), item.ProposalPlanHash!, item.ChecklistVersion!,
+            input.RouteVersionId, input.SegmentSetId, input.LayoutRevisionId, input.SlabId, input.MapPublicationId,
+            input.CrsProfileRevisionId, obligation.Scope.LocationVersion, manager, now, reason,
+            Convert.ToBase64String(task.RowVersion), SourceHash(new
+            {
+                assignment.Id,
+                assignment.FieldInspectionTaskId,
+                assignment.AssignedToUserId,
+                assignment.AssignedByUserId,
+                assignment.AssignedAt
+            }));
+        db.Add(binding);
+        await db.SaveChangesAsync(token);
+        db.Entry(item).Property(row => row.CurrentBindingId).CurrentValue = binding.Id;
+        var source = Lifecycle(item, manager, UserRoleCode.ProjectManager, "ASSIGNED", reason, previousVersion, now, binding.Id);
+        Notify(source, "repair.work.assigned.v1", "ASSIGNED");
+        AuditProducer(discoveryCrew ?? manager, "repair_item_assigned", "RepairItem", item.Id, reason,
+            new
+            {
+                binding.Id,
+                binding.TaskId,
+                binding.AssignmentId,
+                binding.CrewId,
+                binding.AuthorizationId,
+                binding.PolicyRevisionId,
+                binding.PlanHash,
+                binding.ChecklistVersion,
+                binding.LocationVersion,
+                assignmentAuthority = discoveryCrew is null ? null : (Guid?)manager,
+                input.FieldDiscoveryId
+            });
+        await db.SaveChangesAsync(token);
+        return (binding, task, VersionOf(item));
+    }
 
     private static string ReviewFactsJson(Guid fieldReviewId, string receiptActivation, List<RepairEvidenceReference> evidence,
-        Guid? finishId, NormalOfflineReviewDecisionFact? offlineDecision)
+        Guid? finishId, NormalOfflineReviewDecisionFact? offlineDecision, FastTrackOfflineReviewDecisionFact? fastTrackDecision)
     {
         var facts = JsonSerializer.SerializeToElement(new
         {
@@ -654,9 +743,10 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
             evidence = evidence.Select(row => new { row.FileId, row.FileVersion, row.Hash, row.Purpose, row.SourceId, row.CapturedAt }),
             finishId
         }, Json);
-        if (offlineDecision is null) return facts.GetRawText();
+        if (offlineDecision is null && fastTrackDecision is null) return facts.GetRawText();
         var document = System.Text.Json.Nodes.JsonNode.Parse(facts.GetRawText())!.AsObject();
-        document["normalOfflineAcceptance"] = JsonSerializer.SerializeToNode(offlineDecision, Json);
+        if (offlineDecision is not null) document["normalOfflineAcceptance"] = JsonSerializer.SerializeToNode(offlineDecision, Json);
+        if (fastTrackDecision is not null) document["fastTrackOfflineAcceptance"] = JsonSerializer.SerializeToNode(fastTrackDecision, Json);
         return document.ToJsonString(Json);
     }
 

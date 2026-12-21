@@ -4,10 +4,13 @@ using Microsoft.EntityFrameworkCore;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Surveys;
 using RoadGuardSystem.Repositories.Surveys;
+using RoadGuardSystem.Repositories.Implementations.Processing;
 namespace RoadGuardSystem.Repositories.Implementations.Surveys;
 
 public sealed partial class SurveyV2PersistenceService
 {
+    private sealed class TaskGpsCompletionBlocked(string code) : Exception(code);
+
     private Task<IdempotencyOperationResult> ExecuteTaskMutationAsync(SurveyV2TaskMutationRequest request, Guid project,
         Func<CancellationToken, Task<(Guid OperationId, string OutcomeJson)>> handler, CancellationToken token)
         => request.Operation == "complete"
@@ -32,6 +35,8 @@ public sealed partial class SurveyV2PersistenceService
                             where dataset.Id == request.DatasetId && survey.SurveyRequestId == task.Id && survey.ProjectId == task.ProjectId && dataset.Status == SurveyDataVersionStatus.ServerConfirmed
                             select dataset).SingleOrDefaultAsync(token);
         if (source is null) throw new InvalidOperationException("The selected submitted dataset must belong to this exact task.");
+        if ((await SurveyVideoGpsChecks.ReadReviewAsync(_context, source.Id, source.SourceManifest, token)).BlockCode is { } gpsBlock)
+            throw new TaskGpsCompletionBlocked(gpsBlock);
         var assessment = await SurveyAssessmentRepository.LatestFirst(_context.Set<DatasetAssessment>().Where(x => x.DatasetId == source.Id)).FirstOrDefaultAsync(token);
         if (assessment is null || assessment.Id != request.AssessmentId || assessment.MethodVersion != "pm-evidence-review.v1") throw new InvalidOperationException("Select the current assessment for this dataset.");
         if (task.Status != SurveyRequestStatus.Submitted) throw new InvalidOperationException("Only a submitted task can complete.");

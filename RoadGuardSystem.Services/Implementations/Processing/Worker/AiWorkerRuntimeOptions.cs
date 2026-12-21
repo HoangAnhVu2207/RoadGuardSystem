@@ -21,6 +21,7 @@ public sealed class AiWorkerRuntimeOptions
     public Dictionary<string, string> ClassMap { get; set; } = new(StringComparer.Ordinal);
     public string TempRoot { get; set; } = "D:/RoadGuard-AI-LocalTest/be-spool";
     public string FfprobePath { get; set; } = "ffprobe";
+    public string FfmpegPath { get; set; } = "ffmpeg";
     public TimeSpan TransportTimeout { get; set; } = TimeSpan.FromMinutes(10);
     public TimeSpan OperationTimeout { get; set; } = TimeSpan.FromMinutes(30);
     public TimeSpan LeaseDuration { get; set; } = TimeSpan.FromMinutes(40);
@@ -41,7 +42,7 @@ public sealed class AiWorkerRuntimeOptions
             if (map.Count != 6 || labels.Any(label => !map.ContainsKey(label)) || map.Values.Any(v => string.IsNullOrWhiteSpace(v) || v.Length > 80) ||
                 map.Values.Distinct(StringComparer.Ordinal).Count() != 6 || map["repair"] != "REPAIR_PATCH")
                 throw new ArgumentException("An explicit six-class mapping is required.");
-            if (!Path.IsPathFullyQualified(TempRoot) || string.IsNullOrWhiteSpace(FfprobePath) ||
+            if (!Path.IsPathFullyQualified(TempRoot) || string.IsNullOrWhiteSpace(FfprobePath) || string.IsNullOrWhiteSpace(FfmpegPath) ||
                 TransportTimeout <= TimeSpan.Zero || TransportTimeout >= OperationTimeout || OperationTimeout >= LeaseDuration || LeaseDuration > TimeSpan.FromHours(1) ||
                 PollInterval <= TimeSpan.Zero || PollInterval > TimeSpan.FromMinutes(5) || RetryDelay <= TimeSpan.Zero || RetryDelay > TimeSpan.FromMinutes(5) ||
                 DiskBudgetBytes <= 0 || DiskBudgetBytes > 40L * 1024 * 1024 * 1024 || MinimumFreeBytes < 30L * 1024 * 1024 * 1024)

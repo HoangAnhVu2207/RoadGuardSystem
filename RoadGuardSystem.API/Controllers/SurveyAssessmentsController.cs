@@ -73,7 +73,7 @@ public sealed class SurveyAssessmentsController(ISurveyAssessmentService service
             "not_found" => 404,
             "precondition_required" => 428,
             "concurrency_conflict" => 412,
-            "duplicate_request" or "baseline_selection_conflict" => 409,
+            "duplicate_request" or "baseline_selection_conflict" or "survey_gps_not_ready" or "survey_gps_supplement_required" => 409,
             _ => 422
         };
         var problem = new ProblemDetails { Status = status, Title = code, Detail = "The survey review request could not be completed.", Instance = Request.Path };

@@ -699,14 +699,14 @@ if (-not $integrationMatch.Success) {
         $integrationBody -notmatch '(?ms)if:\s*always\(\).*?name:\s*integration-results-lane-.*?if-no-files-found:\s*error') {
         $errors += 'Each SQL lane must execute its assigned tests and always upload TRX.'
     }
-    if ($integrationBody -notmatch 'dotnet build tests/RoadGuardSystem\.IntegrationTests/RoadGuardSystem\.IntegrationTests\.csproj') {
-        $errors += 'Build the integration project and its Seeder dependency rather than unrelated solution projects.'
+    if ($integrationBody -notmatch 'actions/download-artifact@v4' -or
+        $integrationBody -notmatch 'dotnet-build-output\.tar\.gz' -or
+        $integrationBody -notmatch 'tar\s+-xzf') {
+        $errors += 'Each SQL lane must extract the shared compiled test artifact instead of restoring and rebuilding independently.'
     }
     $integrationTokens = @(
         "Generate ephemeral SQL credential",
         "Start SQL Server container",
-        "dotnet restore",
-        "dotnet build",
         "Wait for SQL Server readiness",
         "Run integration tests",
         "Validate Seeder",
@@ -721,6 +721,29 @@ if (-not $integrationMatch.Success) {
             $errors += "CI workflow integration lifecycle step out of sequence: '$token' appeared before the previous required step."
         } else {
             $lastIndex = $currentIndex
+        }
+    }
+}
+
+$compileMatch = [regex]::Match(
+    $ciContent,
+    '(?ms)^ {2}compile:\s*\r?\n(?<body>.*?)(?=^ {2}\S|\z)')
+if (-not $compileMatch.Success) {
+    $errors += 'CI workflow must define one shared compile job for reusable test artifacts.'
+} else {
+    $compileBody = $compileMatch.Groups['body'].Value
+    foreach ($token in @(
+        'dotnet restore tests/RoadGuardSystem.UnitTests',
+        'dotnet restore tests/RoadGuardSystem.ApiTests',
+        'dotnet restore tests/RoadGuardSystem.IntegrationTests',
+        'dotnet build tests/RoadGuardSystem.UnitTests',
+        'dotnet build tests/RoadGuardSystem.ApiTests',
+        'dotnet build tests/RoadGuardSystem.IntegrationTests',
+        'dotnet-build-output.tar.gz',
+        'actions/upload-artifact@v4'
+    )) {
+        if ($compileBody -notmatch [regex]::Escape($token)) {
+            $errors += "Shared compile job is missing required token: '$token'."
         }
     }
 }
@@ -746,6 +769,12 @@ foreach ($spec in @(
         $job -notmatch [regex]::Escape($spec.Verifier) -or
         $job -notmatch "needs\.$($spec.Matrix)\.result.*success") {
         $errors += "The $($spec.Check) check must always require successful lanes and reconcile executed identities."
+    }
+}
+foreach ($jobName in @('unit', 'api_lane', 'integration_lane')) {
+    $jobBody = [regex]::Match($ciContent, "(?ms)^ {2}${jobName}:\s*\r?\n(?<body>.*?)(?=^ {2}\S|\z)").Groups['body'].Value
+    if ($jobBody -notmatch '(?m)^ {4}needs:\s*\[compile\]\s*$') {
+        $errors += "Job '$jobName' must depend on the shared compile job."
     }
 }
 if ($ciContent -notmatch 'group:\s*\$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}' -or

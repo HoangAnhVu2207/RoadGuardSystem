@@ -1903,7 +1903,6 @@
         "RoadGuardSystem.ApiTests.Inspections.MobileTaskListsHttpTests",
         "RoadGuardSystem.ApiTests.Offline.OfflineOperationBindingTests",
         "RoadGuardSystem.ApiTests.Repairs.AssignSourceResponsibilityHttpTests",
-        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests",
         "RoadGuardSystem.ApiTests.Repairs.H4RepairLifecycleHttpAdmissionTests",
         "RoadGuardSystem.ApiTests.Repairs.H4RepairProducerHttpAdmissionTests",
         "RoadGuardSystem.ApiTests.Repairs.H4RepairSafetyHttpAdmissionTests",
@@ -1947,8 +1946,6 @@
         "RoadGuardSystem.ApiTests.Repairs.AssignSourceResponsibilityHttpTests.ReporterAndSurveyAssignmentsPreserveOriginAfterAcceptedTransfer(surveySource: False)",
         "RoadGuardSystem.ApiTests.Repairs.AssignSourceResponsibilityHttpTests.ReporterAndSurveyAssignmentsPreserveOriginAfterAcceptedTransfer(surveySource: True)",
         "RoadGuardSystem.ApiTests.Repairs.AssignSourceResponsibilityHttpTests.SwaggerDocumentsMeasurementCodesAndAssignmentDiscoveryFields",
-        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.CrewReviewReasonSwaggerIsNullableAndExistingDtoDefaultsRemainCompatible",
-        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.PopulatedCollectionsFollowActualNormalProposalApprovalAssignmentAndCurrentAuthority",
         "RoadGuardSystem.ApiTests.Repairs.H4RepairLifecycleHttpAdmissionTests.LifecycleCookieMutationRequiresCsrf",
         "RoadGuardSystem.ApiTests.Repairs.H4RepairLifecycleHttpAdmissionTests.LifecycleRoutesRequireBearerPreconditionsBeforeMutation(action: \"cancellations\")",
         "RoadGuardSystem.ApiTests.Repairs.H4RepairLifecycleHttpAdmissionTests.LifecycleRoutesRequireBearerPreconditionsBeforeMutation(action: \"normal-successors\")",
@@ -2018,14 +2015,6 @@
         "RoadGuardSystem.ApiTests.Repairs.FormalScopeAndTimelineHttpTests.ProjectTimelineUsesStoredActorsAndStableSourceTieWithoutPrivatePayloads",
         "RoadGuardSystem.ApiTests.Reporting.RealApprovedTrainingExportHttpTests.RealApprovedSnapshotExportsEditedAnnotationAndFrozenProvenanceWithCurrentAuthority(originals: False)",
         "RoadGuardSystem.ApiTests.Reporting.RealApprovedTrainingExportHttpTests.RealApprovedSnapshotExportsEditedAnnotationAndFrozenProvenanceWithCurrentAuthority(originals: True)",
-        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.SignedOfflineEvidenceReviewRequiresExplicitBasisAndNormalSupervisorFinal(handover: False)",
-        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.SignedOfflineEvidenceReviewRequiresExplicitBasisAndNormalSupervisorFinal(handover: True)",
-        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.IncompleteOfflineAfterEvidenceCannotUseBusinessAcceptance(invalidAfter: \"BEFORE_CLAIMED_FINISH\")",
-        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.IncompleteOfflineAfterEvidenceCannotUseBusinessAcceptance(invalidAfter: \"MISSING_AFTER\")",
-        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.IncompleteOfflineAfterEvidenceCannotUseBusinessAcceptance(invalidAfter: \"NOT_VERIFIED\")",
-        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.AnchoredOfflineEstimateNeverReplacesExplicitReviewOrSupervisorFinal(handover: False)",
-        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.AnchoredOfflineEstimateNeverReplacesExplicitReviewOrSupervisorFinal(handover: True)",
-        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.UnavailableContinuityDoesNotBlockNormalEvidenceReview"
       ]
     },
     {
@@ -2057,7 +2046,8 @@
         "RoadGuardSystem.ApiTests.Inspections.FieldEvidenceLocationHttpTests",
         "RoadGuardSystem.ApiTests.Inspections.FieldWebReadHttpTests",
         "RoadGuardSystem.ApiTests.Inspections.FieldDueAtHttpTests",
-        "RoadGuardSystem.ApiTests.Offline.OfflineTimeAnchorHttpTests"
+        "RoadGuardSystem.ApiTests.Offline.OfflineTimeAnchorHttpTests",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests",
       ],
       "expectedNames": [
         "RoadGuardSystem.ApiTests.Exports.Anh02ExportHttpTests.Actual_reporting_admission_protected_artifact_replay_expiry_and_revocation",
@@ -2143,7 +2133,17 @@
         "RoadGuardSystem.ApiTests.Inspections.FieldWebReadHttpTests.PersistedCodesCurrentStatusesAndFilteredPagesMatchCrewWithoutChangingReceipts",
         "RoadGuardSystem.ApiTests.Inspections.FieldDueAtHttpTests.ProducersPreserveTheirExistingDueAtRulesAndUtcInstants(mode: \"NORMAL\")",
         "RoadGuardSystem.ApiTests.Inspections.FieldDueAtHttpTests.ProducersPreserveTheirExistingDueAtRulesAndUtcInstants(mode: \"FAST_TRACK\")",
-        "RoadGuardSystem.ApiTests.Offline.OfflineTimeAnchorHttpTests.ServerAnchorsAreOwnedIdempotentReadOnlyOnGetAndRevokedWithDevice"
+        "RoadGuardSystem.ApiTests.Offline.OfflineTimeAnchorHttpTests.ServerAnchorsAreOwnedIdempotentReadOnlyOnGetAndRevokedWithDevice",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.CrewReviewReasonSwaggerIsNullableAndExistingDtoDefaultsRemainCompatible",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.PopulatedCollectionsFollowActualNormalProposalApprovalAssignmentAndCurrentAuthority",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.SignedOfflineEvidenceReviewRequiresExplicitBasisAndNormalSupervisorFinal(handover: False)",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.SignedOfflineEvidenceReviewRequiresExplicitBasisAndNormalSupervisorFinal(handover: True)",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.IncompleteOfflineAfterEvidenceCannotUseBusinessAcceptance(invalidAfter: \"BEFORE_CLAIMED_FINISH\")",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.IncompleteOfflineAfterEvidenceCannotUseBusinessAcceptance(invalidAfter: \"MISSING_AFTER\")",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.IncompleteOfflineAfterEvidenceCannotUseBusinessAcceptance(invalidAfter: \"NOT_VERIFIED\")",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.AnchoredOfflineEstimateNeverReplacesExplicitReviewOrSupervisorFinal(handover: False)",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.AnchoredOfflineEstimateNeverReplacesExplicitReviewOrSupervisorFinal(handover: True)",
+        "RoadGuardSystem.ApiTests.Repairs.CloseoutNormalJourneyHttpTests.UnavailableContinuityDoesNotBlockNormalEvidenceReview"
       ]
     }
   ]

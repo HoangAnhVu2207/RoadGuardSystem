@@ -162,7 +162,7 @@ public sealed class ReportDuplicateReviewHttpTests(AuthenticationSqlServerFixtur
         {
             var migrator = schema.GetService<IMigrator>();
             await migrator.MigrateAsync(previous);
-            Assert.Single(await schema.Database.GetPendingMigrationsAsync());
+            Assert.Equal(5, (await schema.Database.GetPendingMigrationsAsync()).Count());
             await migrator.MigrateAsync();
             Assert.False(schema.Database.HasPendingModelChanges());
         }
@@ -212,7 +212,12 @@ public sealed class ReportDuplicateReviewHttpTests(AuthenticationSqlServerFixtur
         {
             var migration = schema.GetService<IMigrator>();
             Assert.Equal(53292, (await Assert.ThrowsAsync<SqlException>(() => migration.MigrateAsync(previous))).Number);
-            Assert.Empty(await schema.Database.GetPendingMigrationsAsync());
+            Assert.Equal(new[] {
+                "20261221104508_FieldPolicyPointAuthority",
+                "20261221111823_FieldPolicyNormalSourceReuse",
+                "20261221113632_OfflineFieldPolicyPointBindings",
+                "20261221133422_NormalRepairLots"
+            }, await schema.Database.GetPendingMigrationsAsync());
         }
 
         async Task Enqueue()

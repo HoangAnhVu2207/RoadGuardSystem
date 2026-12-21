@@ -67,6 +67,12 @@
     "dbo.FieldInspectionTaskEvents",
     "dbo.FieldInspectionTasks",
     "dbo.FieldPointGrantCapabilities",
+    "dbo.FieldPolicyNormalPlanSources",
+    "dbo.FieldPolicyNormalReferrals",
+    "dbo.FieldPolicyPointEntries",
+    "dbo.FieldPolicyPointExecutions",
+    "dbo.FieldPolicySetRevisions",
+    "dbo.FieldPolicyTaskIntents",
     "dbo.FieldRepairPointEntries",
     "dbo.FieldRepairPointEvidence",
     "dbo.FieldRepairPointReceipts",
@@ -101,6 +107,8 @@
     "dbo.NormalGroupDispatchIntents",
     "dbo.NormalGroupDispatchSteps",
     "dbo.NormalGroupingContexts",
+    "dbo.NormalRepairLotMembers",
+    "dbo.NormalRepairLots",
     "dbo.NotificationSupervisorAudits",
     "dbo.NotificationSupervisorGenerations",
     "dbo.NotificationSupervisorHeads",
@@ -263,9 +271,13 @@
     "20261219231605_FieldPointIncidentDispositions",
     "20261220000320_OfflineFieldPointBindings",
     "20261220112707_DefectGroupMeasurementBatch",
-    "20261220191419_ReportDuplicateReview"
+    "20261220191419_ReportDuplicateReview",
+    "20261221104508_FieldPolicyPointAuthority",
+    "20261221111823_FieldPolicyNormalSourceReuse",
+    "20261221113632_OfflineFieldPolicyPointBindings",
+    "20261221133422_NormalRepairLots"
   ],
-  "Signature": "7922E0D3446C4ED8DB97728E2821F03C88A907A7231C683F24D3C0F7BCAA63A0",
+  "Signature": "1AAC5796E33974B96861282854DF3C90AB92F0541487DC616A840076B258C7B2",
   "Classifications": [
     {
       "Table": "dbo.AIDetections",
@@ -460,6 +472,12 @@
       "Evidence": "SandboxSyntheticSeedTests"
     },
     {
+      "Table": "dbo.CaseRoutingEvents",
+      "Category": "NOT_COVERED",
+      "Reason": "Supervisor intake routing decisions require explicit case evidence and source-backed attestation. The sandbox seed does not make or inherit those decisions.",
+      "Evidence": "planning/development/REPORTER-ROUTING-MAP.md; RoadGuardSystem.Repositories/Implementations/Cases/RoutingMapRepository.Decisions.cs"
+    },
+    {
       "Table": "dbo.CauseCategories",
       "Category": "NOT_COVERED",
       "Reason": "No fabricated business state; requires producer-backed scenario",
@@ -514,6 +532,24 @@
       "Evidence": "SandboxSyntheticSeedTests"
     },
     {
+      "Table": "dbo.DefectGroupHistory",
+      "Category": "NOT_COVERED",
+      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
+    },
+    {
+      "Table": "dbo.DefectGroupMembers",
+      "Category": "NOT_COVERED",
+      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
+    },
+    {
+      "Table": "dbo.DefectGroups",
+      "Category": "NOT_COVERED",
+      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
+    },
+    {
       "Table": "dbo.DefectSourceLinks",
       "Category": "NOT_COVERED",
       "Reason": "No fabricated business state; requires producer-backed scenario",
@@ -554,6 +590,30 @@
       "Category": "SEEDED",
       "Reason": "Core synthetic bootstrap",
       "Evidence": "SandboxSyntheticSeedTests"
+    },
+    {
+      "Table": "dbo.FieldDiscoveries",
+      "Category": "NOT_COVERED",
+      "Reason": "Crew field discoveries and delegated grants are created through current guarded workflows, not the generic sandbox bootstrap.",
+      "Evidence": "20261206200357_CrewFieldDiscovery; FieldDiscoveryRepository; FIELD-DISCOVERY-FAST-TRACK-20261207.md"
+    },
+    {
+      "Table": "dbo.FieldDiscoveryEntries",
+      "Category": "NOT_COVERED",
+      "Reason": "Crew field discoveries and delegated grants are created through current guarded workflows, not the generic sandbox bootstrap.",
+      "Evidence": "20261206200357_CrewFieldDiscovery; FieldDiscoveryRepository; FIELD-DISCOVERY-FAST-TRACK-20261207.md"
+    },
+    {
+      "Table": "dbo.FieldDiscoveryEvidence",
+      "Category": "NOT_COVERED",
+      "Reason": "Crew field discoveries and delegated grants are created through current guarded workflows, not the generic sandbox bootstrap.",
+      "Evidence": "20261206200357_CrewFieldDiscovery; FieldDiscoveryRepository; FIELD-DISCOVERY-FAST-TRACK-20261207.md"
+    },
+    {
+      "Table": "dbo.FieldDiscoveryGrants",
+      "Category": "NOT_COVERED",
+      "Reason": "Crew field discoveries and delegated grants are created through current guarded workflows, not the generic sandbox bootstrap.",
+      "Evidence": "20261206200357_CrewFieldDiscovery; FieldDiscoveryRepository; FIELD-DISCOVERY-FAST-TRACK-20261207.md"
     },
     {
       "Table": "dbo.FieldInspectionAssignments",
@@ -614,6 +674,72 @@
       "Category": "NOT_COVERED",
       "Reason": "No fabricated business state; requires producer-backed scenario",
       "Evidence": "SandboxSyntheticSeedTests"
+    },
+    {
+      "Table": "dbo.FieldPointGrantCapabilities",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    },
+    {
+      "Table": "dbo.FieldPolicyNormalPlanSources",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves current policy/lot operational rows empty; valid producer-backed source, approval, version and authorization are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicyPoints.cs"
+    },
+    {
+      "Table": "dbo.FieldPolicyNormalReferrals",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves current policy/lot operational rows empty; valid producer-backed source, approval, version and authorization are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicyPoints.cs"
+    },
+    {
+      "Table": "dbo.FieldPolicyPointEntries",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves current policy/lot operational rows empty; valid producer-backed source, approval, version and authorization are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicyPoints.cs"
+    },
+    {
+      "Table": "dbo.FieldPolicyPointExecutions",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves current policy/lot operational rows empty; valid producer-backed source, approval, version and authorization are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicyPoints.cs"
+    },
+    {
+      "Table": "dbo.FieldPolicySetRevisions",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves current policy/lot operational rows empty; valid producer-backed source, approval, version and authorization are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicyPoints.cs"
+    },
+    {
+      "Table": "dbo.FieldPolicyTaskIntents",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves current policy/lot operational rows empty; valid producer-backed source, approval, version and authorization are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicyPoints.cs"
+    },
+    {
+      "Table": "dbo.FieldRepairPointEntries",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    },
+    {
+      "Table": "dbo.FieldRepairPointEvidence",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    },
+    {
+      "Table": "dbo.FieldRepairPointReceipts",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
+    },
+    {
+      "Table": "dbo.FieldRepairPoints",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
     },
     {
       "Table": "dbo.FieldTaskStartOrigins",
@@ -742,6 +868,18 @@
       "Evidence": "SandboxSyntheticSeedTests"
     },
     {
+      "Table": "dbo.MeasurementBatchItems",
+      "Category": "NOT_COVERED",
+      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
+    },
+    {
+      "Table": "dbo.MeasurementBatches",
+      "Category": "NOT_COVERED",
+      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
+    },
+    {
       "Table": "dbo.MeasurementValidationSamples",
       "Category": "NOT_COVERED",
       "Reason": "No fabricated business state; requires producer-backed scenario",
@@ -752,6 +890,66 @@
       "Category": "NOT_COVERED",
       "Reason": "No fabricated business state; requires producer-backed scenario",
       "Evidence": "SandboxSyntheticSeedTests"
+    },
+    {
+      "Table": "dbo.NormalDispatchGroupMembers",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    },
+    {
+      "Table": "dbo.NormalDispatchGroups",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    },
+    {
+      "Table": "dbo.NormalGroupDispatchIntents",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    },
+    {
+      "Table": "dbo.NormalGroupDispatchSteps",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    },
+    {
+      "Table": "dbo.NormalGroupingContexts",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
+    },
+    {
+      "Table": "dbo.NormalRepairLotMembers",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves current policy/lot operational rows empty; valid producer-backed source, approval, version and authorization are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicyPoints.cs"
+    },
+    {
+      "Table": "dbo.NormalRepairLots",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed intentionally leaves current policy/lot operational rows empty; valid producer-backed source, approval, version and authorization are required.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicyPoints.cs"
+    },
+    {
+      "Table": "dbo.NotificationSupervisorAudits",
+      "Category": "TEST_ONLY",
+      "Reason": "Approved notification-only assignment; populated by demo PUT and genuine producer acceptance, never synthetic Supervisor approval.",
+      "Evidence": "NotificationSupervisorConcurrencySqlTests; NotificationSupervisorHttpTests; OWNER_B2_EXACT_CONTRACT_APPROVED"
+    },
+    {
+      "Table": "dbo.NotificationSupervisorGenerations",
+      "Category": "TEST_ONLY",
+      "Reason": "Approved notification-only assignment; populated by demo PUT and genuine producer acceptance, never synthetic Supervisor approval.",
+      "Evidence": "NotificationSupervisorConcurrencySqlTests; NotificationSupervisorHttpTests; OWNER_B2_EXACT_CONTRACT_APPROVED"
+    },
+    {
+      "Table": "dbo.NotificationSupervisorHeads",
+      "Category": "TEST_ONLY",
+      "Reason": "Approved notification-only assignment; populated by demo PUT and genuine producer acceptance, never synthetic Supervisor approval.",
+      "Evidence": "NotificationSupervisorConcurrencySqlTests; NotificationSupervisorHttpTests; OWNER_B2_EXACT_CONTRACT_APPROVED"
     },
     {
       "Table": "dbo.Notifications",
@@ -922,6 +1120,12 @@
       "Evidence": "SandboxSyntheticSeedTests"
     },
     {
+      "Table": "dbo.PublicPublications",
+      "Category": "TEST_ONLY",
+      "Reason": "Strict C1 publication requires genuine verified Defect/Case/evidence; no automatic public demo seed.",
+      "Evidence": "PublicPublicationSqlTests; C1_DATA_POLICY_APPROVED"
+    },
+    {
       "Table": "dbo.QualityChecks",
       "Category": "NOT_COVERED",
       "Reason": "No fabricated business state; requires producer-backed scenario",
@@ -1054,6 +1258,18 @@
       "Evidence": "SandboxSyntheticSeedTests"
     },
     {
+      "Table": "dbo.RepairLateClaimEntries",
+      "Category": "NOT_COVERED",
+      "Reason": "Late declarations and result dispositions require retained signed failures and guarded Crew/PM workflows; generic seed must not fabricate them.",
+      "Evidence": "20261207025648_RepairLateClaims; RepairLateClaimRepository; FT-LATE-CLAIM-REVIEW.md"
+    },
+    {
+      "Table": "dbo.RepairLateClaims",
+      "Category": "NOT_COVERED",
+      "Reason": "Late declarations and result dispositions require retained signed failures and guarded Crew/PM workflows; generic seed must not fabricate them.",
+      "Evidence": "20261207025648_RepairLateClaims; RepairLateClaimRepository; FT-LATE-CLAIM-REVIEW.md"
+    },
+    {
       "Table": "dbo.RepairMeasurementAssessments",
       "Category": "NOT_COVERED",
       "Reason": "No fabricated business state; requires producer-backed scenario",
@@ -1160,6 +1376,24 @@
       "Category": "NOT_COVERED",
       "Reason": "No fabricated business state; requires producer-backed scenario",
       "Evidence": "SandboxSyntheticSeedTests"
+    },
+    {
+      "Table": "dbo.ReportDuplicateScanWork",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed preserves an empty operational suggestion queue. Only committed Reporter and Case transitions may schedule real scans; no duplicate decision is fabricated.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateScanEnqueuer.cs; RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateReviewRepository.cs"
+    },
+    {
+      "Table": "dbo.ReportDuplicateSuggestions",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed preserves an empty operational suggestion queue. Only committed Reporter and Case transitions may schedule real scans; no duplicate decision is fabricated.",
+      "Evidence": "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateScanEnqueuer.cs; RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateReviewRepository.cs"
+    },
+    {
+      "Table": "dbo.ReportMatchingLocations",
+      "Category": "NOT_COVERED",
+      "Reason": "No automatic representative position or backfill. Requires an explicit authorized PM matching confirmation.",
+      "Evidence": "ReportMatchingLocationService.ConfirmAsync; owner-web-b-decisions-20261125.md"
     },
     {
       "Table": "dbo.ReportOriginalEvidence",
@@ -1342,6 +1576,12 @@
       "Evidence": "SandboxSyntheticSeedTests"
     },
     {
+      "Table": "dbo.SurveyPlanOccurrences",
+      "Category": "NOT_COVERED",
+      "Reason": "Only explicit recurring warranty schedules create occurrences. Historical plans retain their original schedule.",
+      "Evidence": "SurveyWarrantyCalendar.Generate and SurveyWarrantyScheduleMigrationTests"
+    },
+    {
       "Table": "dbo.SurveyPlanPostponements",
       "Category": "NOT_COVERED",
       "Reason": "No fabricated business state; requires producer-backed scenario",
@@ -1448,186 +1688,6 @@
       "Category": "NOT_COVERED",
       "Reason": "No fabricated business state; requires producer-backed scenario",
       "Evidence": "SandboxSyntheticSeedTests"
-    },
-    {
-      "Table": "dbo.PublicPublications",
-      "Category": "TEST_ONLY",
-      "Reason": "Strict C1 publication requires genuine verified Defect/Case/evidence; no automatic public demo seed.",
-      "Evidence": "PublicPublicationSqlTests; C1_DATA_POLICY_APPROVED"
-    },
-    {
-      "Table": "dbo.NotificationSupervisorAudits",
-      "Category": "TEST_ONLY",
-      "Reason": "Approved notification-only assignment; populated by demo PUT and genuine producer acceptance, never synthetic Supervisor approval.",
-      "Evidence": "NotificationSupervisorConcurrencySqlTests; NotificationSupervisorHttpTests; OWNER_B2_EXACT_CONTRACT_APPROVED"
-    },
-    {
-      "Table": "dbo.NotificationSupervisorGenerations",
-      "Category": "TEST_ONLY",
-      "Reason": "Approved notification-only assignment; populated by demo PUT and genuine producer acceptance, never synthetic Supervisor approval.",
-      "Evidence": "NotificationSupervisorConcurrencySqlTests; NotificationSupervisorHttpTests; OWNER_B2_EXACT_CONTRACT_APPROVED"
-    },
-    {
-      "Table": "dbo.NotificationSupervisorHeads",
-      "Category": "TEST_ONLY",
-      "Reason": "Approved notification-only assignment; populated by demo PUT and genuine producer acceptance, never synthetic Supervisor approval.",
-      "Evidence": "NotificationSupervisorConcurrencySqlTests; NotificationSupervisorHttpTests; OWNER_B2_EXACT_CONTRACT_APPROVED"
-    },
-    {
-      "Table": "dbo.ReportMatchingLocations",
-      "Category": "NOT_COVERED",
-      "Reason": "No automatic representative position or backfill. Requires an explicit authorized PM matching confirmation.",
-      "Evidence": "ReportMatchingLocationService.ConfirmAsync; owner-web-b-decisions-20261125.md"
-    },
-    {
-      "Table": "dbo.CaseRoutingEvents",
-      "Category": "NOT_COVERED",
-      "Reason": "Supervisor intake routing decisions require explicit case evidence and source-backed attestation. The sandbox seed does not make or inherit those decisions.",
-      "Evidence": "planning/development/REPORTER-ROUTING-MAP.md; RoadGuardSystem.Repositories/Implementations/Cases/RoutingMapRepository.Decisions.cs"
-    },
-    {
-      "Table": "dbo.SurveyPlanOccurrences",
-      "Category": "NOT_COVERED",
-      "Reason": "Only explicit recurring warranty schedules create occurrences. Historical plans retain their original schedule.",
-      "Evidence": "SurveyWarrantyCalendar.Generate and SurveyWarrantyScheduleMigrationTests"
-    },
-    {
-      "Table": "dbo.FieldDiscoveries",
-      "Category": "NOT_COVERED",
-      "Reason": "Crew field discoveries and delegated grants are created through current guarded workflows, not the generic sandbox bootstrap.",
-      "Evidence": "20261206200357_CrewFieldDiscovery; FieldDiscoveryRepository; FIELD-DISCOVERY-FAST-TRACK-20261207.md"
-    },
-    {
-      "Table": "dbo.FieldDiscoveryEntries",
-      "Category": "NOT_COVERED",
-      "Reason": "Crew field discoveries and delegated grants are created through current guarded workflows, not the generic sandbox bootstrap.",
-      "Evidence": "20261206200357_CrewFieldDiscovery; FieldDiscoveryRepository; FIELD-DISCOVERY-FAST-TRACK-20261207.md"
-    },
-    {
-      "Table": "dbo.FieldDiscoveryEvidence",
-      "Category": "NOT_COVERED",
-      "Reason": "Crew field discoveries and delegated grants are created through current guarded workflows, not the generic sandbox bootstrap.",
-      "Evidence": "20261206200357_CrewFieldDiscovery; FieldDiscoveryRepository; FIELD-DISCOVERY-FAST-TRACK-20261207.md"
-    },
-    {
-      "Table": "dbo.FieldDiscoveryGrants",
-      "Category": "NOT_COVERED",
-      "Reason": "Crew field discoveries and delegated grants are created through current guarded workflows, not the generic sandbox bootstrap.",
-      "Evidence": "20261206200357_CrewFieldDiscovery; FieldDiscoveryRepository; FIELD-DISCOVERY-FAST-TRACK-20261207.md"
-    },
-    {
-      "Table": "dbo.RepairLateClaims",
-      "Category": "NOT_COVERED",
-      "Reason": "Late declarations and result dispositions require retained signed failures and guarded Crew/PM workflows; generic seed must not fabricate them.",
-      "Evidence": "20261207025648_RepairLateClaims; RepairLateClaimRepository; FT-LATE-CLAIM-REVIEW.md"
-    },
-    {
-      "Table": "dbo.RepairLateClaimEntries",
-      "Category": "NOT_COVERED",
-      "Reason": "Late declarations and result dispositions require retained signed failures and guarded Crew/PM workflows; generic seed must not fabricate them.",
-      "Evidence": "20261207025648_RepairLateClaims; RepairLateClaimRepository; FT-LATE-CLAIM-REVIEW.md"
-    },
-    {
-      "Table": "dbo.FieldPointGrantCapabilities",
-      "Category": "NOT_COVERED",
-      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
-    },
-    {
-      "Table": "dbo.FieldRepairPointEntries",
-      "Category": "NOT_COVERED",
-      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
-    },
-    {
-      "Table": "dbo.FieldRepairPointEvidence",
-      "Category": "NOT_COVERED",
-      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
-    },
-    {
-      "Table": "dbo.FieldRepairPointReceipts",
-      "Category": "NOT_COVERED",
-      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
-    },
-    {
-      "Table": "dbo.FieldRepairPoints",
-      "Category": "NOT_COVERED",
-      "Reason": "Generic seed intentionally leaves point capability/execution/evidence/receipt rows empty; actual current actor, assignment, original window, private VERIFIED evidence and durable command receipts are required.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.Points.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointGrants.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointExecution.cs; RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PointOfflineApply.cs"
-    },
-    {
-      "Table": "dbo.NormalDispatchGroupMembers",
-      "Category": "NOT_COVERED",
-      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
-    },
-    {
-      "Table": "dbo.NormalDispatchGroups",
-      "Category": "NOT_COVERED",
-      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
-    },
-    {
-      "Table": "dbo.NormalGroupDispatchIntents",
-      "Category": "NOT_COVERED",
-      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
-    },
-    {
-      "Table": "dbo.NormalGroupDispatchSteps",
-      "Category": "NOT_COVERED",
-      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
-    },
-    {
-      "Table": "dbo.NormalGroupingContexts",
-      "Category": "NOT_COVERED",
-      "Reason": "Generic seed intentionally leaves coordination/reservation/dispatch rows empty; accepted real FIELD source, approved NORMAL plans, current versions and atomic native assignments are required.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Groups.cs; RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Dispatch.cs"
-    },
-    {
-      "Table": "dbo.DefectGroupHistory",
-      "Category": "NOT_COVERED",
-      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
-    },
-    {
-      "Table": "dbo.DefectGroupMembers",
-      "Category": "NOT_COVERED",
-      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
-    },
-    {
-      "Table": "dbo.DefectGroups",
-      "Category": "NOT_COVERED",
-      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
-    },
-    {
-      "Table": "dbo.MeasurementBatchItems",
-      "Category": "NOT_COVERED",
-      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
-    },
-    {
-      "Table": "dbo.MeasurementBatches",
-      "Category": "NOT_COVERED",
-      "Reason": "Operational grouping, immutable measurement batch and audit rows remain empty in generic sandbox seed; current PM, Defect/source versions and Crew authority are required. No synthetic execution, signed admission, VERIFIED evidence or historical rows are inserted for coverage.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Inspections/DefectGroupRepository.cs; RoadGuardSystem.Repositories/Configurations/DefectGroupConfiguration.cs; tests/RoadGuardSystem.ApiTests/Inspections/DefectGroupHttpTests.Journeys.cs"
-    },
-    {
-      "Table": "dbo.ReportDuplicateScanWork",
-      "Category": "NOT_COVERED",
-      "Reason": "Generic seed preserves an empty operational suggestion queue. Only committed Reporter and Case transitions may schedule real scans; no duplicate decision is fabricated.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateScanEnqueuer.cs; RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateReviewRepository.cs"
-    },
-    {
-      "Table": "dbo.ReportDuplicateSuggestions",
-      "Category": "NOT_COVERED",
-      "Reason": "Generic seed preserves an empty operational suggestion queue. Only committed Reporter and Case transitions may schedule real scans; no duplicate decision is fabricated.",
-      "Evidence": "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateScanEnqueuer.cs; RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateReviewRepository.cs"
     }
   ]
 }

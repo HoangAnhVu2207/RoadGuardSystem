@@ -87,41 +87,41 @@ public sealed partial class NormalDispatchRepository
 
     private async Task<Saved> CreateCore(Guid actor, UserRoleCode role, Guid project, NormalGroupCreateInput input, CancellationToken ct, bool fromLot = false)
     {
-            if (string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 200 || input.Members is null ||
-                input.Members.Length is < 2 or > 100 || input.Members.Any(x => x is null) ||
-                input.Members.Select(x => x.ItemId).Distinct().Count() != input.Members.Length)
-                Reject(400, "validation_error");
-            // Stable item order serializes competing selections before checking filtered unique reservations.
-            foreach (var selection in input.Members.OrderBy(x => x.ItemId))
-            {
-                if (!fromLot && await IsLotItem(selection.ItemId, ct)) Reject(409, "normal_lot_reserved");
-                var context = await db.Set<NormalGroupingContext>().AsNoTracking().SingleOrDefaultAsync(x =>
-                    x.Id == selection.ContextId && x.ItemId == selection.ItemId && x.ProjectId == project, ct);
-                if (context is null) Reject(409, "normal_group_context_changed");
-                var item = await Item(project, context.PackageId, selection.ItemId, ct);
-                if (ItemVersion(item) != selection.ItemVersion) Reject(409, "concurrency_conflict");
-            }
-            var candidates = await Candidates(project, ct);
-            var selected = new List<NormalGroupCandidateFact>();
-            foreach (var selection in input.Members)
-            {
-                var fact = candidates.SingleOrDefault(x => x.ItemId == selection.ItemId);
-                if (fact?.Context?.Id != selection.ContextId || fact.ItemVersion != selection.ItemVersion)
-                    Reject(409, "normal_group_context_changed");
-                selected.Add(fact);
-            }
-            if (selected.Select(x => x.Grouping.DefectId).Distinct().Count() != selected.Count)
-                Reject(409, "normal_group_duplicate_defect_scope");
-            var suggestion = RepairGrouping.Suggest(selected.Select(x => x.Grouping));
-            if (suggestion.Exclusions.Count != 0 || suggestion.Suggestions.Count != 1 ||
-                suggestion.Suggestions[0].Members.Count != selected.Count) Reject(409, "normal_group_incompatible_members");
-            var groupId = NormalDispatchGroup.Create(Guid.NewGuid(), project, input.Name.Trim(), actor, clock.GetUtcNow());
-            db.Add(groupId);
-            db.AddRange(selected.Select(x => NormalDispatchGroupMember.Capture(groupId, x.Context!)));
-            Audit(actor, "normal_group_created", groupId.Id, new { groupId.Id, input.Members }, "Selected NORMAL coordination scope");
-            await db.SaveChangesAsync(ct);
-            var view = await View(actor, role, groupId, ct);
-            return new Saved(groupId.Id, 201, view, view.Version);
+        if (string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 200 || input.Members is null ||
+            input.Members.Length is < 2 or > 100 || input.Members.Any(x => x is null) ||
+            input.Members.Select(x => x.ItemId).Distinct().Count() != input.Members.Length)
+            Reject(400, "validation_error");
+        // Stable item order serializes competing selections before checking filtered unique reservations.
+        foreach (var selection in input.Members.OrderBy(x => x.ItemId))
+        {
+            if (!fromLot && await IsLotItem(selection.ItemId, ct)) Reject(409, "normal_lot_reserved");
+            var context = await db.Set<NormalGroupingContext>().AsNoTracking().SingleOrDefaultAsync(x =>
+                x.Id == selection.ContextId && x.ItemId == selection.ItemId && x.ProjectId == project, ct);
+            if (context is null) Reject(409, "normal_group_context_changed");
+            var item = await Item(project, context.PackageId, selection.ItemId, ct);
+            if (ItemVersion(item) != selection.ItemVersion) Reject(409, "concurrency_conflict");
+        }
+        var candidates = await Candidates(project, ct);
+        var selected = new List<NormalGroupCandidateFact>();
+        foreach (var selection in input.Members)
+        {
+            var fact = candidates.SingleOrDefault(x => x.ItemId == selection.ItemId);
+            if (fact?.Context?.Id != selection.ContextId || fact.ItemVersion != selection.ItemVersion)
+                Reject(409, "normal_group_context_changed");
+            selected.Add(fact);
+        }
+        if (selected.Select(x => x.Grouping.DefectId).Distinct().Count() != selected.Count)
+            Reject(409, "normal_group_duplicate_defect_scope");
+        var suggestion = RepairGrouping.Suggest(selected.Select(x => x.Grouping));
+        if (suggestion.Exclusions.Count != 0 || suggestion.Suggestions.Count != 1 ||
+            suggestion.Suggestions[0].Members.Count != selected.Count) Reject(409, "normal_group_incompatible_members");
+        var groupId = NormalDispatchGroup.Create(Guid.NewGuid(), project, input.Name.Trim(), actor, clock.GetUtcNow());
+        db.Add(groupId);
+        db.AddRange(selected.Select(x => NormalDispatchGroupMember.Capture(groupId, x.Context!)));
+        Audit(actor, "normal_group_created", groupId.Id, new { groupId.Id, input.Members }, "Selected NORMAL coordination scope");
+        await db.SaveChangesAsync(ct);
+        var view = await View(actor, role, groupId, ct);
+        return new Saved(groupId.Id, 201, view, view.Version);
     }
 
     public Task<RepairWorkflowResult> CloseAsync(Guid actor, UserRoleCode role, Guid project, Guid groupId,

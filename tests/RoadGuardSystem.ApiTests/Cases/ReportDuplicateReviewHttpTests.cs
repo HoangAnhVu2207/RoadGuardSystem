@@ -157,12 +157,13 @@ public sealed class ReportDuplicateReviewHttpTests(AuthenticationSqlServerFixtur
 
     private static async Task ExerciseLeaseAndMigration(AuthenticationSqlServerFixture isolated)
     {
+        const string target = "20261220191419_ReportDuplicateReview";
         const string previous = "20261220112707_DefectGroupMeasurementBatch";
         await using (var schema = isolated.CreateDbContext())
         {
             var migrator = schema.GetService<IMigrator>();
             await migrator.MigrateAsync(previous);
-            Assert.Single(await schema.Database.GetPendingMigrationsAsync());
+            Assert.Equal(target, (await schema.Database.GetPendingMigrationsAsync()).First());
             await migrator.MigrateAsync();
             Assert.False(schema.Database.HasPendingModelChanges());
         }
@@ -211,7 +212,10 @@ public sealed class ReportDuplicateReviewHttpTests(AuthenticationSqlServerFixtur
         await using (var schema = isolated.CreateDbContext())
         {
             var migration = schema.GetService<IMigrator>();
+            await migration.MigrateAsync(target);
             Assert.Equal(53292, (await Assert.ThrowsAsync<SqlException>(() => migration.MigrateAsync(previous))).Number);
+            Assert.Equal(target, (await schema.Database.GetAppliedMigrationsAsync()).Last());
+            await migration.MigrateAsync();
             Assert.Empty(await schema.Database.GetPendingMigrationsAsync());
         }
 

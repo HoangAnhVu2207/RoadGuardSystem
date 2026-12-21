@@ -19,41 +19,41 @@ public sealed partial class NormalDispatchRepository
 
     private async Task<Saved> DispatchCore(Guid actor, UserRoleCode role, Guid project, Guid groupId, NormalGroupDispatchInput input, string version, CancellationToken ct)
     {
-                var row = await Group(project, groupId, ct);
-                var view = await View(actor, role, row, ct);
-                if (view.Version != version) Reject(409, "concurrency_conflict");
-                if (row.State != "PLANNED") Reject(409, "invalid_state_transition");
-                if (input.CrewId == Guid.Empty || input.Members is null || input.Members.Length != view.Members.Length ||
-                    input.Members.Any(x => x is null) ||
-                    input.Members.Select(x => x.ItemId).Distinct().Count() != input.Members.Length ||
-                    input.Members.Any(x => x.Assignment?.Task is null || x.Assignment.Task.AssignedToUserId != input.CrewId ||
-                        x.Assignment.PolicyRevisionId != null)) Reject(400, "validation_error");
-                if (await db.Set<NormalGroupDispatchIntent>().AnyAsync(x => x.GroupId == groupId, ct))
-                    Reject(409, "normal_group_dispatch_already_created");
-                foreach (var selection in input.Members.OrderBy(x => x.ItemId))
-                {
-                    var member = view.Members.SingleOrDefault(x => x.ItemId == selection.ItemId);
-                    if (member is null || member.ItemVersion != selection.ItemVersion) Reject(409, "concurrency_conflict");
-                    var item = await Item(project, member.PackageId, member.ItemId, ct);
-                    if (ItemVersion(item) != selection.ItemVersion || item.State != RepairItemState.ReadyToAssign || item.Mode != RepairMode.Normal)
-                        Reject(409, "normal_group_member_changed");
-                }
-                var intent = new NormalGroupDispatchIntent(Guid.NewGuid(), groupId, project, actor, input.CrewId,
-                    clock.GetUtcNow(), JsonSerializer.Serialize(input, Json));
-                db.Add(intent);
-                var steps = input.Members.Select(x => NormalGroupDispatchStep.Pending(intent.Id, x.ItemId)).ToArray();
-                db.AddRange(steps);
-                await db.SaveChangesAsync(ct);
-                foreach (var selection in input.Members.OrderBy(x => x.ItemId))
-                {
-                    var member = view.Members.Single(x => x.ItemId == selection.ItemId);
-                    var effect = await assignments.AssignInTransactionAsync(new(actor, role, project, member.PackageId,
-                        member.ItemId, selection.Assignment, $"ng-{intent.Id:N}-{member.ItemId:N}", selection.ItemVersion), ct);
-                    if (effect.Status >= 400) Reject(effect.Status, effect.Code ?? "normal_group_assignment_denied");
-                    steps.Single(x => x.ItemId == member.ItemId).Observe(true, null, clock.GetUtcNow());
-                }
-                Audit(actor, "normal_group_dispatched", groupId, new { intent.Id, intent.CrewId, input.Members }, "Atomic native NORMAL assignments");
-                return new Saved(intent.Id, 201, new NormalGroupDispatchReceipt(intent.Id, groupId, "COMMITTED"), null);
+        var row = await Group(project, groupId, ct);
+        var view = await View(actor, role, row, ct);
+        if (view.Version != version) Reject(409, "concurrency_conflict");
+        if (row.State != "PLANNED") Reject(409, "invalid_state_transition");
+        if (input.CrewId == Guid.Empty || input.Members is null || input.Members.Length != view.Members.Length ||
+            input.Members.Any(x => x is null) ||
+            input.Members.Select(x => x.ItemId).Distinct().Count() != input.Members.Length ||
+            input.Members.Any(x => x.Assignment?.Task is null || x.Assignment.Task.AssignedToUserId != input.CrewId ||
+                x.Assignment.PolicyRevisionId != null)) Reject(400, "validation_error");
+        if (await db.Set<NormalGroupDispatchIntent>().AnyAsync(x => x.GroupId == groupId, ct))
+            Reject(409, "normal_group_dispatch_already_created");
+        foreach (var selection in input.Members.OrderBy(x => x.ItemId))
+        {
+            var member = view.Members.SingleOrDefault(x => x.ItemId == selection.ItemId);
+            if (member is null || member.ItemVersion != selection.ItemVersion) Reject(409, "concurrency_conflict");
+            var item = await Item(project, member.PackageId, member.ItemId, ct);
+            if (ItemVersion(item) != selection.ItemVersion || item.State != RepairItemState.ReadyToAssign || item.Mode != RepairMode.Normal)
+                Reject(409, "normal_group_member_changed");
+        }
+        var intent = new NormalGroupDispatchIntent(Guid.NewGuid(), groupId, project, actor, input.CrewId,
+            clock.GetUtcNow(), JsonSerializer.Serialize(input, Json));
+        db.Add(intent);
+        var steps = input.Members.Select(x => NormalGroupDispatchStep.Pending(intent.Id, x.ItemId)).ToArray();
+        db.AddRange(steps);
+        await db.SaveChangesAsync(ct);
+        foreach (var selection in input.Members.OrderBy(x => x.ItemId))
+        {
+            var member = view.Members.Single(x => x.ItemId == selection.ItemId);
+            var effect = await assignments.AssignInTransactionAsync(new(actor, role, project, member.PackageId,
+                member.ItemId, selection.Assignment, $"ng-{intent.Id:N}-{member.ItemId:N}", selection.ItemVersion), ct);
+            if (effect.Status >= 400) Reject(effect.Status, effect.Code ?? "normal_group_assignment_denied");
+            steps.Single(x => x.ItemId == member.ItemId).Observe(true, null, clock.GetUtcNow());
+        }
+        Audit(actor, "normal_group_dispatched", groupId, new { intent.Id, intent.CrewId, input.Members }, "Atomic native NORMAL assignments");
+        return new Saved(intent.Id, 201, new NormalGroupDispatchReceipt(intent.Id, groupId, "COMMITTED"), null);
     }
 
     private async Task<NormalGroupDispatchIntent> Intent(Guid project, Guid groupId, Guid intent, CancellationToken token)

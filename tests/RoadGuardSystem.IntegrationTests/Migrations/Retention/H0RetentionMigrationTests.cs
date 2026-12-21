@@ -62,7 +62,11 @@ public sealed class H0RetentionMigrationTests : IAsyncLifetime
             "20261219231605_FieldPointIncidentDispositions",
             "20261220000320_OfflineFieldPointBindings",
             "20261220112707_DefectGroupMeasurementBatch",
-            "20261220191419_ReportDuplicateReview"
+            "20261220191419_ReportDuplicateReview",
+            "20261221104508_FieldPolicyPointAuthority",
+            "20261221111823_FieldPolicyNormalSourceReuse",
+            "20261221113632_OfflineFieldPolicyPointBindings",
+            "20261221133422_NormalRepairLots"
         }, discovered);
         Assert.EndsWith("_BaselineCurrentSchema", discovered[0]);
         Assert.EndsWith("_AllowVerifiedDefectPostRepairTasks", discovered[1]);

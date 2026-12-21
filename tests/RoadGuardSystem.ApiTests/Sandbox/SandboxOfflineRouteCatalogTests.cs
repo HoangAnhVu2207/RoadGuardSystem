@@ -177,7 +177,23 @@ public sealed class SandboxOfflineRouteCatalogTests
             ("POST", "/api/v1/projects/{projectId}/normal-dispatch-groups"),
             ("POST", "/api/v1/projects/{projectId}/normal-dispatch-groups/{groupId}/closure"),
             ("POST", "/api/v1/projects/{projectId}/normal-dispatch-groups/{groupId}/dispatches"),
-            ("POST", "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/grouping-contexts")
+            ("POST", "/api/v1/projects/{projectId}/repair-packages/{packageId}/items/{itemId}/grouping-contexts"),
+            ("POST", "/api/v1/projects/{projectId}/field-policy-sets"),
+            ("GET", "/api/v1/projects/{projectId}/field-policy-sets"),
+            ("GET", "/api/v1/projects/{projectId}/field-policy-sets/{setId}"),
+            ("POST", "/api/v1/projects/{projectId}/field-policy-sets/{setId}/revocations"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/normal-referrals"),
+            ("POST", "/api/v1/projects/{projectId}/field-repair-points/{pointId}/measurement-reviews"),
+            ("GET", "/api/v1/projects/{projectId}/normal-repair-options"),
+            ("POST", "/api/v1/projects/{projectId}/normal-repair-lots/preview"),
+            ("POST", "/api/v1/projects/{projectId}/normal-repair-lots"),
+            ("GET", "/api/v1/projects/{projectId}/normal-repair-lots"),
+            ("GET", "/api/v1/projects/{projectId}/normal-repair-lots/{lotId}"),
+            ("POST", "/api/v1/projects/{projectId}/normal-repair-lots/{lotId}/revisions"),
+            ("POST", "/api/v1/projects/{projectId}/normal-repair-lots/{lotId}/approve"),
+            ("POST", "/api/v1/projects/{projectId}/normal-repair-lots/{lotId}/request-revision"),
+            ("POST", "/api/v1/projects/{projectId}/normal-repair-lots/{lotId}/dispatches"),
+            ("GET", "/api/v1/projects/{projectId}/measurement-batches/{batchId}/normal-reconciliation")
         };
         Assert.Empty(expected.Except(actual));
         Assert.Empty(additions.Except(actual));

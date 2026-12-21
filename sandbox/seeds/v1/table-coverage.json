@@ -67,6 +67,12 @@
     "dbo.FieldInspectionTaskEvents",
     "dbo.FieldInspectionTasks",
     "dbo.FieldPointGrantCapabilities",
+    "dbo.FieldPolicyNormalPlanSources",
+    "dbo.FieldPolicyNormalReferrals",
+    "dbo.FieldPolicyPointEntries",
+    "dbo.FieldPolicyPointExecutions",
+    "dbo.FieldPolicySetRevisions",
+    "dbo.FieldPolicyTaskIntents",
     "dbo.FieldRepairPointEntries",
     "dbo.FieldRepairPointEvidence",
     "dbo.FieldRepairPointReceipts",
@@ -101,6 +107,8 @@
     "dbo.NormalGroupDispatchIntents",
     "dbo.NormalGroupDispatchSteps",
     "dbo.NormalGroupingContexts",
+    "dbo.NormalRepairLotMembers",
+    "dbo.NormalRepairLots",
     "dbo.NotificationSupervisorAudits",
     "dbo.NotificationSupervisorGenerations",
     "dbo.NotificationSupervisorHeads",
@@ -263,9 +271,13 @@
     "20261219231605_FieldPointIncidentDispositions",
     "20261220000320_OfflineFieldPointBindings",
     "20261220112707_DefectGroupMeasurementBatch",
-    "20261220191419_ReportDuplicateReview"
+    "20261220191419_ReportDuplicateReview",
+    "20261221104508_FieldPolicyPointAuthority",
+    "20261221111823_FieldPolicyNormalSourceReuse",
+    "20261221113632_OfflineFieldPolicyPointBindings",
+    "20261221133422_NormalRepairLots"
   ],
-  "Signature": "7922E0D3446C4ED8DB97728E2821F03C88A907A7231C683F24D3C0F7BCAA63A0",
+  "Signature": "1AAC5796E33974B96861282854DF3C90AB92F0541487DC616A840076B258C7B2",
   "Classifications": [
     {
       "Table": "dbo.AIDetections",
@@ -1628,6 +1640,54 @@
       "Category": "NOT_COVERED",
       "Reason": "Generic seed preserves an empty operational suggestion queue. Only committed Reporter and Case transitions may schedule real scans; no duplicate decision is fabricated.",
       "Evidence": "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateScanEnqueuer.cs; RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateReviewRepository.cs"
+    },
+    {
+      "Table": "dbo.FieldPolicySetRevisions",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+      "Evidence": "RoadGuardSystem.Repositories/Migrations/20261221104508_FieldPolicyPointAuthority.cs"
+    },
+    {
+      "Table": "dbo.FieldPolicyPointExecutions",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+      "Evidence": "RoadGuardSystem.Repositories/Migrations/20261221104508_FieldPolicyPointAuthority.cs"
+    },
+    {
+      "Table": "dbo.FieldPolicyTaskIntents",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+      "Evidence": "RoadGuardSystem.Repositories/Migrations/20261221104508_FieldPolicyPointAuthority.cs"
+    },
+    {
+      "Table": "dbo.FieldPolicyPointEntries",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+      "Evidence": "RoadGuardSystem.Repositories/Migrations/20261221104508_FieldPolicyPointAuthority.cs"
+    },
+    {
+      "Table": "dbo.FieldPolicyNormalReferrals",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+      "Evidence": "RoadGuardSystem.Repositories/Migrations/20261221104508_FieldPolicyPointAuthority.cs"
+    },
+    {
+      "Table": "dbo.FieldPolicyNormalPlanSources",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+      "Evidence": "RoadGuardSystem.Repositories/Migrations/20261221111823_FieldPolicyNormalSourceReuse.cs"
+    },
+    {
+      "Table": "dbo.NormalRepairLots",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+      "Evidence": "RoadGuardSystem.Repositories/Migrations/20261221133422_NormalRepairLots.cs"
+    },
+    {
+      "Table": "dbo.NormalRepairLotMembers",
+      "Category": "NOT_COVERED",
+      "Reason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+      "Evidence": "RoadGuardSystem.Repositories/Migrations/20261221133422_NormalRepairLots.cs"
     }
   ]
 }

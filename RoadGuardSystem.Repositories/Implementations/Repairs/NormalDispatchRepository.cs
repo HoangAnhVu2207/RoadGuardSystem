@@ -96,58 +96,58 @@ public sealed partial class NormalDispatchRepository(RoadGuardDbContext db, Idem
 
     private async Task<Saved> ContextCore(Guid actor, Guid project, Guid packageId, Guid itemId, NormalGroupingContextInput input, string itemVersion, CancellationToken ct)
     {
-                var item = await Item(project, packageId, itemId, ct);
-                if (ItemVersion(item) != itemVersion) Reject(409, "concurrency_conflict");
-                if (item.Mode != RepairMode.Normal || item.State != RepairItemState.ReadyToAssign || item.ApprovedBy is null ||
-                    item.ApprovedPlanHash != item.ProposalPlanHash) Reject(409, "normal_approved_plan_required");
-                if (!Code(input.RoadPart) || !Code(input.MethodCode) || string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 1000)
-                    Reject(400, "validation_error");
-                if (await db.Set<NormalDispatchGroupMember>().AnyAsync(x => x.ItemId == itemId && x.ActiveReservation, ct)) Reject(409, "normal_item_reserved");
-                var previous = await db.Set<NormalGroupingContext>().Where(x => x.ItemId == itemId).OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
-                if (previous?.Id != input.ExpectedLatestContextId) Reject(409, "concurrency_conflict");
-                if (input.MeasuredSource is not null && (input.SourceSubmissionId != Guid.Empty || !string.IsNullOrEmpty(input.SourceHash)) ||
-                    input.MeasuredSource is null && input.SourceSubmissionId == Guid.Empty)
-                    Reject(400, "measurement_source_ambiguous");
-                var source = await (from submission in db.FieldInspectionSubmissions.AsNoTracking()
-                                    join task in db.FieldInspectionTasks.AsNoTracking() on submission.TaskId equals task.Id
-                                    where submission.Id == input.SourceSubmissionId && submission.ProjectId == project && task.ProjectId == project &&
-                                        task.DefectId == item.DefectId && submission.ContentHash == input.SourceHash && submission.Readiness == "READY" &&
-                                        db.FieldInspectionReviews.Any(review => review.SubmissionId == submission.Id && review.ProjectId == project &&
-                                            review.TaskId == task.Id && review.Decision == "CONFIRM")
-                                    select new GroupingMeasurementLocation(submission.PayloadJson, task.RoadSectionVersionId,
-                                        task.SegmentSetId, task.LayoutRevisionId, task.SlabId, task.CrsProfileRevisionId)).SingleOrDefaultAsync(ct);
-                if (input.MeasuredSource is { } measured)
-                {
-                    var accepted = await AcceptedPointMeasurementSource.ReadAsync(db, project, item.DefectId, measured, ct);
-                    if (accepted is null) Reject(409, "accepted_measurement_source_required");
-                    source = new(JsonSerializer.Serialize(new { accepted.Assessment.Facts.LocationProof }, Json),
-                        accepted.RouteVersionId, accepted.SegmentSetId, accepted.LayoutRevisionId, accepted.SlabId,
-                        accepted.CrsProfileRevisionId);
-                }
-                if (source is null) Reject(409, "accepted_measurement_source_required");
-                using var json = JsonDocument.Parse(source.PayloadJson);
-                decimal meters = 0;
-                if (!json.RootElement.TryGetProperty("locationProof", out var proof) || proof.ValueKind != JsonValueKind.Object ||
-                    !proof.TryGetProperty("observedRouteVersionId", out var route) || route.ValueKind != JsonValueKind.String ||
-                    !route.TryGetGuid(out var routeId) || routeId != source.RoadSectionVersionId ||
-                    !proof.TryGetProperty("observedChainageMeters", out var chainage) || chainage.ValueKind != JsonValueKind.Number || !chainage.TryGetDecimal(out meters) ||
-                    meters < 0 || decimal.Round(meters, 3) != meters) Reject(409, "normal_group_chainage_unavailable");
-                var obligation = await db.RepairObligations.AsNoTracking().Include(x => x.Scope).SingleAsync(x => x.Id == item.ObligationId, ct);
-                var frame = "h4-frame-v1:" + RoadCoverageResolver.Hash(new
-                {
-                    routeVersionId = source.RoadSectionVersionId,
-                    source.SegmentSetId,
-                    source.LayoutRevisionId,
-                    source.SlabId,
-                    crsProfileRevisionId = source.CrsProfileRevisionId
-                });
-                if (frame != obligation.Scope.LocationVersion) Reject(409, "normal_group_source_frame_mismatch");
-                if (meters < obligation.Scope.From || meters > obligation.Scope.To) Reject(409, "normal_group_chainage_scope_mismatch");
-                var context = new NormalGroupingContext(Guid.NewGuid(), project, packageId, itemId, item.DefectId,
-                    (previous?.Revision ?? 0) + 1, obligation.Scope.PhysicalRoadId, source.RoadSectionVersionId, input.MeasuredSource is null ? input.SourceSubmissionId : null,
-                    input.MeasuredSource?.ContentHash ?? input.SourceHash, meters, input.RoadPart, input.MethodCode, item.ApprovedPlanHash!, input.IsUrgent, actor, clock.GetUtcNow(), input.MeasuredSource?.Id, input.MeasuredSource?.Version);
-                db.Add(context); Audit(actor, "normal_group_context_declared", context.Id, context, input.Reason);
-                return new Saved(context.Id, 201, context, RoadCoverageResolver.Hash(context));
+        var item = await Item(project, packageId, itemId, ct);
+        if (ItemVersion(item) != itemVersion) Reject(409, "concurrency_conflict");
+        if (item.Mode != RepairMode.Normal || item.State != RepairItemState.ReadyToAssign || item.ApprovedBy is null ||
+            item.ApprovedPlanHash != item.ProposalPlanHash) Reject(409, "normal_approved_plan_required");
+        if (!Code(input.RoadPart) || !Code(input.MethodCode) || string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 1000)
+            Reject(400, "validation_error");
+        if (await db.Set<NormalDispatchGroupMember>().AnyAsync(x => x.ItemId == itemId && x.ActiveReservation, ct)) Reject(409, "normal_item_reserved");
+        var previous = await db.Set<NormalGroupingContext>().Where(x => x.ItemId == itemId).OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
+        if (previous?.Id != input.ExpectedLatestContextId) Reject(409, "concurrency_conflict");
+        if (input.MeasuredSource is not null && (input.SourceSubmissionId != Guid.Empty || !string.IsNullOrEmpty(input.SourceHash)) ||
+            input.MeasuredSource is null && input.SourceSubmissionId == Guid.Empty)
+            Reject(400, "measurement_source_ambiguous");
+        var source = await (from submission in db.FieldInspectionSubmissions.AsNoTracking()
+                            join task in db.FieldInspectionTasks.AsNoTracking() on submission.TaskId equals task.Id
+                            where submission.Id == input.SourceSubmissionId && submission.ProjectId == project && task.ProjectId == project &&
+                                task.DefectId == item.DefectId && submission.ContentHash == input.SourceHash && submission.Readiness == "READY" &&
+                                db.FieldInspectionReviews.Any(review => review.SubmissionId == submission.Id && review.ProjectId == project &&
+                                    review.TaskId == task.Id && review.Decision == "CONFIRM")
+                            select new GroupingMeasurementLocation(submission.PayloadJson, task.RoadSectionVersionId,
+                                task.SegmentSetId, task.LayoutRevisionId, task.SlabId, task.CrsProfileRevisionId)).SingleOrDefaultAsync(ct);
+        if (input.MeasuredSource is { } measured)
+        {
+            var accepted = await AcceptedPointMeasurementSource.ReadAsync(db, project, item.DefectId, measured, ct);
+            if (accepted is null) Reject(409, "accepted_measurement_source_required");
+            source = new(JsonSerializer.Serialize(new { accepted.Assessment.Facts.LocationProof }, Json),
+                accepted.RouteVersionId, accepted.SegmentSetId, accepted.LayoutRevisionId, accepted.SlabId,
+                accepted.CrsProfileRevisionId);
+        }
+        if (source is null) Reject(409, "accepted_measurement_source_required");
+        using var json = JsonDocument.Parse(source.PayloadJson);
+        decimal meters = 0;
+        if (!json.RootElement.TryGetProperty("locationProof", out var proof) || proof.ValueKind != JsonValueKind.Object ||
+            !proof.TryGetProperty("observedRouteVersionId", out var route) || route.ValueKind != JsonValueKind.String ||
+            !route.TryGetGuid(out var routeId) || routeId != source.RoadSectionVersionId ||
+            !proof.TryGetProperty("observedChainageMeters", out var chainage) || chainage.ValueKind != JsonValueKind.Number || !chainage.TryGetDecimal(out meters) ||
+            meters < 0 || decimal.Round(meters, 3) != meters) Reject(409, "normal_group_chainage_unavailable");
+        var obligation = await db.RepairObligations.AsNoTracking().Include(x => x.Scope).SingleAsync(x => x.Id == item.ObligationId, ct);
+        var frame = "h4-frame-v1:" + RoadCoverageResolver.Hash(new
+        {
+            routeVersionId = source.RoadSectionVersionId,
+            source.SegmentSetId,
+            source.LayoutRevisionId,
+            source.SlabId,
+            crsProfileRevisionId = source.CrsProfileRevisionId
+        });
+        if (frame != obligation.Scope.LocationVersion) Reject(409, "normal_group_source_frame_mismatch");
+        if (meters < obligation.Scope.From || meters > obligation.Scope.To) Reject(409, "normal_group_chainage_scope_mismatch");
+        var context = new NormalGroupingContext(Guid.NewGuid(), project, packageId, itemId, item.DefectId,
+            (previous?.Revision ?? 0) + 1, obligation.Scope.PhysicalRoadId, source.RoadSectionVersionId, input.MeasuredSource is null ? input.SourceSubmissionId : null,
+            input.MeasuredSource?.ContentHash ?? input.SourceHash, meters, input.RoadPart, input.MethodCode, item.ApprovedPlanHash!, input.IsUrgent, actor, clock.GetUtcNow(), input.MeasuredSource?.Id, input.MeasuredSource?.Version);
+        db.Add(context); Audit(actor, "normal_group_context_declared", context.Id, context, input.Reason);
+        return new Saved(context.Id, 201, context, RoadCoverageResolver.Hash(context));
     }
 
     private async Task<NormalGroupCandidateFact[]> Candidates(Guid project, CancellationToken token)

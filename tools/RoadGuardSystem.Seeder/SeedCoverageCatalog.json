@@ -4212,5 +4212,148 @@
       "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateScanEnqueuer.cs",
       "RoadGuardSystem.Repositories/Implementations/Reports/ReportDuplicateReviewRepository.cs"
     ]
+  },
+  {
+    "Table": "dbo.FieldPolicySetRevisions",
+    "Group": "inspections",
+    "DependencyOrder": 126,
+    "Prerequisites": [
+      "dbo.Projects",
+      "dbo.Users"
+    ],
+    "Producer": "Field policy point workflow",
+    "EmptyReason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+    "Scenario": "Exercise the feature using scoped project, policy and task fixtures.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Migrations/20261221104508_FieldPolicyPointAuthority.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicySets.cs"
+    ]
+  },
+  {
+    "Table": "dbo.FieldPolicyPointExecutions",
+    "Group": "inspections",
+    "DependencyOrder": 127,
+    "Prerequisites": [
+      "dbo.Defects",
+      "dbo.FieldDiscoveries",
+      "dbo.FieldInspectionAssignments",
+      "dbo.FieldInspectionTasks",
+      "dbo.FieldPolicySetRevisions",
+      "dbo.FieldTaskStartOrigins",
+      "dbo.Projects",
+      "dbo.Users"
+    ],
+    "Producer": "Field policy point workflow",
+    "EmptyReason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+    "Scenario": "Exercise the feature using scoped project, policy and task fixtures.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Migrations/20261221104508_FieldPolicyPointAuthority.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicySets.cs"
+    ]
+  },
+  {
+    "Table": "dbo.FieldPolicyTaskIntents",
+    "Group": "inspections",
+    "DependencyOrder": 127,
+    "Prerequisites": [
+      "dbo.FieldInspectionTasks",
+      "dbo.FieldPolicySetRevisions",
+      "dbo.Projects"
+    ],
+    "Producer": "Field policy point workflow",
+    "EmptyReason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+    "Scenario": "Exercise the feature using scoped project, policy and task fixtures.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Migrations/20261221104508_FieldPolicyPointAuthority.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicySets.cs"
+    ]
+  },
+  {
+    "Table": "dbo.FieldPolicyPointEntries",
+    "Group": "inspections",
+    "DependencyOrder": 128,
+    "Prerequisites": [
+      "dbo.FieldPolicyPointExecutions",
+      "dbo.Users"
+    ],
+    "Producer": "Field policy point workflow",
+    "EmptyReason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+    "Scenario": "Exercise the feature using scoped project, policy and task fixtures.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Migrations/20261221104508_FieldPolicyPointAuthority.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicySets.cs"
+    ]
+  },
+  {
+    "Table": "dbo.FieldPolicyNormalReferrals",
+    "Group": "inspections",
+    "DependencyOrder": 129,
+    "Prerequisites": [
+      "dbo.Defects",
+      "dbo.FieldPolicyPointEntries",
+      "dbo.FieldPolicyPointExecutions",
+      "dbo.Users"
+    ],
+    "Producer": "Field policy point workflow",
+    "EmptyReason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+    "Scenario": "Exercise the feature using scoped project, policy and task fixtures.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Migrations/20261221104508_FieldPolicyPointAuthority.cs",
+      "RoadGuardSystem.Repositories/Implementations/Inspections/FieldDiscoveryRepository.PolicySets.cs"
+    ]
+  },
+  {
+    "Table": "dbo.FieldPolicyNormalPlanSources",
+    "Group": "inspections",
+    "DependencyOrder": 130,
+    "Prerequisites": [
+      "dbo.Defects",
+      "dbo.FieldPolicyNormalReferrals",
+      "dbo.RepairItems",
+      "dbo.Users"
+    ],
+    "Producer": "Field policy point workflow",
+    "EmptyReason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+    "Scenario": "Exercise the feature using scoped project, policy and task fixtures.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Migrations/20261221111823_FieldPolicyNormalSourceReuse.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/RepairWorkflowRepository.Producing.cs"
+    ]
+  },
+  {
+    "Table": "dbo.NormalRepairLots",
+    "Group": "repairs",
+    "DependencyOrder": 126,
+    "Prerequisites": [
+      "dbo.MeasurementBatches",
+      "dbo.NormalDispatchGroups",
+      "dbo.NormalGroupDispatchIntents",
+      "dbo.Projects"
+    ],
+    "Producer": "NORMAL repair lot workflow",
+    "EmptyReason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+    "Scenario": "Exercise the feature using scoped project, policy and task fixtures.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Migrations/20261221133422_NormalRepairLots.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Lots.cs"
+    ]
+  },
+  {
+    "Table": "dbo.NormalRepairLotMembers",
+    "Group": "repairs",
+    "DependencyOrder": 127,
+    "Prerequisites": [
+      "dbo.Defects",
+      "dbo.MeasurementBatchItems",
+      "dbo.NormalRepairLots",
+      "dbo.RepairItems"
+    ],
+    "Producer": "NORMAL repair lot workflow",
+    "EmptyReason": "Generic seed leaves operational policy and lot records empty. The field-policy or NORMAL lot workflow creates these records from authorized, versioned inputs.",
+    "Scenario": "Exercise the feature using scoped project, policy and task fixtures.",
+    "Source": [
+      "RoadGuardSystem.Repositories/Migrations/20261221133422_NormalRepairLots.cs",
+      "RoadGuardSystem.Repositories/Implementations/Repairs/NormalDispatchRepository.Lots.cs"
+    ]
   }
 ]

@@ -113,8 +113,8 @@ jobs:
             flow: "Projects, surveys and files (1/2)"
             minio: true
           - lane: 5
-            flow: "Projects, surveys and files (2/2)"
-            minio: false
+            flow: "Projects, surveys, files and field execution"
+            minio: true
           - lane: 6
             flow: "Processing, cases and reporter submissions"
             minio: false

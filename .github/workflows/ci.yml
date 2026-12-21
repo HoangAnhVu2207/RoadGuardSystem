@@ -87,9 +87,15 @@ jobs:
         run: |
           tar -czf dotnet-build-output.tar.gz \
             tests/RoadGuardSystem.UnitTests/bin/Debug/net8.0 \
+            tests/RoadGuardSystem.UnitTests/obj \
             tests/RoadGuardSystem.ApiTests/bin/Debug/net8.0 \
+            tests/RoadGuardSystem.ApiTests/obj \
             tests/RoadGuardSystem.IntegrationTests/bin/Debug/net8.0 \
-            tools/RoadGuardSystem.ExportTestWorker/bin/Debug/net8.0
+            tests/RoadGuardSystem.IntegrationTests/obj \
+            tools/RoadGuardSystem.Seeder/bin/Debug/net8.0 \
+            tools/RoadGuardSystem.Seeder/obj \
+            tools/RoadGuardSystem.ExportTestWorker/bin/Debug/net8.0 \
+            tools/RoadGuardSystem.ExportTestWorker/obj
       - uses: actions/upload-artifact@v4
         with:
           name: dotnet-build-output

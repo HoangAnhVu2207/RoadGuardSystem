@@ -21,7 +21,7 @@ if ($clauses.Count -eq 0) { throw "No assigned test selectors for $Prefix lane $
 $filter = $clauses -join '|'
 
 $arguments = @(
-    'test', $Project, '--no-build', '--nologo', '-v', 'q', '--filter', $filter,
+    'test', $Project, '--no-build', '--no-restore', '--nologo', '-v', 'q', '--filter', $filter,
     '--logger', "trx;LogFileName=$Prefix-lane-$Lane.trx",
     '--results-directory', $ResultsPath
 )

@@ -675,7 +675,9 @@ $pipelineTokens = @(
     "dotnet format --verify-no-changes",
     "dotnet build",
     "--no-incremental",
-    "dotnet test",
+    # Test execution may use project-level dotnet test or compiled-artifact
+    # dotnet vstest. Accept either form while keeping a hard requirement that
+    # the workflow actually invokes the test runner.
     "XPlat Code Coverage",
     "actions/upload-artifact@v4",
     "Cleanup SQL Server container and credential"
@@ -686,6 +688,10 @@ foreach ($token in $pipelineTokens) {
     if ($currentIndex -lt 0) {
         $errors += "CI workflow missing required pipeline token/step: '$token'"
     }
+}
+
+if ($ciContent -notmatch '\bdotnet\s+(test|vstest)\b') {
+    $errors += "CI workflow must invoke a .NET test runner ('dotnet test' or 'dotnet vstest')."
 }
 
 $integrationMatch = [regex]::Match(

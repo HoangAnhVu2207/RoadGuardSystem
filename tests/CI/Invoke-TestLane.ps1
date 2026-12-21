@@ -20,10 +20,16 @@ $clauses = @(
 if ($clauses.Count -eq 0) { throw "No assigned test selectors for $Prefix lane $Lane." }
 $filter = $clauses -join '|'
 
+$assembly = switch -Regex ([IO.Path]::GetFileName($Project)) {
+    '^RoadGuardSystem\.ApiTests\.csproj$' { 'tests/RoadGuardSystem.ApiTests/bin/Debug/net8.0/RoadGuardSystem.ApiTests.dll'; break }
+    '^RoadGuardSystem\.IntegrationTests\.csproj$' { 'tests/RoadGuardSystem.IntegrationTests/bin/Debug/net8.0/RoadGuardSystem.IntegrationTests.dll'; break }
+    default { throw "No compiled test assembly mapping for project '$Project'." }
+}
+
 $arguments = @(
-    'test', $Project, '--no-build', '--no-restore', '--nologo', '-v', 'q', '--filter', $filter,
-    '--logger', "trx;LogFileName=$Prefix-lane-$Lane.trx",
-    '--results-directory', $ResultsPath
+    'vstest', $assembly, "--TestCaseFilter:$filter",
+    "--logger:trx;LogFileName=$Prefix-lane-$Lane.trx",
+    "--ResultsDirectory:$ResultsPath"
 )
 if ($CollectCoverage) { $arguments += '--collect:XPlat Code Coverage' }
 

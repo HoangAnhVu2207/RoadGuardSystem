@@ -11,6 +11,8 @@ using RoadGuardSystem.DTOs.Files;
 using RoadGuardSystem.Services.Files;
 using RoadGuardSystem.aBusinessObjects.Commons;
 
+using RoadGuardSystem.API.Files;
+
 namespace RoadGuardSystem.API.Controllers;
 
 [ApiController]
@@ -187,6 +189,7 @@ public sealed partial class UploadsController : ControllerBase
     [Authorize]
     [RoadGuardSystem.API.Authentication.WebCookieEligible]
     [HttpGet("files/{fileId:guid}/content")]
+    [ImagePreview]
     public async Task<IActionResult> Download(Guid fileId, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "private, no-store";
@@ -195,6 +198,28 @@ public sealed partial class UploadsController : ControllerBase
         if (metadata.Status == UploadServiceStatus.Forbidden) return ProblemResponse(403, ApiErrorCodes.AccessForbidden, "Forbidden");
         if (metadata.File is not { Status: "VERIFIED" } file) return ProblemResponse(404, ApiErrorCodes.FileNotFound, "Not found");
         Response.Headers.ETag = $"\"{file.Version}\"";
+        if (EvidencePreview.Requested(Request))
+        {
+            if (metadata.FilePurpose is not ("BEFORE" or "AFTER" or "MEASUREMENT" or
+                "FIELD_OBSERVATION_BEFORE" or "FIELD_POINT_MEASUREMENT" or "FIELD_POINT_AFTER"))
+                return ProblemResponse(404, ApiErrorCodes.FileNotFound, "Not found");
+            return await EvidencePreview.ReadAsync(this,
+                new(file.Id, file.ChecksumSha256, file.SizeBytes, file.MediaType, file.Version, null),
+                async ct =>
+                {
+                    var fresh = await _service.GetFileMetadataAsync(actorUserId, role, fileId, UsesWebSession, ct);
+                    if (fresh.Status == UploadServiceStatus.Forbidden)
+                        return ProblemResponse(403, ApiErrorCodes.AccessForbidden, "Forbidden");
+                    return fresh.File == file && fresh.FilePurpose == metadata.FilePurpose
+                        ? null : ProblemResponse(409, "source_not_ready", "Source changed");
+                }, cancellationToken, async ct =>
+                {
+                    var original = await _service.DownloadAsync(actorUserId, role, fileId, UsesWebSession, ct);
+                    if (original.File == file && original.FilePurpose == metadata.FilePurpose) return original.Content;
+                    if (original.Content is not null) await original.Content.DisposeAsync();
+                    return null;
+                });
+        }
         if (file.MediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase))
         {
             Response.Headers.AcceptRanges = "bytes";

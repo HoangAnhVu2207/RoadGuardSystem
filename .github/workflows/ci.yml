@@ -171,7 +171,7 @@ jobs:
             minio: true
           - lane: 6
             flow: "Processing, cases and reporter submissions"
-            minio: false
+            minio: true
           - lane: 7
             flow: "Processing, defects and cases (2/2)"
             minio: true
@@ -210,6 +210,14 @@ jobs:
           wait "$sql_pull"
       - if: matrix.minio
         uses: ./.github/actions/pinned-minio
+      - name: Prepare FFmpeg for authenticated evidence preview tests
+        if: matrix.lane == 6 || matrix.lane == 8 || matrix.lane == 10
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version
       - name: Run API tests
         shell: pwsh
         run: |

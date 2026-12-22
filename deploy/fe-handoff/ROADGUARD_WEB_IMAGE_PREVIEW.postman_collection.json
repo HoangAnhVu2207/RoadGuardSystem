@@ -1,0 +1,161 @@
+{
+  "info": {
+    "name": "RoadGuard - Web evidence image previews",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://localhost:8443"
+    },
+    {
+      "key": "caseId",
+      "value": ""
+    },
+    {
+      "key": "reportId",
+      "value": ""
+    },
+    {
+      "key": "evidenceId",
+      "value": ""
+    },
+    {
+      "key": "fileId",
+      "value": ""
+    },
+    {
+      "key": "taskId",
+      "value": ""
+    },
+    {
+      "key": "projectId",
+      "value": ""
+    },
+    {
+      "key": "packageId",
+      "value": ""
+    },
+    {
+      "key": "itemId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Case report",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/cases/{{caseId}}/reports/{{reportId}}/evidence/{{evidenceId}}/content?imagePreview=640",
+        "description": "Existing authorized session required. Optional sourceVersion must be URL encoded."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Private WebP\", () => {",
+              "    pm.response.to.have.status(200);",
+              "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"image/webp\");",
+              "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.include(\"no-store\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "FIELD task",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/field-inspection-tasks/{{taskId}}/evidence/{{fileId}}/content?imagePreview=640",
+        "description": "Existing authorized session required. Optional sourceVersion must be URL encoded."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Private WebP\", () => {",
+              "    pm.response.to.have.status(200);",
+              "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"image/webp\");",
+              "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.include(\"no-store\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Repair source",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/repair-packages/{{packageId}}/items/{{itemId}}/source-evidence/{{evidenceId}}/content?imagePreview=640",
+        "description": "Existing authorized session required. Optional sourceVersion must be URL encoded."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Private WebP\", () => {",
+              "    pm.response.to.have.status(200);",
+              "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"image/webp\");",
+              "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.include(\"no-store\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Repair source task",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/projects/{{projectId}}/repair-packages/{{packageId}}/items/{{itemId}}/source-tasks/{{taskId}}/evidence/{{fileId}}/content?imagePreview=640",
+        "description": "Existing authorized session required. Optional sourceVersion must be URL encoded."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Private WebP\", () => {",
+              "    pm.response.to.have.status(200);",
+              "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"image/webp\");",
+              "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.include(\"no-store\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "FIELD file",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/files/{{fileId}}/content?imagePreview=640",
+        "description": "Existing authorized session required. Optional sourceVersion must be URL encoded."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Private WebP\", () => {",
+              "    pm.response.to.have.status(200);",
+              "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"image/webp\");",
+              "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.include(\"no-store\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

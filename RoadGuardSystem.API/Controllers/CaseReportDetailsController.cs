@@ -8,6 +8,8 @@ using RoadGuardSystem.API.Middlewares;
 using RoadGuardSystem.DTOs.Cases;
 using RoadGuardSystem.Services.Cases;
 
+using RoadGuardSystem.API.Files;
+
 namespace RoadGuardSystem.API.Controllers;
 
 [ApiController, ApiVersion("1.0"), Authorize]
@@ -43,10 +45,24 @@ public sealed class CaseReportDetailsController(ICaseReportDetailsService servic
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status412PreconditionFailed, "application/problem+json")]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
+    [ImagePreview]
     public async Task<IActionResult> Download(Guid caseId, Guid reportId, Guid evidenceId,
         CancellationToken cancellationToken)
     {
         if (!Actor(out var actor, out var role)) return Error(401, "auth_unauthorized");
+        if (EvidencePreview.Requested(Request))
+        {
+            var resolved = await service.ResolveAsync(actor, role, caseId, reportId, evidenceId, cancellationToken);
+            if (resolved.File is not { } file) return Error(resolved.Status, resolved.Code!);
+            return await EvidencePreview.ReadAsync(this,
+                new(file.Id, file.ChecksumSha256, file.SizeBytes, file.MediaType, file.Version, file.ObjectKey),
+                async ct =>
+                {
+                    var fresh = await service.ResolveAsync(actor, role, caseId, reportId, evidenceId, ct);
+                    if (fresh.File is null) return Error(fresh.Status, fresh.Code!);
+                    return fresh.File == file ? null : Error(412, "concurrency_conflict");
+                }, cancellationToken);
+        }
         var result = await service.DownloadAsync(actor, role, caseId, reportId, evidenceId, cancellationToken);
         if (result.Status != 200 || result.Content is null) return Error(result.Status, result.Code!);
         Response.Headers.CacheControl = "private, no-store";

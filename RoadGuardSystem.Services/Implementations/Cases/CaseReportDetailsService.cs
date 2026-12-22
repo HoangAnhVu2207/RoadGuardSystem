@@ -55,6 +55,18 @@ public sealed class CaseReportDetailsService(ICaseReportDetailsRepository reposi
         catch (CaseWorkflowException exception) { return new(exception.Status, exception.Code); }
     }
 
+    public async Task<(int Status, string? Code, RoadGuardSystem.Repositories.Files.FileMetadataPersistenceView? File)> ResolveAsync(
+        Guid actor, UserRoleCode role, Guid caseId, Guid reportId, Guid evidenceId, CancellationToken token)
+    {
+        if (role is not (UserRoleCode.Supervisor or UserRoleCode.ProjectManager)) return (403, "access_forbidden", null);
+        try
+        {
+            return (200, null, await repository.ResolveAsync(actor, role, caseId, reportId, evidenceId,
+                async (project, ct) => await scope.AuthorizeAsync(actor, role, project, ct) is not null, token));
+        }
+        catch (CaseWorkflowException exception) { return (exception.Status, exception.Code, null); }
+    }
+
     public async Task<CaseReportDetailResult> DownloadAsync(Guid actor, UserRoleCode role, Guid caseId,
         Guid reportId, Guid evidenceId, CancellationToken token)
     {

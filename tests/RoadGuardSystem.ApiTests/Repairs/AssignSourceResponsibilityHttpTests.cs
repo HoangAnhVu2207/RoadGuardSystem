@@ -68,6 +68,11 @@ public sealed class AssignSourceResponsibilityHttpTests(AuthenticationSqlServerF
         Assert.Equal(input.reason, fact.GetProperty("reason").GetString());
         using var bytes = await reloaded.GetAsync(path + $"/evidence/{file.Id}/content");
         Assert.Equal(HttpStatusCode.OK, bytes.StatusCode); Assert.Equal(SourcePng, await bytes.Content.ReadAsByteArrayAsync());
+        var previewPath = path + $"/evidence/{file.Id}/content?imagePreview=640&sourceVersion={file.Checksum}";
+        using var preview = await reloaded.GetAsync(previewPath);
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        Assert.Equal("image/webp", preview.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await reloaded.GetAsync(previewPath + "0")).StatusCode);
         var crewHistory = await Body(await crew.GetAsync(path + "/history"));
         Assert.False(crewHistory.TryGetProperty("details", out _));
         using var wrongSource = await Post(pm, path + "/evidence-reuse", input with { sourceEvidenceId = Guid.NewGuid() }, task.Headers.ETag!.Tag);
@@ -295,6 +300,12 @@ public sealed class AssignSourceResponsibilityHttpTests(AuthenticationSqlServerF
             using var sourcePhoto = await receivingPm.GetAsync(retainedPhotoPath);
             Assert.Equal(HttpStatusCode.OK, sourcePhoto.StatusCode);
             Assert.Equal(SourcePng, await sourcePhoto.Content.ReadAsByteArrayAsync());
+            var smallPath = retainedPhotoPath + "?imagePreview=640";
+            using var small = await receivingPm.GetAsync(smallPath);
+            Assert.Equal(HttpStatusCode.OK, small.StatusCode);
+            Assert.Equal("image/webp", small.Content.Headers.ContentType!.MediaType);
+            Assert.Equal(HttpStatusCode.Forbidden, (await pm.GetAsync(smallPath)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await receivingPm.GetAsync(smallPath.Replace(second.Id.ToString(), first.Id.ToString(), StringComparison.Ordinal))).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await pm.GetAsync(retainedPhotoPath)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await receivingPm.GetAsync(retainedPhotoPath!.Replace(second.Id.ToString(), first.Id.ToString(), StringComparison.Ordinal))).StatusCode);
         }
@@ -334,6 +345,10 @@ public sealed class AssignSourceResponsibilityHttpTests(AuthenticationSqlServerF
         Assert.Equal(HttpStatusCode.OK, (await receivingPm.GetAsync(sourceReads + "/geometry")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await receivingPm.GetAsync(sourceReads + "/history")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await receivingPm.GetAsync(sourceReads.Replace(binding.TaskId.ToString(), Guid.NewGuid().ToString(), StringComparison.Ordinal) + "/history")).StatusCode);
+        var missingImage = sourceReads + $"/evidence/{Guid.NewGuid()}/content";
+        var missingStatus = (await receivingPm.GetAsync(missingImage)).StatusCode;
+        Assert.True(missingStatus is HttpStatusCode.NotFound or HttpStatusCode.Forbidden);
+        Assert.Equal(missingStatus, (await receivingPm.GetAsync(missingImage + "?imagePreview=640")).StatusCode);
         var fieldPath = $"/api/v1/projects/{source.Project}/field-inspection-tasks/{binding.TaskId}";
         var field = await Body(await crew.GetAsync(fieldPath)); Assert.Equal("CONDITIONAL_FT", field.GetProperty("mode").GetString());
         var mobileList = await Body(await crew.GetAsync("/api/v1/me/inspection-tasks?mode=CONDITIONAL_FT"));
@@ -373,7 +388,11 @@ public sealed class AssignSourceResponsibilityHttpTests(AuthenticationSqlServerF
         Assert.Equal(HttpStatusCode.Forbidden, (await receivingPm.GetAsync(exportB + $"/{receivedExportId}/content")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await receivingPm.GetAsync(secondPath)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await receivingPm.GetAsync(sourceReads + "/history")).StatusCode);
-        if (retainedPhotoPath is not null) Assert.Equal(HttpStatusCode.Forbidden, (await receivingPm.GetAsync(retainedPhotoPath)).StatusCode);
+        if (retainedPhotoPath is not null)
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await receivingPm.GetAsync(retainedPhotoPath)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await receivingPm.GetAsync(retainedPhotoPath + "?imagePreview=640")).StatusCode);
+        }
         await db.ProjectMembers.Where(x => x.ProjectId == source.Project && x.UserId == source.Crew).ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, ProjectMemberStatus.Ended));
         Assert.Equal(HttpStatusCode.Forbidden, (await crew.GetAsync(fieldPath)).StatusCode);
     }

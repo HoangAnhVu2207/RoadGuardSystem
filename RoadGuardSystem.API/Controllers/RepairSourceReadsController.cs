@@ -10,6 +10,8 @@ using RoadGuardSystem.Repositories.Files;
 using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.Services.Repairs;
 
+using RoadGuardSystem.API.Files;
+
 namespace RoadGuardSystem.API.Controllers;
 
 [ApiController, ApiVersion("1.0"), Authorize, WebCookieEligible]
@@ -32,6 +34,7 @@ public sealed class RepairSourceReadsController(IRepairWorkflowService service, 
     public Task<IActionResult> Evidence(Guid projectId, Guid packageId, Guid itemId, Guid taskId, Guid fileId, CancellationToken token)
         => Read(projectId, packageId, itemId, taskId, "evidence", fileId, false, token);
     [HttpGet("evidence/{fileId:guid}/content")]
+    [ImagePreview]
     public Task<IActionResult> Content(Guid projectId, Guid packageId, Guid itemId, Guid taskId, Guid fileId, CancellationToken token)
         => Read(projectId, packageId, itemId, taskId, "evidence", fileId, true, token);
     private async Task<IActionResult> Read(Guid project, Guid package, Guid item, Guid task, string kind,
@@ -45,6 +48,13 @@ public sealed class RepairSourceReadsController(IRepairWorkflowService service, 
         if (result.Version is not null) Response.Headers.ETag = $"\"{result.Version}\"";
         if (!content) return StatusCode(result.Status, result.Value);
         if (result.Value is not FieldTaskEvidenceFile { State: "VERIFIED" } file) return Error(409, "source_not_ready");
+        if (EvidencePreview.Requested(Request))
+            return await EvidencePreview.ReadAsync(this, EvidenceImageSource.From(file), async ct =>
+            {
+                var current = await service.ReadSourceTaskAsync(actor, role, project, package, item, task, kind, resource, ct);
+                if (current.Code is not null) return Error(current.Status, current.Code);
+                return current.Value is FieldTaskEvidenceFile fresh && fresh == file ? null : Error(409, "source_not_ready");
+            }, token);
         Stream stream;
         try { stream = await uploads.OpenFileAsync(file.ObjectKey, token); }
         catch (RoadGuardSystem.Repositories.Storage.FileStorageException) { return Error(503, "storage_unavailable"); }

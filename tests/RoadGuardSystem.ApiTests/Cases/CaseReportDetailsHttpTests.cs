@@ -18,8 +18,160 @@ using Xunit;
 namespace RoadGuardSystem.ApiTests.Cases;
 
 [Collection(AuthenticationApiFixture.Name)]
-public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sql)
+public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
+    [Fact]
+    public async Task PreviewCoalescesColdReadsRejectsCorruptionAndRechecksUnlinkedEvidence()
+    {
+        var bytes = await EvidenceImageFixture.GenerateImageAsync("image/jpeg", "128x96");
+        var storage = new PhotoStorage { Image = bytes };
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString,
+            configureTestServices: services =>
+            {
+                services.RemoveAll<IUploadObjectStorage>();
+                services.AddSingleton<IUploadObjectStorage>(storage);
+            });
+        var owner = await User(UserRoleCode.Reporter);
+        var supervisor = await User(UserRoleCode.Supervisor);
+        using var client = await Client(factory, supervisor.Email!);
+        async Task<string> NewPath()
+        {
+            var photo = await Intake(owner.Id, false, image: bytes);
+            return $"/api/v1/cases/{photo.CaseId}/reports/{photo.ReportId}/evidence/{photo.EvidenceId}/content?imagePreview=640";
+        }
+
+        var first = await NewPath();
+        var images = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => client.GetByteArrayAsync(first)));
+        Assert.All(images, image => Assert.Equal(images[0], image));
+        Assert.Equal(1, storage.Reads);
+
+        var corrupt = await NewPath();
+        storage.Image = [.. bytes];
+        storage.Image[8] ^= 1;
+        using var bad = await client.GetAsync(corrupt);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, bad.StatusCode);
+        Assert.Contains("preview_unavailable", await bad.Content.ReadAsStringAsync());
+        Assert.Equal(2, storage.Reads);
+        storage.Image = bytes;
+        Assert.Equal(images[0], await client.GetByteArrayAsync(corrupt));
+        Assert.Equal(3, storage.Reads);
+
+        var removed = await Intake(owner.Id, false, image: bytes);
+        storage.OnRead = async () =>
+        {
+            await using var db = sql.CreateDbContext();
+            await db.Set<HuyCaseReportLink>().Where(x => x.CaseId == removed.CaseId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, DateTimeOffset.UtcNow));
+        };
+        var path = $"/api/v1/cases/{removed.CaseId}/reports/{removed.ReportId}/evidence/{removed.EvidenceId}/content?imagePreview=640";
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+        Assert.Equal(4, storage.Reads);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+        Assert.Equal(4, storage.Reads);
+    }
+
+    [Fact]
+    public async Task SixDistinctEvidencePreviewsReducePayloadAndPreserveOriginals()
+    {
+        sql.GetOwnedSeedDatabaseIdentity();
+        await using var minio = await OwnedWebMinio.StartAsync(createBucket: true);
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString,
+            configureTestServices: minio.Configure, allowExternalStorage: true);
+        var supervisor = await User(UserRoleCode.Supervisor);
+        var reporter = await User(UserRoleCode.Reporter);
+        using var web = await WebCookieTestClient.Login(factory, supervisor.Email!);
+        var jpeg = await EvidenceImageFixture.GenerateImageAsync("image/jpeg", "3072x2304");
+        var paths = new List<string>();
+        for (byte i = 0; i < 6; i++)
+        {
+            byte[] bytes = [255, 216, 255, 254, 0, 3, i, .. jpeg.AsSpan(2)];
+            var photo = await Intake(reporter.Id, false, image: bytes, storage: factory.Services);
+            paths.Add($"/api/v1/cases/{photo.CaseId}/reports/{photo.ReportId}/evidence/{photo.EvidenceId}/content");
+        }
+        async Task<(long Length, long Milliseconds)> Batch(string query)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var images = await Task.WhenAll(paths.Select(path => web.GetByteArrayAsync(path + query)));
+            return (images.Sum(x => x.LongLength), watch.ElapsedMilliseconds);
+        }
+        var original = await Batch("");
+        var cold = await Batch("?imagePreview=640");
+        Assert.Equal(6L * (jpeg.Length + 5), original.Length);
+        Assert.True(cold.Length < original.Length * 0.15);
+        var runs = new List<long>();
+        var samples = Environment.GetEnvironmentVariable("RG_PREVIEW_BENCHMARK") == "1" ? 30 : 1;
+        for (var i = 0; i < samples; i++)
+        {
+            var warm = await Batch("?imagePreview=640");
+            Assert.Equal(cold.Length, warm.Length);
+            runs.Add(warm.Milliseconds);
+        }
+        runs.Sort();
+        output.WriteLine($"six originals={original.Length} originalMs={original.Milliseconds} preview={cold.Length} coldMs={cold.Milliseconds} samples={samples} warmP50Ms={runs[(samples - 1) / 2]} warmP95Ms={runs[(int)Math.Ceiling(samples * 0.95) - 1]}");
+    }
+
+    [Fact]
+    public async Task PrivateImagePreviewUsesVerifiedMinioOriginalAndRechecksAuthority()
+    {
+        sql.GetOwnedSeedDatabaseIdentity();
+        await using var minio = await OwnedWebMinio.StartAsync(createBucket: true);
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString,
+            configureTestServices: minio.Configure, allowExternalStorage: true);
+        var supervisor = await User(UserRoleCode.Supervisor);
+        var owner = await User(UserRoleCode.Reporter);
+        var manager = await User(UserRoleCode.ProjectManager);
+        var project = Guid.NewGuid();
+        await using var db = sql.CreateDbContext();
+        db.Projects.Add(Project.Create(project, "IMG-" + Guid.NewGuid().ToString("N"), "Preview", null,
+            32648, new(2026, 1, 1), new(2027, 1, 1), DateTimeOffset.UtcNow));
+        db.ProjectMembers.Add(ProjectMember.CreatePrimaryProjectManager(Guid.NewGuid(), project, manager.Id, new(2026, 1, 1)));
+        await db.SaveChangesAsync();
+        using var sup = await Client(factory, supervisor.Email!);
+        using var web = await WebCookieTestClient.Login(factory, manager.Email!);
+        using var outsider = await Client(factory, owner.Email!);
+        using var anonymous = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+
+        foreach (var mime in new[] { "image/jpeg", "image/png" })
+        {
+            var bytes = await EvidenceImageFixture.GenerateImageAsync(mime);
+            var photo = await Intake(owner.Id, true, image: bytes, mediaType: mime, storage: factory.Services);
+            await Triage(sup, photo.CaseId, project);
+            var path = $"/api/v1/cases/{photo.CaseId}/reports";
+            var report = Assert.Single((await Get(web, path)).GetProperty("items").EnumerateArray());
+            var item = Assert.Single(report.GetProperty("originalEvidence").EnumerateArray());
+            var url = item.GetProperty("contentPath").GetString()!;
+            var version = item.GetProperty("fileVersion").GetString()!;
+            var preview = url + "?imagePreview=640&sourceVersion=" + Uri.EscapeDataString(version);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(preview)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await web.GetAsync(url + "?imagePreview=9000")).StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await web.GetAsync(preview + "x")).StatusCode);
+            using var original = await web.GetAsync(url);
+            Assert.Equal(bytes, await original.Content.ReadAsByteArrayAsync());
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            using var first = await web.GetAsync(preview);
+            var cold = watch.ElapsedMilliseconds;
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            Assert.Equal("image/webp", first.Content.Headers.ContentType!.MediaType);
+            Assert.True(first.Headers.CacheControl!.NoStore);
+            var small = await first.Content.ReadAsByteArrayAsync();
+            Assert.True(small.AsSpan(0, 4).SequenceEqual("RIFF"u8));
+            Assert.True(small.AsSpan(8, 4).SequenceEqual("WEBP"u8));
+            Assert.True(small.Length < bytes.Length);
+            Assert.NotEqual(original.Headers.ETag, first.Headers.ETag);
+            watch.Restart();
+            var batch = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => sup.GetByteArrayAsync(preview)));
+            output.WriteLine($"{mime} original={bytes.Length} preview={small.Length} coldMs={cold} warmSixMs={watch.ElapsedMilliseconds}");
+            Assert.All(batch, row => Assert.Equal(small, row));
+            Assert.Equal(HttpStatusCode.Forbidden, (await outsider.GetAsync(preview)).StatusCode);
+            var supplement = report.GetProperty("supplements")[0].GetProperty("evidence")[0].GetProperty("contentPath").GetString();
+            Assert.Equal(small, await web.GetByteArrayAsync(supplement + "?imagePreview=640"));
+            Assert.Equal(bytes, await web.GetByteArrayAsync(url));
+            await db.Set<HuyCaseReportLink>().Where(x => x.CaseId == photo.CaseId && x.ReportId == photo.ReportId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, DateTimeOffset.UtcNow));
+            Assert.Equal(HttpStatusCode.NotFound, (await web.GetAsync(preview)).StatusCode);
+        }
+    }
+
     [Fact]
     public async Task RuntimeOpenApiListsCaseReportDetailAndPrivateContentRoutes()
     {
@@ -39,6 +191,13 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
         Assert.True(content.GetProperty("responses").TryGetProperty("200", out _));
         Assert.Equal("binary", content.GetProperty("responses").GetProperty("200").GetProperty("content")
             .GetProperty("image/jpeg").GetProperty("schema").GetProperty("format").GetString());
+        var previewRoutes = paths.EnumerateObject().Where(route =>
+            route.Value.TryGetProperty("get", out var get) && get.TryGetProperty("parameters", out var parameters) &&
+            parameters.EnumerateArray().Any(x => x.GetProperty("name").GetString() == "imagePreview")).ToArray();
+        Assert.Equal(5, previewRoutes.Length);
+        foreach (var route in previewRoutes)
+            Assert.Equal("binary", route.Value.GetProperty("get").GetProperty("responses").GetProperty("200")
+                .GetProperty("content").GetProperty("image/webp").GetProperty("schema").GetProperty("format").GetString());
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
         Assert.True(schemas.TryGetProperty("CaseReportDetailPageDto", out _));
         Assert.True(schemas.TryGetProperty("CaseReportEvidenceDto", out _));
@@ -311,14 +470,18 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
     }
 
     private async Task<(Guid CaseId, Guid ReportId, DateTimeOffset CapturedAt, Guid EvidenceId)> Intake(Guid owner,
-        bool gps, decimal? latitude = null, Guid? closestSupplementEvidenceId = null, bool legacyInvalidLatitude = false)
+        bool gps, decimal? latitude = null, Guid? closestSupplementEvidenceId = null, bool legacyInvalidLatitude = false,
+        byte[]? image = null, string mediaType = "image/jpeg", IServiceProvider? storage = null)
     {
         await using var db = sql.CreateDbContext();
         var now = DateTimeOffset.UtcNow;
-        var file = StoredFile.Create(Guid.NewGuid(), "private/" + Guid.NewGuid().ToString("N"), "photo.jpg",
-            "image/jpeg", 4, new string('a', 64), owner, now, null);
+        var checksum = image is null ? new string('a', 64) : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image)).ToLowerInvariant();
+        var size = image?.Length ?? 4;
+        var file = StoredFile.Create(Guid.NewGuid(), "private/" + Guid.NewGuid().ToString("N"), mediaType == "image/png" ? "photo.png" : "photo.jpg",
+            mediaType, size, checksum, owner, now, null);
+        if (image is not null && storage is not null) await OwnedWebMinio.WriteVerifiedObject(storage, file.StorageUri, mediaType, image);
         var upload = UploadSession.Create(Guid.NewGuid(), file.Id, owner, file.StorageUri, "REPORT_PHOTO",
-            "image/jpeg", 4, new string('a', 64), 8388608, now.AddHours(24));
+            mediaType, size, checksum, 8388608, now.AddHours(24));
         db.Files.Add(file); db.FileScopes.Add(FileScope.CreatePrivate(Guid.NewGuid(), file.Id, owner, now));
         db.UploadSessions.Add(upload); await db.SaveChangesAsync();
         upload.StartUploading("fixture", now); await db.SaveChangesAsync();
@@ -384,16 +547,20 @@ public sealed class CaseReportDetailsHttpTests(AuthenticationSqlServerFixture sq
 
     private sealed class PhotoStorage : IUploadObjectStorage
     {
-        public int Reads { get; private set; }
+        private int reads;
+        public int Reads => Volatile.Read(ref reads);
+        public byte[] Image { get; set; } = [1, 2, 3, 4];
+        public Func<Task>? OnRead { get; set; }
         public Task<string> InitiateAsync(string key, string mediaType, CancellationToken token = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<PresignedUploadPart>> PresignPartsAsync(string key, string uploadId,
             IReadOnlyList<int> parts, DateTimeOffset expiresAt, CancellationToken token = default) => throw new NotSupportedException();
         public Task<UploadObjectVerification> CompleteAndVerifyAsync(string key, string uploadId,
             IReadOnlyList<CompletedStoragePart> parts, CancellationToken token = default) => throw new NotSupportedException();
-        public Task<Stream> OpenReadAsync(string key, CancellationToken token = default)
+        public async Task<Stream> OpenReadAsync(string key, CancellationToken token = default)
         {
-            Reads++;
-            return Task.FromResult<Stream>(new MemoryStream([1, 2, 3, 4], false));
+            Interlocked.Increment(ref reads);
+            if (OnRead is not null) await OnRead();
+            return new MemoryStream(Image, false);
         }
     }
 }

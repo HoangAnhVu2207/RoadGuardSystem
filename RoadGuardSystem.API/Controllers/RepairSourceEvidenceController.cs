@@ -9,6 +9,8 @@ using RoadGuardSystem.API.Middlewares;
 using RoadGuardSystem.Repositories.Files;
 using RoadGuardSystem.Services.Repairs;
 
+using RoadGuardSystem.API.Files;
+
 namespace RoadGuardSystem.API.Controllers;
 
 [ApiController, ApiVersion("1.0"), Authorize, WebCookieEligible]
@@ -16,6 +18,7 @@ namespace RoadGuardSystem.API.Controllers;
 public sealed class RepairSourceEvidenceController(RepairSourceEvidenceService service, IUploadRepository uploads) : ControllerBase
 {
     [HttpGet("{evidenceId:guid}/content")]
+    [ImagePreview]
     public Task<IActionResult> Content(Guid projectId, Guid packageId, Guid itemId, Guid evidenceId, CancellationToken token)
         => Read(projectId, packageId, itemId, evidenceId, token);
     private async Task<IActionResult> Read(Guid project, Guid package, Guid item, Guid? evidence, CancellationToken token)
@@ -26,6 +29,16 @@ public sealed class RepairSourceEvidenceController(RepairSourceEvidenceService s
         if (result.Code is not null) return Error(result.Status, result.Code);
         Response.Headers.CacheControl = "no-store";
         if (evidence is null) return Ok(result.Evidence);
+        if (EvidencePreview.Requested(Request))
+        {
+            if (result.File is not { State: "VERIFIED" } original) return Error(409, "source_not_ready");
+            return await EvidencePreview.ReadAsync(this, EvidenceImageSource.From(original), async ct =>
+            {
+                var current = await service.ReadAsync(actor, role, project, package, item, evidence, ct);
+                if (current.Code is not null) return Error(current.Status, current.Code);
+                return current.File == original ? null : Error(409, "source_not_ready");
+            }, token);
+        }
         Stream stream;
         try { stream = await uploads.OpenFileAsync(result.File!.ObjectKey, token); }
         catch (RoadGuardSystem.Repositories.Storage.FileStorageException) { return Error(503, "storage_unavailable"); }

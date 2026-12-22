@@ -46,7 +46,25 @@ public sealed class CaseReportDetailsRepository(RoadGuardDbContext db, ICaseWork
             return new CaseReportRows(rows, rows.Length == take);
         }, token);
 
-    public Task<CaseEvidenceContent> DownloadAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId,
+    public async Task<CaseEvidenceContent> DownloadAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId,
+        Guid evidenceId, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token)
+    {
+        var file = await ResolveAsync(actor, role, caseId, reportId, evidenceId, projectAccess, token);
+        var stream = await files.OpenFileAsync(file.ObjectKey, token);
+        try
+        {
+            var fresh = await ResolveAsync(actor, role, caseId, reportId, evidenceId, projectAccess, token);
+            if (fresh != file) throw new CaseWorkflowException(412, "concurrency_conflict");
+            return new CaseEvidenceContent(stream, file.MediaType, file.Version);
+        }
+        catch
+        {
+            await stream.DisposeAsync();
+            throw;
+        }
+    }
+
+    public Task<FileMetadataPersistenceView> ResolveAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId,
         Guid evidenceId, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token)
         => InReadAsync(async () =>
         {
@@ -54,20 +72,25 @@ public sealed class CaseReportDetailsRepository(RoadGuardDbContext db, ICaseWork
             if (!await db.Set<HuyCaseReportLink>().AsNoTracking().AnyAsync(l => l.CaseId == caseId &&
                 l.ReportId == reportId && l.EndedAt == null, token))
                 throw new CaseWorkflowException(404, "not_found");
-            var report = await db.Reports.AsNoTracking().AsSplitQuery().Where(r => r.Id == reportId)
-                .Include(r => r.OriginalEvidence).Include(r => r.Supplements).ThenInclude(s => s.Evidence)
-                .SingleOrDefaultAsync(token);
-            var evidence = report?.OriginalEvidence.Concat(report.Supplements.SelectMany(s => s.Evidence))
-                .SingleOrDefault(e => e.Id == evidenceId);
+            var reports = db.Reports.AsNoTracking().Where(r => r.Id == reportId);
+            var originals = from r in reports
+                            from item in r.OriginalEvidence
+                            where item.Id == evidenceId
+                            select new { r.ReporterUserId, item.FileId, item.FileVersion };
+            var supplements = from r in reports
+                              from supplement in r.Supplements
+                              from item in supplement.Evidence
+                              where item.Id == evidenceId
+                              select new { r.ReporterUserId, item.FileId, item.FileVersion };
+            var evidence = await originals.Concat(supplements).SingleOrDefaultAsync(token);
             if (evidence is null) throw new CaseWorkflowException(404, "not_found");
             var file = await files.GetFileMetadataAsync(evidence.FileId, token);
-            if (file is null || file.OwnerUserId != report!.ReporterUserId || file.ProjectId is not null ||
+            if (file is null || file.OwnerUserId != evidence.ReporterUserId || file.ProjectId is not null ||
                 file.TargetId is not null || file.Purpose != "REPORT_PHOTO")
                 throw new CaseWorkflowException(404, "not_found");
             if (file.Status != "VERIFIED") throw new CaseWorkflowException(409, "source_not_ready");
             if (file.Version != evidence.FileVersion) throw new CaseWorkflowException(412, "concurrency_conflict");
-            var stream = await files.OpenFileAsync(file.ObjectKey, token);
-            return new CaseEvidenceContent(stream, file.MediaType, file.Version);
+            return file;
         }, token);
 
     private static CaseEvidenceRow Evidence(ReportEvidence e) => new(e.Id, e.FileId, e.FileVersion, e.SupplementId,

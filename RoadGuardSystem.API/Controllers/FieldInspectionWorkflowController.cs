@@ -10,6 +10,8 @@ using RoadGuardSystem.DTOs.Inspections;
 using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.Repositories.Files;
 using RoadGuardSystem.Services.Inspections;
+using RoadGuardSystem.API.Files;
+
 namespace RoadGuardSystem.API.Controllers;
 
 [ApiController, ApiVersion("1.0"), Authorize, RoadGuardSystem.API.Authentication.WebCookieEligible]
@@ -55,12 +57,20 @@ public sealed class FieldInspectionWorkflowController(IFieldInspectionWorkflowSe
     [HttpGet("{taskId:guid}/evidence/{fileId:guid}")]
     public Task<IActionResult> Evidence(Guid projectId, Guid taskId, Guid fileId, CancellationToken cancellationToken) => Run(projectId, taskId, "evidence", fileId, cancellationToken);
     [HttpGet("{taskId:guid}/evidence/{fileId:guid}/content")]
+    [ImagePreview]
     public async Task<IActionResult> DownloadEvidence(Guid projectId, Guid taskId, Guid fileId, CancellationToken cancellationToken)
     {
         if (!Actor(out var actor, out var role)) return Error(401, "unauthorized");
         var result = await service.ExecuteAsync(actor, role, projectId, taskId, "evidence", fileId, null, null, cancellationToken);
         if (result.Status >= 400) return Error(result.Status, result.Code!);
         if (result.Value is not FieldTaskEvidenceFile file || file.State != "VERIFIED") return Error(409, "source_not_ready");
+        if (EvidencePreview.Requested(Request))
+            return await EvidencePreview.ReadAsync(this, EvidenceImageSource.From(file), async ct =>
+            {
+                var current = await service.ExecuteAsync(actor, role, projectId, taskId, "evidence", fileId, null, null, ct);
+                if (current.Status >= 400) return Error(current.Status, current.Code!);
+                return current.Value is FieldTaskEvidenceFile fresh && fresh == file ? null : Error(409, "source_not_ready");
+            }, cancellationToken);
         Stream stream;
         try { stream = await uploads.OpenFileAsync(file.ObjectKey, cancellationToken); }
         catch (RoadGuardSystem.Repositories.Storage.FileStorageException) { return Error(503, "storage_unavailable"); }

@@ -154,9 +154,11 @@ public sealed partial class FieldPointExecutionHttpTests
         var declarations = new Dictionary<Guid, OfflineFieldPointCapture>();
         var queued = new List<OfflineOperationInput>();
         JsonElement? preparedSnapshot = null;
+        var jpeg = scenario == "valid" ? await EvidenceImageFixture.GenerateImageAsync("image/jpeg", "64x48") : null;
         OfflineFieldPointCapture Capture(string purpose, byte marker)
         {
-            byte[] bytes = [255, 216, 255, marker, 255, 217]; var id = Guid.NewGuid(); originals.Add(id, bytes);
+            byte[] bytes = jpeg is null ? [255, 216, 255, marker, 255, 217] : [255, 216, 255, 254, 0, 3, marker, .. jpeg.AsSpan(2)];
+            var id = Guid.NewGuid(); originals.Add(id, bytes);
             var declaration = new OfflineFieldPointCapture(id, purpose, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), "image/jpeg", bytes.Length, clock.GetUtcNow());
             declarations.Add(id, declaration); return declaration;
         }
@@ -343,6 +345,14 @@ public sealed partial class FieldPointExecutionHttpTests
         Assert.Equal(HttpStatusCode.OK, pmPhoto.StatusCode);
         Assert.Equal(originals[before[0].CaptureOriginId], await pmPhoto.Content.ReadAsByteArrayAsync());
         using var currentSup = await Login(factory, source.Supervisor);
+        var smallPath = $"/api/v1/files/{firstFile}/content?imagePreview=640";
+        if (scenario == "valid")
+        {
+            using var preview = await reviewer.GetAsync(smallPath);
+            Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+            Assert.Equal("image/webp", preview.Content.Headers.ContentType!.MediaType);
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await currentSup.GetAsync(smallPath)).StatusCode);
         using var prematureSupPhoto = await currentSup.GetAsync($"/api/v1/files/{firstFile}/content");
         Assert.Equal(HttpStatusCode.Forbidden, prematureSupPhoto.StatusCode);
         using var anonymous = factory.CreateClient();

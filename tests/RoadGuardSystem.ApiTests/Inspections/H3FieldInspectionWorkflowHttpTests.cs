@@ -544,12 +544,19 @@ public sealed partial class H3FieldInspectionWorkflowHttpTests(AuthenticationSql
         var submitted = await Post(client, path + "/submissions", follow, version: await Version(client, path)); Assert.Equal(HttpStatusCode.Created, submitted.StatusCode); var second = await submitted.Content.ReadFromJsonAsync<JsonElement>(); Assert.True(second.GetProperty("readiness").GetString() == "READY", second.GetRawText()); Assert.Equal(first.GetProperty("originalReviewDueAt").GetDateTimeOffset(), second.GetProperty("originalReviewDueAt").GetDateTimeOffset());
         var metadata = await client.GetAsync(path + $"/evidence/{file}"); Assert.Equal(HttpStatusCode.OK, metadata.StatusCode); var text = await metadata.Content.ReadAsStringAsync(); Assert.DoesNotContain("objectKey", text, StringComparison.OrdinalIgnoreCase); Assert.DoesNotContain("storageUri", text, StringComparison.OrdinalIgnoreCase); Assert.DoesNotContain(reporter.Id.ToString(), text, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(new byte[] { 255, 216, 255, 0 }, await client.GetByteArrayAsync(path + $"/evidence/{file}/content"));
+        var imagePath = path + $"/evidence/{file}/content?imagePreview=640";
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await client.GetAsync(imagePath + "&sourceVersion=stale")).StatusCode);
+        // This fixture contains only a JPEG prefix. Never fall back to unvalidated original bytes.
+        using var badImage = await client.GetAsync(imagePath);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, badImage.StatusCode);
+        Assert.Contains("preview_unavailable", await badImage.Content.ReadAsStringAsync());
         storage.FailOpen = true; var unavailable = await client.GetAsync(path + $"/evidence/{file}/content"); Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode); var unavailableBody = await unavailable.Content.ReadAsStringAsync(); Assert.Contains("storage_unavailable", unavailableBody); Assert.DoesNotContain("objectKey", unavailableBody, StringComparison.OrdinalIgnoreCase); storage.FailOpen = false;
         // Cached metadata and opaque file IDs must not become reusable authority.
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(path + "/history")).StatusCode);
         await Login(client, reporter.UserName!);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path + $"/evidence/{file}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path + $"/evidence/{file}/content")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(imagePath)).StatusCode);
         await Login(client, crew.UserName!);
         storage.AfterOpen = async () => { await using var revoke = sql.CreateDbContext(); await revoke.Database.ExecuteSqlInterpolatedAsync($"UPDATE ProjectMembers SET Status=2 WHERE ProjectId={scope.Project} AND UserId={crew.Id}"); }; storage.Disposed = false;
         var racePath = genericDownload ? $"/api/v1/files/{file}/content" : path + $"/evidence/{file}/content";

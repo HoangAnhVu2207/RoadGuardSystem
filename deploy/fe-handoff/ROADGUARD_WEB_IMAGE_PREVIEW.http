@@ -1,0 +1,22 @@
+# Use an authenticated development session. Do not save tokens here.
+@baseUrl = https://localhost:8443
+
+### Case report
+GET {{baseUrl}}/api/v1/cases/{{caseId}}/reports/{{reportId}}/evidence/{{evidenceId}}/content?imagePreview=640
+Accept: image/webp
+
+### FIELD task
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/field-inspection-tasks/{{taskId}}/evidence/{{fileId}}/content?imagePreview=640
+Accept: image/webp
+
+### Repair source
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/repair-packages/{{packageId}}/items/{{itemId}}/source-evidence/{{evidenceId}}/content?imagePreview=640
+Accept: image/webp
+
+### Repair source task
+GET {{baseUrl}}/api/v1/projects/{{projectId}}/repair-packages/{{packageId}}/items/{{itemId}}/source-tasks/{{taskId}}/evidence/{{fileId}}/content?imagePreview=640
+Accept: image/webp
+
+### FIELD file
+GET {{baseUrl}}/api/v1/files/{{fileId}}/content?imagePreview=640
+Accept: image/webp

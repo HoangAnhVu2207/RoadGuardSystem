@@ -32,6 +32,7 @@ builder.Services.AddApiPlatformServices(builder.Configuration, builder.Environme
 builder.Services.AddRoadGuardServerDeployment(builder.Configuration, builder.Environment.EnvironmentName);
 builder.Services.AddAiRealWorker(builder.Configuration);
 builder.Services.AddHostedService<ReportDuplicateScanWorker>();
+builder.Services.AddSingleton<RoadGuardSystem.API.Files.EvidencePreviewStore>();
 builder.Services.AddSingleton(sp => new RoadGuardSystem.API.Files.FrameThumbnailStore(
     sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<FileStorageOptions>>().Value.RootPath));
 builder.Services.AddScoped<RoadGuardSystem.API.Files.VideoPreviewSources>();

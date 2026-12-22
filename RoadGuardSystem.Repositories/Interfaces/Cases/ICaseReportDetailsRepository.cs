@@ -16,6 +16,8 @@ public interface ICaseReportDetailsRepository
 {
     Task<CaseReportRows> ReadAsync(Guid actor, UserRoleCode role, Guid caseId, DateTimeOffset? beforeReceivedAt,
         Guid? beforeReportId, int take, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token);
+    Task<RoadGuardSystem.Repositories.Files.FileMetadataPersistenceView> ResolveAsync(Guid actor, UserRoleCode role,
+        Guid caseId, Guid reportId, Guid evidenceId, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token);
     Task<CaseEvidenceContent> DownloadAsync(Guid actor, UserRoleCode role, Guid caseId, Guid reportId,
         Guid evidenceId, Func<Guid, CancellationToken, Task<bool>> projectAccess, CancellationToken token);
 }

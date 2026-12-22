@@ -111,8 +111,14 @@ public sealed partial class FieldPolicyPointHttpTests
                 requiredMeasurementType = 1,
                 measurementScope = JsonSerializer.Serialize(new
                 {
-                    scope.PhysicalRoadId, scope.RouteVersionId, scope.SegmentSetId, segmentId = segment.Id,
-                    scope.FromMeters, scope.ToMeters, scope.OffsetFromMeters, scope.OffsetToMeters
+                    scope.PhysicalRoadId,
+                    scope.RouteVersionId,
+                    scope.SegmentSetId,
+                    segmentId = segment.Id,
+                    scope.FromMeters,
+                    scope.ToMeters,
+                    scope.OffsetFromMeters,
+                    scope.OffsetToMeters
                 }, Json),
                 assignedToUserId = crewId,
                 dueAt = DateTimeOffset.UtcNow.AddHours(2),

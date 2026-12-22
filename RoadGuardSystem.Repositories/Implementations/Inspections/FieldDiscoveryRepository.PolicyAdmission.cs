@@ -27,11 +27,11 @@ public sealed partial class FieldDiscoveryRepository
             photos.Select(x => x.ChecksumSha256).Distinct(StringComparer.OrdinalIgnoreCase).Count() != photos.Length)
             Deny(400, "point_evidence_duplicate_or_invalid");
         var ids = photos.Select(x => x.FileId).ToArray();
+        // A signed capture always needs its original point binding, even for a direct Crew upload.
         var files = await (from file in db.Files.AsNoTracking()
                            join scope in db.FileScopes.AsNoTracking() on file.Id equals scope.FileId
                            join upload in db.UploadSessions.AsNoTracking() on file.Id equals upload.FileId
                            where ids.Contains(file.Id) && scope.ProjectId == point.ProjectId &&
-                               // A signed capture always needs its original point binding, even for a direct Crew upload.
                                !db.Set<OfflineEvidenceCaptureReference>().Any(c => c.FileId == file.Id) &&
                                scope.OwnerUserId == point.CrewId && file.UploadedByUserId == point.CrewId &&
                                upload.OwnerUserId == point.CrewId && upload.Status == UploadSessionStatus.Verified &&

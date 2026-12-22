@@ -45,7 +45,21 @@ public sealed partial class FieldDiscoveryRepository
     }
     private async Task PolicyResultReadyAsync(FieldPolicyPointExecution point, CancellationToken token)
     {
-        await PolicyAcceptedDefectAsync(point, token);
+        var defect = await PolicyAcceptedDefectAsync(point, token);
+        // Two unrelated pending sources can be linked to one defect after START.
+        // Serialize PM decisions with START and NORMAL, retaining the losing submission for review.
+        if (await PolicyPointExecutionBindingAsync(point, point.StartOriginId, "POINT_START", token) is null)
+        {
+            var facts = (await PolicyAssessmentAsync(point, token)).Stored.Facts;
+            var parent = await ParentAsync(db, point.ProjectId, point.ParentTaskId, token);
+            var scope = parent is not null && facts.LocationProof.ObservedSegmentId is Guid segment
+                ? await PinnedScopeAsync(point.ProjectId, parent, segment, facts.Scope, token) : null;
+            if (scope is null) Deny(409, "point_confirmed_source_scope_mismatch");
+            await RepairWorkflowRepository.LockDiscoveryRoadAsync(db, point.ProjectId, scope.PhysicalRoadId, token);
+            if (await RepairWorkflowRepository.SameWorkScopeConflictAsync(db, point.ProjectId, scope, defect,
+                point.SourceId, point.Id, token, finalizing: true))
+                Deny(409, "point_admission_denied", new[] { "FIELD_SCOPE_CONFLICT" });
+        }
         if (point.StartedAt is null || point.FinishedAt is null || point.WindowExpiresAt is null ||
             point.FinishedAt >= point.WindowExpiresAt &&
                 (await PolicyPointExecutionBindingAsync(point, point.StartOriginId, "POINT_START", token) is null ||

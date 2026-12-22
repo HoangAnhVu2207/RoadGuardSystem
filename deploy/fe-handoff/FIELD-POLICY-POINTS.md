@@ -1,5 +1,14 @@
 # FIELD policy point R2 — contract tích hợp BE/Web/Mobile
 
+## R2 online
+
+Áp dụng cho lệnh trực tuyến khi dự án đã bật tính năng. Kiểm tra phiên bản triển khai trước khi nghiệm thu. Không thay URL, DTO, quyền hoặc cơ chế phát lại.
+
+- **Web PM** có thể giao các việc độc lập trên cùng tuyến. Không yêu cầu SUP tạo Coverage trước. PM tự điều phối nhân sự và thời gian. Vị trí trùng nhau không chứng minh hai nguồn là cùng một lỗi. Lập NORMAL vẫn cần kiểm cả `eligible` và lý do khi API kiểm tra trả 200.
+- **Mobile Crew** dùng kết quả assessment hiện hành, ETag và đúng chuỗi ID bên dưới. Đừng tự chặn theo Coverage cũ. Lệnh START đánh giá lại điều kiện và không sửa lịch sử. Chỉ đo hoặc vượt ngưỡng thì dùng nhánh chuyển NORMAL khi đủ điều kiện. Không tạo START thay thế. Giữ kiểm tra GPS, vị trí, ảnh, hạn và thiết bị. Quy tắc offline ký số không thay đổi.
+- **Nguồn phát sinh** có thể còn `PENDING_PM` lúc START. Trước ACCEPT, PM phải đối soát nguồn. Nếu nhận `409 point_source_decision_required`, đọc lại nguồn và quyết định trước khi duyệt. Hai nguồn khác nhau có thể đã được thi công trước khi biết chúng trùng nhau.
+- **PM duyệt và xác nhận** từng kết quả. Khi một kết quả đã xác nhận cho cùng lỗi và cùng phần việc, lần xác nhận trùng trả `409 point_admission_denied` với `FIELD_SCOPE_CONFLICT`. Đọc lại điểm và lịch sử, đối chiếu ảnh và khối lượng, dùng REJECT kèm lý do cho kết quả trùng. Giữ cả hai hồ sơ. SUP không duyệt thay PM. Nếu mất phản hồi, đọc lại trước khi thử lại, giữ nguyên khóa và nội dung cho cùng lệnh.
+
 Trạng thái: BE local, cờ mặc định tắt, chưa push hoặc deploy. Base `9213841e3821d0925b672c15036d80df8147f41c`; worktree `D:\RG-defect-group-batch`. Bản này chỉ mô tả opt-in mới; xem phạm vi đã kiểm tại mục 15. Không hiểu tài liệu này là production đã bật.
 
 ## 1. Quyết định M0 và cách tận dụng luồng cũ

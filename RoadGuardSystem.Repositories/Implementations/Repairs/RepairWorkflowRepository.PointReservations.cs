@@ -9,13 +9,16 @@ namespace RoadGuardSystem.Repositories.Implementations.Repairs;
 
 public sealed partial class RepairWorkflowRepository
 {
-    private enum PointReservationScope { Original, FormalAdmission, SameWork }
+    private enum PointReservationScope { Original, FormalAdmission, SameWork, ConfirmedOnly }
 
     internal static async Task<bool> SameWorkScopeConflictAsync(RoadGuardDbContext context, Guid project,
-        RepairActualScope requested, Guid? defectId, Guid? sourceId, Guid excludePointId, CancellationToken token)
+        RepairActualScope requested, Guid? defectId, Guid? sourceId, Guid excludePointId, CancellationToken token,
+        bool finalizing = false)
     {
+        if (defectId is null && sourceId is null) return true;
+        var mode = finalizing ? PointReservationScope.ConfirmedOnly : PointReservationScope.SameWork;
         if (await PointScopeConflictAsync(context, project, requested, defectId, excludePointId,
-                PointReservationScope.SameWork, sourceId, token) is not null)
+                mode, sourceId, token) is not null)
             return true;
         if (defectId is null) return false;
 
@@ -50,6 +53,7 @@ public sealed partial class RepairWorkflowRepository
                       join parent in context.FieldInspectionTasks.AsNoTracking() on point.ParentTaskId equals parent.Id
                       where point.ProjectId == project && parent.ProjectId == project && entry.ProjectId == project &&
                           entry.PointId == point.Id && entry.Kind == "ASSESSMENT" && point.StartOriginId != null &&
+                          (admission != PointReservationScope.ConfirmedOnly || point.State == "CONFIRMED") &&
                           point.State != "NORMAL_REQUIRED" && point.State != "SOURCE_REJECTED" &&
                           (excludePointId == null || point.Id != excludePointId) &&
                           (point.State == "CONFIRMED"
@@ -87,6 +91,7 @@ public sealed partial class RepairWorkflowRepository
                             join parent in context.FieldInspectionTasks.AsNoTracking() on point.ParentTaskId equals parent.Id
                             where point.ProjectId == project && entry.ProjectId == project && entry.PointId == point.Id &&
                                 entry.Kind == "ASSESSMENT" && point.StartOriginId != null &&
+                                (admission != PointReservationScope.ConfirmedOnly || point.State == "CONFIRMED") &&
                                 point.State != "NORMAL_REQUIRED" && point.State != "SOURCE_REJECTED" &&
                                 (excludePointId == null || point.Id != excludePointId) &&
                                 (point.State == "CONFIRMED"

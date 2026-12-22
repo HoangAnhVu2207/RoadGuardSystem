@@ -1,6 +1,8 @@
 # FIELD-POLICY-AUTHORITY-NORMAL-REUSE — Kế hoạch Backend chi tiết
 ## Điểm đã giao và lỗi phát sinh: hai chế độ giao việc, authority theo policy, tái dùng đo vào NORMAL
 
+**Quyết định R2 online ngày 22/12/2026** — PM điều phối công việc độc lập trên cùng tuyến. Thiếu Coverage hoặc giao nhau về hình học giữa các công việc khác nhau không tự chặn START. Đối chiếu định danh công việc phía server ở cả hai chiều R2 và NORMAL. Nguồn chưa được PM đối soát có thể được thi công theo policy, vì vậy phải kiểm tra lại khi duyệt và xác nhận để tránh tính trùng. Giữ ràng buộc của P1, offline ký số, lịch sử, quyền và bằng chứng. Xem [hướng dẫn Web và Mobile](../../deploy/fe-handoff/FIELD-POLICY-POINTS.md#r2-online). Quyết định này ưu tiên hơn các mô tả cũ về Coverage và chồng lấn trong tài liệu này.
+
 **Trạng thái thực thi R2** — Đã triển khai trên worktree local. Xem quyết định M0 và [contract tích hợp, phạm vi kiểm chứng](../../deploy/fe-handoff/FIELD-POLICY-POINTS.md). Các mục 1–24 giữ bản kế hoạch ban đầu để truy vết, bao gồm những câu mô tả trạng thái trước khi giao triển khai. Khi khác biệt, ưu tiên quyết định M0 và contract đối chiếu source local.
 **Revision kế hoạch:** R2, cập nhật theo FE rev2 ngày 21/12/2026. **Ngày:** 21/12/2026. **Base source:** 9213841e3821d0925b672c15036d80df8147f41c.
 **Worktree:** D:\RG-defect-group-batch; branch codex/defect-group-batch. HEAD đúng base; lượt soạn R1 bắt đầu sạch, đầu lượt R2 có chính file plan R1 chưa track và được giữ/cập nhật tại chỗ. Các WIP checkout khác, Mobile và stack fixture Android ngoài phạm vi, không thao tác.

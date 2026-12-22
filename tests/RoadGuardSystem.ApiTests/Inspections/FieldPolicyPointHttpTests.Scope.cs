@@ -22,6 +22,13 @@ public sealed partial class FieldPolicyPointHttpTests
     [InlineData(false)]
     [InlineData(true)]
     public async Task OnlinePolicyStartsAllowOverlappingIndependentWorkButRejectAnExistingLinkedReservation(bool targetInsertedFirst)
+        => await ExerciseScope(targetInsertedFirst, false);
+
+    [Fact]
+    public async Task LateLinksToOneDefectAllowOnlyOneConfirmationAndRetainBothSubmissions()
+        => await ExerciseScope(false, true);
+
+    private async Task ExerciseScope(bool targetInsertedFirst, bool lateLinks)
     {
         await using var storage = await OwnedWebMinio.StartAsync(createBucket: true);
         await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString,
@@ -126,7 +133,7 @@ public sealed partial class FieldPolicyPointHttpTests
             return (path, assignment.Id);
         }
 
-        async Task<(Guid PointId, string Path, Guid AssessmentId, string Version, JsonElement Result)> PreparePoint(
+        async Task<(Guid PointId, string Path, Guid AssessmentId, string Version, JsonElement Result, List<FieldPointPhotoInput> Photos)> PreparePoint(
             (string Path, Guid Assignment) parent, HttpClient session, bool linkTarget = false)
         {
             var pointId = Guid.NewGuid();
@@ -138,7 +145,7 @@ public sealed partial class FieldPolicyPointHttpTests
                 clientObservationId = pointId,
                 assignmentId = parent.Assignment,
                 flowVersion = 3,
-                subjectKind = linkTarget ? FieldPolicyPointRules.DiscoveredSource : FieldPolicyPointRules.AssignedDefect
+                subjectKind = linkTarget || lateLinks ? FieldPolicyPointRules.DiscoveredSource : FieldPolicyPointRules.AssignedDefect
             }, task.Headers.ETag!.Tag);
             await Body(recorded, HttpStatusCode.Created);
             var photos = new List<FieldPointPhotoInput>();
@@ -155,7 +162,7 @@ public sealed partial class FieldPolicyPointHttpTests
             using var current = await session.GetAsync(path);
             var view = await Body(current, HttpStatusCode.OK);
             var version = current.Headers.ETag!.Tag;
-            if (linkTarget)
+            if (linkTarget || lateLinks)
             {
                 var evidence = photos.Where(x => x.Purpose == "BEFORE").Select(x =>
                     new FieldDiscoveryPhotoInput(x.FileId, x.ChecksumSha256, null, null, x.CapturedAt)).ToArray();
@@ -164,10 +171,13 @@ public sealed partial class FieldPolicyPointHttpTests
                         facts.Severity, facts.ObservedAt, facts.LocationProof, facts.Scope, facts.Measurements, facts.StopConditions,
                         evidence, facts.ChecklistVersion), Quote(view.GetProperty("sourceVersion").GetString()!));
                 await Body(publishedSource, HttpStatusCode.Created);
-                using var targetDecision = await Post(pm, prefix + $"/field-observations/{pointId}/decisions",
-                    new FieldDiscoveryDecisionInput(Guid.NewGuid(), "LINK_EXISTING", "Same defect and repair footprint", target.Id,
-                        target.Version), publishedSource.Headers.ETag!.Tag);
-                await Body(targetDecision, HttpStatusCode.Created);
+                if (!lateLinks)
+                {
+                    using var targetDecision = await Post(pm, prefix + $"/field-observations/{pointId}/decisions",
+                        new FieldDiscoveryDecisionInput(Guid.NewGuid(), "LINK_EXISTING", "Same defect and repair footprint", target.Id,
+                            target.Version), publishedSource.Headers.ETag!.Tag);
+                    await Body(targetDecision, HttpStatusCode.Created);
+                }
                 using var refreshed = await session.GetAsync(path);
                 await Body(refreshed, HttpStatusCode.OK);
                 version = refreshed.Headers.ETag!.Tag;
@@ -175,7 +185,7 @@ public sealed partial class FieldPolicyPointHttpTests
             using var assessed = await Post(session, path + "/assessments",
                 new FieldPointAssessmentRequest(Guid.NewGuid(), null, photos.ToArray(), facts), version);
             var result = await Body(assessed, HttpStatusCode.Created);
-            return (pointId, path, result.GetProperty("entryId").GetGuid(), assessed.Headers.ETag!.Tag, result);
+            return (pointId, path, result.GetProperty("entryId").GetGuid(), assessed.Headers.ETag!.Tag, result, photos);
         }
 
         var unrelatedTask = await CreateTask(unrelated, source.Crew, crew);
@@ -190,6 +200,63 @@ public sealed partial class FieldPolicyPointHttpTests
             var error = await Body(denied, HttpStatusCode.Conflict);
             Assert.Equal("point_admission_denied", error.GetProperty("code").GetString());
             Assert.Contains(error.GetProperty("reasonCodes").EnumerateArray(), x => x.GetString() == "FIELD_SCOPE_CONFLICT");
+        }
+
+        if (lateLinks)
+        {
+            async Task<(string Path, Guid Submission, string Version)> Submit(HttpClient session,
+                Guid id, string path, Guid assessment, string version, List<FieldPointPhotoInput> photos)
+            {
+                using var started = await Start(session, path, assessment, version);
+                var origin = (await Body(started, HttpStatusCode.Created)).GetProperty("point").GetProperty("startOriginId").GetGuid();
+                using var finished = await Post(session, path + "/finishes",
+                    new FieldPointExecutionInput(Guid.NewGuid(), origin), started.Headers.ETag!.Tag);
+                var finish = (await Body(finished, HttpStatusCode.Created)).GetProperty("point").GetProperty("finishOriginId").GetGuid();
+                for (var i = 0; i < 3; i++)
+                    photos.Add(await Upload(factory, session, source.Project, id, "AFTER", (byte)(130 + i)));
+                using var submitted = await Post(session, path + "/submissions",
+                    new FieldPointResultInput(Guid.NewGuid(), assessment, origin, finish, photos.ToArray()), finished.Headers.ETag!.Tag);
+                var submission = (await Body(submitted, HttpStatusCode.Created)).GetProperty("entryId").GetGuid();
+                using var read = await pm.GetAsync(path);
+                var snapshot = await Body(read, HttpStatusCode.OK);
+                var current = await db.Defects.AsNoTracking().Where(x => x.Id == formalDefect.Id)
+                    .Select(x => EF.Property<byte[]>(x, "RowVersion")).SingleAsync();
+                using var link = await Post(pm, prefix + $"/field-observations/{id}/decisions",
+                    new FieldDiscoveryDecisionInput(Guid.NewGuid(), "LINK_EXISTING", "Late identification", formalDefect.Id,
+                        Convert.ToBase64String(current)), Quote(snapshot.GetProperty("sourceVersion").GetString()!));
+                await Body(link, HttpStatusCode.Created);
+                using var linked = await pm.GetAsync(path);
+                await Body(linked, HttpStatusCode.OK);
+                return (path, submission, linked.Headers.ETag!.Tag);
+            }
+
+            var a = await Submit(crew, first.PointId, first.Path, first.AssessmentId, first.Version, first.Photos);
+            var b = await Submit(otherCrewSession, second.PointId, second.Path, second.AssessmentId, second.Version, second.Photos);
+            async Task<(Guid Review, string Version)> Approve((string Path, Guid Submission, string Version) item)
+            {
+                using var review = await Post(pm, item.Path + "/reviews",
+                    new FieldPointReviewInput(Guid.NewGuid(), item.Submission, "ACCEPT", "Evidence checked"), item.Version);
+                return ((await Body(review, HttpStatusCode.Created)).GetProperty("entryId").GetGuid(), review.Headers.ETag!.Tag);
+            }
+            var ra = await Approve(a);
+            var rb = await Approve(b);
+            using var accepted = await Post(pm, a.Path + "/final-confirmation",
+                new FieldPointFinalInput(Guid.NewGuid(), ra.Review, "Confirm once"), ra.Version);
+            await Body(accepted, HttpStatusCode.Created);
+            using var duplicate = await Post(pm, b.Path + "/final-confirmation",
+                new FieldPointFinalInput(Guid.NewGuid(), rb.Review, "Do not double count"), rb.Version);
+            await AssertScopeDenial(duplicate);
+            using var retry = await Post(pm, b.Path + "/reviews",
+                new FieldPointReviewInput(Guid.NewGuid(), b.Submission, "ACCEPT", "Recheck late link"), rb.Version);
+            await AssertScopeDenial(retry);
+            using var reject = await Post(pm, b.Path + "/reviews",
+                new FieldPointReviewInput(Guid.NewGuid(), b.Submission, "REJECT", "Duplicate result, preserve evidence"), rb.Version);
+            await Body(reject, HttpStatusCode.Created);
+            var entries = db.Set<FieldPolicyPointEntry>().AsNoTracking()
+                .Where(x => x.PointId == first.PointId || x.PointId == second.PointId);
+            Assert.Equal(2, await entries.CountAsync(x => x.Kind == "SUBMISSION"));
+            Assert.Equal(1, await entries.CountAsync(x => x.Kind == "CONFIRMED"));
+            return;
         }
 
         Guid linkedId;

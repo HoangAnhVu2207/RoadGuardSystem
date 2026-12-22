@@ -174,10 +174,10 @@ jobs:
             flow: "Processing, defects and cases (2/2)"
             minio: true
           - lane: 8
-            flow: "Field operations, exports and sandbox (1/2)"
+            flow: "Field operations, exports and sandbox (1/3)"
             minio: true
           - lane: 9
-            flow: "Field operations, exports and sandbox (2/2)"
+            flow: "Field operations, exports and sandbox (2/3)"
             minio: true
           - lane: 10
             flow: "Field operations, exports and sandbox (3/3)"

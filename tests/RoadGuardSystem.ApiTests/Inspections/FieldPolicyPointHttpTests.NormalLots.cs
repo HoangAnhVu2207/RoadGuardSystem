@@ -366,4 +366,63 @@ public sealed partial class FieldPolicyPointHttpTests
             Guid.NewGuid().ToString(), "\"" + defectVersion + "\"", null, default);
         Assert.Equal(200, verification.Status);
     }
+
+    [Fact]
+    public async Task NormalOptionsUseDefaultCatalogWhenProjectCatalogIsMissing()
+    {
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
+        await using var db = sql.CreateDbContext();
+        var s = await GenuineProtectedSource.Seed(db, sql);
+        using var pm = await Login(factory, s.Pm);
+        var config = factory.Services.GetRequiredService<IConfiguration>();
+        var type = await db.Defects.Where(x => x.Id == s.Defect).Select(x => x.DefectTypeCode).SingleAsync();
+        var prefix = "NormalRepairLots:DefaultOptions:0:";
+        config[prefix + "RoadPart"] = "CARRIAGEWAY";
+        config[prefix + "RoadPartLabel"] = "Carriageway";
+        config[prefix + "MethodCode"] = "RESURFACE";
+        config[prefix + "MethodLabel"] = "Resurface";
+        config[prefix + "DefectTypeCode"] = type;
+        config[prefix + "ChecklistVersion"] = "v1";
+        config[prefix + "Version"] = "default-catalog-1";
+        config[prefix + "EffectiveFrom"] = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O");
+        config[prefix + "EffectiveTo"] = DateTimeOffset.UtcNow.AddHours(1).ToString("O");
+
+        using var response = await pm.GetAsync($"/api/v1/projects/{s.Project}/normal-repair-options");
+        var body = await Body(response, HttpStatusCode.OK);
+        var options = body.EnumerateArray().ToArray();
+        var option = Assert.Single(options.Where(x => x.GetProperty("version").GetString() == "default-catalog-1"));
+        Assert.Equal("CARRIAGEWAY", option.GetProperty("roadPart").GetString());
+        Assert.Equal("RESURFACE", option.GetProperty("methodCode").GetString());
+        Assert.Equal("default-catalog-1", option.GetProperty("version").GetString());
+    }
+
+    [Fact]
+    public async Task NormalOptionsPreferNonEmptyProjectCatalogOverDefaultCatalog()
+    {
+        await using var factory = new AuthenticationWebApplicationFactory(sql.ConnectionString);
+        await using var db = sql.CreateDbContext();
+        var s = await GenuineProtectedSource.Seed(db, sql);
+        using var pm = await Login(factory, s.Pm);
+        var config = factory.Services.GetRequiredService<IConfiguration>();
+        var type = await db.Defects.Where(x => x.Id == s.Defect).Select(x => x.DefectTypeCode).SingleAsync();
+        void Put(string prefix, string method, string version)
+        {
+            config[prefix + "RoadPart"] = "CARRIAGEWAY";
+            config[prefix + "RoadPartLabel"] = "Carriageway";
+            config[prefix + "MethodCode"] = method;
+            config[prefix + "MethodLabel"] = method;
+            config[prefix + "DefectTypeCode"] = type;
+            config[prefix + "ChecklistVersion"] = "v1";
+            config[prefix + "Version"] = version;
+            config[prefix + "EffectiveFrom"] = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O");
+            config[prefix + "EffectiveTo"] = DateTimeOffset.UtcNow.AddHours(1).ToString("O");
+        }
+        Put("NormalRepairLots:DefaultOptions:0:", "DEFAULT_METHOD", "default-catalog-1");
+        Put($"NormalRepairLots:Projects:{s.Project:D}:Options:0:", "PROJECT_METHOD", "project-catalog-1");
+
+        using var response = await pm.GetAsync($"/api/v1/projects/{s.Project}/normal-repair-options");
+        var option = Assert.Single((await Body(response, HttpStatusCode.OK)).EnumerateArray());
+        Assert.Equal("PROJECT_METHOD", option.GetProperty("methodCode").GetString());
+        Assert.Equal("project-catalog-1", option.GetProperty("version").GetString());
+    }
 }

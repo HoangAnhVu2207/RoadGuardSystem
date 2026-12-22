@@ -45,6 +45,9 @@ public sealed partial class FieldDiscoveryRepository
     private async Task<JsonElement> PolicyViewAsync(FieldPolicyPointExecution p, CancellationToken token)
     {
         var subject = await PolicySubjectAsync(p, token);
+        var policy = p.PolicySetId is Guid policySetId
+            ? await PolicySchemaAsync(p, policySetId, token)
+            : (JsonElement?)null;
         var source = p.SourceId is Guid sourceId ? await FindAsync(p.ProjectId, sourceId, false, token) : null;
         var assessment = p.LatestAssessmentId is Guid id
             ? await PolicyEntries.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.PointId == p.Id, token) : null;
@@ -96,6 +99,7 @@ public sealed partial class FieldDiscoveryRepository
             p.ConfirmedAt,
             p.ParentStartOriginId,
             p.OriginalStartedAt,
+            policy,
             measurement = storedAssessment is null ? null : new
             {
                 assessmentId = assessment!.Id,
@@ -120,6 +124,31 @@ public sealed partial class FieldDiscoveryRepository
                 version = Version(referral.RowVersion),
                 measurementAccepted = referral.State == "ACCEPTED"
             }
+        }, Json);
+    }
+    private async Task<JsonElement> PolicySchemaAsync(FieldPolicyPointExecution point, Guid policySetId, CancellationToken token)
+    {
+        var set = await PolicySets.AsNoTracking().SingleOrDefaultAsync(x => x.Id == policySetId && x.ProjectId == point.ProjectId, token);
+        if (set is null || set.RevokedAt is not null) Deny(409, "policy_snapshot_unavailable");
+        var task = await db.FieldInspectionTasks.AsNoTracking().SingleOrDefaultAsync(x => x.Id == point.ParentTaskId && x.ProjectId == point.ProjectId, token);
+        if (task is null) Deny(409, "policy_snapshot_unavailable");
+        var defectTypeCode = await db.Defects.AsNoTracking().Where(x => x.Id == task.DefectId && x.ProjectId == point.ProjectId)
+            .Select(x => x.DefectTypeCode).SingleOrDefaultAsync(token);
+        if (string.IsNullOrWhiteSpace(defectTypeCode)) Deny(409, "policy_snapshot_unavailable");
+        var ids = set.Rules().Select(x => x.PolicyRevisionId).Distinct().ToArray();
+        var policies = await db.Set<RepairPolicyRevision>().AsNoTracking().Include(x => x.Measurements)
+            .Include(x => x.Revocations).Where(x => ids.Contains(x.Id) && x.ProjectId == point.ProjectId &&
+                x.DefectTypeCode == defectTypeCode && x.PublishedAt <= clock.GetUtcNow()).ToArrayAsync(token);
+        if (policies.Length != 1 || policies[0].IsRevoked || policies[0].Measurements.Count == 0)
+            Deny(409, "policy_snapshot_unavailable");
+        var revision = policies[0];
+        return JsonSerializer.SerializeToElement(new
+        {
+            policySetRevisionId = set.Id,
+            defectTypeCode = revision.DefectTypeCode,
+            checklistVersion = revision.ChecklistVersion,
+            measurements = revision.Measurements,
+            stopConditions = revision.StopConditions
         }, Json);
     }
     private async Task<Mutation?> ExistingPolicyOrigin(Guid project, Guid point, Guid origin, string hash, CancellationToken token)
@@ -168,6 +197,9 @@ public sealed partial class FieldDiscoveryRepository
             await Observations.AnyAsync(x => x.Id == input.PointId, token)) Deny(409, "point_identity_conflict");
         var intent = await db.Set<FieldPolicyTaskIntent>().AsNoTracking().SingleOrDefaultAsync(x =>
             x.TaskId == task && x.ProjectId == project, token);
+        if (parent.TaskMode == "CONDITIONAL_FT" &&
+            (intent is null || intent.Mode != FieldPolicyPointRules.ConditionalRepair || intent.PolicySetId is null))
+            Deny(409, "policy_intent_required");
         // A native repair already owns execution of its assigned Defect. Only new discoveries
         // on a NORMAL parent may enter the project-policy workflow.
         if (parent.TaskMode == "NORMAL" && input.SubjectKind != FieldPolicyPointRules.DiscoveredSource ||

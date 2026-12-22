@@ -295,7 +295,31 @@ public sealed partial class FieldPolicyPointHttpTests
         await Body(parentRead, HttpStatusCode.OK);
         using var record = await Post(crew, parent + "/repair-points", new
         { clientObservationId = point, assignmentId = assignment.Id, flowVersion = 3, subjectKind }, parentRead.Headers.ETag!.Tag);
-        await Body(record, HttpStatusCode.Created);
+        var pointBody = await Body(record, HttpStatusCode.Created);
+        Assert.Equal(3, pointBody.GetProperty("flowVersion").GetInt32());
+        Assert.Equal(measureOnly ? FieldPolicyPointRules.MeasureOnly : FieldPolicyPointRules.ConditionalRepair,
+            pointBody.GetProperty("assignmentMode").GetString());
+        if (measureOnly)
+        {
+            Assert.True(pointBody.TryGetProperty("policy", out var absentPolicy));
+            Assert.Equal(JsonValueKind.Null, absentPolicy.ValueKind);
+            Assert.True(pointBody.TryGetProperty("policySetRevisionId", out var absentPolicyId));
+            Assert.Equal(JsonValueKind.Null, absentPolicyId.ValueKind);
+        }
+        else
+        {
+            Assert.Equal(setId, pointBody.GetProperty("policySetRevisionId").GetGuid());
+            var schema = pointBody.GetProperty("policy");
+            Assert.Equal(setId, schema.GetProperty("policySetRevisionId").GetGuid());
+            Assert.Equal(policy.DefectTypeCode, schema.GetProperty("defectTypeCode").GetString());
+            Assert.Equal(policy.ChecklistVersion, schema.GetProperty("checklistVersion").GetString());
+            var measurement = Assert.Single(schema.GetProperty("measurements").EnumerateArray());
+            Assert.Equal("DepressionDepth", measurement.GetProperty("code").GetString());
+            Assert.Equal("mm", measurement.GetProperty("unit").GetString());
+            Assert.Equal(0, measurement.GetProperty("minimum").GetDecimal());
+            Assert.Equal(3, measurement.GetProperty("maximum").GetDecimal());
+            Assert.Equal("DANGER", Assert.Single(schema.GetProperty("stopConditions").EnumerateArray()).GetString());
+        }
         Assert.Equal(condition == "discovered", await db.Set<FieldDiscovery>().AnyAsync(x => x.Id == point));
         using var collision = await Post(crew, parent + "/repair-points",
             new { clientObservationId = point, assignmentId = assignment.Id }, parentRead.Headers.ETag!.Tag);

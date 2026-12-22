@@ -18,7 +18,10 @@ public sealed partial class NormalDispatchRepository
     private NormalLotOption[] Options(Guid project)
     {
         var now = clock.GetUtcNow();
-        var rows = lotConfiguration?.GetSection($"NormalRepairLots:Projects:{project:D}:Options").Get<NormalLotOption[]>() ?? [];
+        var projectRows = lotConfiguration?.GetSection($"NormalRepairLots:Projects:{project:D}:Options").Get<NormalLotOption[]>();
+        var rows = projectRows is { Length: > 0 }
+            ? projectRows
+            : lotConfiguration?.GetSection("NormalRepairLots:DefaultOptions").Get<NormalLotOption[]>() ?? [];
         return rows.Where(x => x != null && Code(x.RoadPart) && Code(x.MethodCode) &&
             !string.IsNullOrWhiteSpace(x.RoadPartLabel) && !string.IsNullOrWhiteSpace(x.MethodLabel) &&
             !string.IsNullOrWhiteSpace(x.DefectTypeCode) && !string.IsNullOrWhiteSpace(x.ChecklistVersion) &&

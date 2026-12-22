@@ -2308,7 +2308,8 @@
         "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.OnlinePolicyStartsAllowOverlappingIndependentWorkButRejectAnExistingLinkedReservation(targetInsertedFirst: False)",
         "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.LateLinksToOneDefectAllowOnlyOneConfirmationAndRetainBothSubmissions",
         "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.NormalLotRoundTrip(size: 3)",
-        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.NormalLotRoundTrip(size: 100)"
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.NormalLotRoundTrip(size: 100)",
+        "RoadGuardSystem.ApiTests.Inspections.FieldPolicyPointHttpTests.ConditionalPointReceiptIncludesPublishedPolicySchema"
       ]
     },
     {

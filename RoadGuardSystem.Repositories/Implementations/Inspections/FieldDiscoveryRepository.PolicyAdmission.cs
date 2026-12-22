@@ -16,6 +16,8 @@ internal sealed record PolicyAssessmentStored(FieldPolicyAssessmentFacts Facts, 
 
 public sealed partial class FieldDiscoveryRepository
 {
+    private enum PolicyAdmissionPath { SignedOffline, DirectOnline }
+
     private async Task<FieldPointPhotoInput[]> PolicyPhotosAsync(FieldPolicyPointExecution point,
         FieldPointPhotoInput[] photos, CancellationToken token)
     {
@@ -98,7 +100,8 @@ public sealed partial class FieldDiscoveryRepository
     }
 
     private async Task<PolicyAssessmentStored> EvaluatePolicyPointAsync(FieldPolicyPointExecution point,
-        FieldPolicyAssessmentFacts facts, FieldPointPhotoInput[] inputPhotos, CancellationToken token, bool retainedMeasurementReview = false)
+        FieldPolicyAssessmentFacts facts, FieldPointPhotoInput[] inputPhotos,
+        PolicyAdmissionPath admissionPath, bool retainedMeasurementReview, CancellationToken token)
     {
         var parent = await ParentAsync(db, point.ProjectId, point.ParentTaskId, token);
         var assignment = await db.FieldInspectionAssignments.AsNoTracking().SingleOrDefaultAsync(x => x.Id == point.AssignmentId &&
@@ -186,11 +189,34 @@ public sealed partial class FieldDiscoveryRepository
         if (physical is not null && located)
         {
             await RepairWorkflowRepository.LockDiscoveryRoadAsync(db, point.ProjectId, physical.PhysicalRoadId, token);
-            if ((await RoadCoverageResolver.Resolve(db, point.ProjectId, physical, now, token)).State != "CONFIRMED")
+            Guid? resolvedDefectId = point.SubjectKind == FieldPolicyPointRules.AssignedDefect
+                ? assignedDefect?.Id
+                : null;
+            if (admissionPath == PolicyAdmissionPath.DirectOnline && point.SourceId is Guid currentSourceId)
+            {
+                var currentSource = await FindAsync(point.ProjectId, currentSourceId, false, token);
+                if (currentSource?.State is "KEEP_NEW" or "LINK_EXISTING")
+                {
+                    if (currentSource.DefectId is Guid linkedDefect &&
+                        await db.Defects.AsNoTracking().AnyAsync(x => x.Id == linkedDefect &&
+                            x.ProjectId == point.ProjectId && x.Status != DefectStatus.Unknown &&
+                            x.Status != DefectStatus.Rejected, token))
+                        resolvedDefectId = linkedDefect;
+                    else
+                        reasons.Add("POINT_SOURCE_PUBLICATION_REQUIRED");
+                }
+            }
+            if (admissionPath == PolicyAdmissionPath.SignedOffline &&
+                (await RoadCoverageResolver.Resolve(db, point.ProjectId, physical, now, token)).State != "CONFIRMED")
                 reasons.Add("FIELD_COVERAGE_UNVERIFIED");
-            if (await RepairWorkflowRepository.HasDiscoveryScopeConflictAsync(db, point.ProjectId, physical,
-                facts.Scope, null, token, point.Id)) reasons.Add("FIELD_SCOPE_CONFLICT");
-            if (point.SubjectKind == FieldPolicyPointRules.AssignedDefect)
+            var sameWorkConflict = admissionPath == PolicyAdmissionPath.DirectOnline
+                ? await RepairWorkflowRepository.SameWorkScopeConflictAsync(db, point.ProjectId, physical,
+                    resolvedDefectId,
+                    point.SourceId, point.Id, token)
+                : await RepairWorkflowRepository.HasDiscoveryScopeConflictAsync(db, point.ProjectId, physical,
+                    facts.Scope, null, token, point.Id);
+            if (sameWorkConflict) reasons.Add("FIELD_SCOPE_CONFLICT");
+            if (admissionPath == PolicyAdmissionPath.SignedOffline && point.SubjectKind == FieldPolicyPointRules.AssignedDefect)
             {
                 var formal = await db.RepairObligations.AsNoTracking().Include(x => x.Scope).Where(x =>
                     x.ProjectId == point.ProjectId && x.DefectId == point.DefectId && x.Kind == RepairObligationKind.FormalRepair)

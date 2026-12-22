@@ -76,6 +76,7 @@ public sealed partial class FieldDiscoveryRepository
         RequireVersion(version, point.RowVersion);
         var now = clock.GetUtcNow();
         var id = transport?.EffectId ?? Guid.NewGuid();
+        var admissionPath = transport is null ? PolicyAdmissionPath.DirectOnline : PolicyAdmissionPath.SignedOffline;
         object payload = command.Input;
         string kind;
         string[] reasons = [];
@@ -88,7 +89,7 @@ public sealed partial class FieldDiscoveryRepository
                         x.PointId == point.Id && x.AssessmentId == point.LatestAssessmentId &&
                         (x.State == "PENDING_REVIEW" || x.State == "ACCEPTED"), ct))
                         Deny(409, "point_measurement_sealed");
-                    var assessed = await EvaluatePolicyPointAsync(point, input.Facts, input.Photos, ct);
+                    var assessed = await EvaluatePolicyPointAsync(point, input.Facts, input.Photos, admissionPath, false, ct);
                     point.Assess(id); payload = assessed; reasons = assessed.AdmissionReasons; kind = "ASSESSMENT"; break;
                 }
             case "start" when command.Input is FieldPointExecutionInput input:
@@ -99,7 +100,7 @@ public sealed partial class FieldDiscoveryRepository
                     var previous = await PolicyAssessmentAsync(point, ct);
                     if (previous.Stored.SubjectVersion != await PolicySubjectAsync(point, ct))
                         Deny(409, "point_subject_changed");
-                    var current = await EvaluatePolicyPointAsync(point, previous.Stored.Facts, previous.Stored.Photos, ct);
+                    var current = await EvaluatePolicyPointAsync(point, previous.Stored.Facts, previous.Stored.Photos, admissionPath, false, ct);
                     var evaluation = current.Evaluation.Deserialize<PolicyPointEvaluation>(Json)!;
                     if (current.PolicyRevisionId != previous.Stored.PolicyRevisionId ||
                         current.PolicySetId != previous.Stored.PolicySetId) Deny(409, "point_policy_changed");
@@ -190,7 +191,7 @@ public sealed partial class FieldDiscoveryRepository
                     if (input.SubjectVersion != await PolicySubjectAsync(point, ct)) Deny(409, "point_subject_changed");
                     var assessment = await PolicyAssessmentAsync(point, ct);
                     if (assessment.Stored.SubjectVersion != input.SubjectVersion) Deny(409, "point_subject_changed");
-                    var current = await EvaluatePolicyPointAsync(point, assessment.Stored.Facts, assessment.Stored.Photos, ct);
+                    var current = await EvaluatePolicyPointAsync(point, assessment.Stored.Facts, assessment.Stored.Photos, admissionPath, false, ct);
                     var evaluation = current.Evaluation.Deserialize<PolicyPointEvaluation>(Json)!;
                     if (evaluation.MeasurementReadiness != "READY" ||
                         evaluation.FastTrackDisposition is not ("NORMAL_CANDIDATE" or "ELIGIBLE"))
@@ -215,7 +216,8 @@ public sealed partial class FieldDiscoveryRepository
                     if (input.Decision == "CONFIRM")
                     {
                         var assessment = await PolicyAssessmentAsync(point, ct);
-                        var current = await EvaluatePolicyPointAsync(point, assessment.Stored.Facts, assessment.Stored.Photos, ct, retainedMeasurementReview: true);
+                        var current = await EvaluatePolicyPointAsync(point, assessment.Stored.Facts, assessment.Stored.Photos,
+                            admissionPath, true, ct);
                         if (current.Evaluation.Deserialize<PolicyPointEvaluation>(Json)!.MeasurementReadiness != "READY")
                             Deny(409, "point_measurement_incomplete");
                     }

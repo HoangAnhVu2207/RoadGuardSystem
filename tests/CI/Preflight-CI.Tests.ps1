@@ -12,7 +12,7 @@ try {
     $default = Invoke-Preflight @('-PlanOnly')
     if ($default.ExitCode -ne 0 -or $default.Output -notmatch 'PLAN_ONLY') { throw "Default plan failed: $($default.Output)" }
     $plan = Get-Content (Join-Path $temp 'preflight-plan.json') -Raw | ConvertFrom-Json
-    if (@($plan.ApiLanes).Count -ne 9 -or @($plan.SqlLanes).Count -ne 10 -or $plan.Coverage) { throw 'Default plan did not select all lanes or enabled coverage.' }
+    if (@($plan.ApiLanes).Count -ne 10 -or @($plan.SqlLanes).Count -ne 10 -or $plan.Coverage) { throw 'Default plan did not select all lanes or enabled coverage.' }
 
     $selected = Invoke-Preflight @('-ApiLane', 2, '-SqlLane', 3, '-SkipBuild', '-SkipUnit', '-PlanOnly')
     if ($selected.ExitCode -ne 0 -or $selected.Output -notmatch 'API lanes: 2' -or $selected.Output -notmatch 'SQL lanes: 3') { throw "Selected lane plan failed: $($selected.Output)" }

@@ -1,8 +1,11 @@
 using RoadGuardSystem.Repositories;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using RoadGuardSystem.aBusinessObjects.Commons;
 using RoadGuardSystem.BusinessObjects.Inspections;
+using RoadGuardSystem.DTOs.Repairs;
 using RoadGuardSystem.Repositories.Inspections;
 using RoadGuardSystem.Repositories.Repairs;
 using RoadGuardSystem.TestFixtures;
@@ -148,6 +151,9 @@ public sealed partial class FieldPolicyPointHttpTests
     [InlineData("stale-version")]
     [InlineData("cross-point-photo")]
     [InlineData("coverage-missing")]
+    [InlineData("coverage-partial")]
+    [InlineData("measure-only-coverage-missing")]
+    [InlineData("legacy-assessment-coverage")]
     [InlineData("conditional-batch")]
     public async Task PolicyPointsUseActualSubjectsAndRealPrivateUploadsWithoutManualGrants(string condition)
     {
@@ -156,20 +162,46 @@ public sealed partial class FieldPolicyPointHttpTests
             configureTestServices: services => storage.Configure(services), allowExternalStorage: true);
         await using var db = sql.CreateDbContext();
         var source = await GenuineProtectedSource.Seed(db, sql);
-        var old = await ND01OriginalWindowFixture.Prepare(db,
-            new(source.Pm, source.Crew, source.Supervisor, source.Project, source.Road, source.Route, source.Set, source.Defect));
-        using var keys = old.Keys;
         using var pm = await Login(factory, source.Pm); using var crew = await Login(factory, source.Crew);
         using var sup = await Login(factory, source.Supervisor);
         factory.Services.GetRequiredService<IConfiguration>()["Features:FieldPointPolicyAuthorityEnabled"] = "true";
-        await FinishPreviousRepair(db, source, old);
-        // New accepted damage may reuse road coverage; never reopen the completed original Defect.
-        var actualSubject = await AddPolicyBatchDefect(source);
-        source = source with { Defect = actualSubject.Id };
         var prefix = $"/api/v1/projects/{source.Project}";
+        var legacyCoverage = condition == "legacy-assessment-coverage";
+        var withoutCoverage = condition is "coverage-missing" or "measure-only-coverage-missing" || legacyCoverage;
+        var measureOnly = condition is "measure-only" or "measure-only-coverage-missing";
+        if (withoutCoverage)
+        {
+            var defectTypeCode = await db.Defects.Where(x => x.Id == source.Defect)
+                .Select(x => x.DefectTypeCode).SingleAsync();
+            var policies = prefix + "/repair-policies/drafts";
+            using var draft = await Post(pm, policies, new RepairPolicyDefinitionInput(defectTypeCode, "nd01-checklist",
+                [new("DepressionDepth", "mm", 0, 3)], ["DANGER"], "Publish policy independently of road coverage"));
+            var draftId = (await Body(draft, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+            using var publishedPolicy = await Post(pm, policies + $"/{draftId}/publish",
+                new RepairPolicyReasonInput("Accept test policy"), draft.Headers.ETag!.Tag);
+            await Body(publishedPolicy, HttpStatusCode.Created);
+        }
+        else
+        {
+            var old = await ND01OriginalWindowFixture.Prepare(db,
+                new(source.Pm, source.Crew, source.Supervisor, source.Project, source.Road, source.Route, source.Set, source.Defect));
+            using var keys = old.Keys;
+            await FinishPreviousRepair(db, source, old);
+            // New accepted damage may reuse road coverage without reopening the completed original Defect.
+            var actualSubject = await AddPolicyBatchDefect(source);
+            source = source with { Defect = actualSubject.Id };
+        }
+        var coverageMappings = db.Set<RoadCoverageMapping>().AsNoTracking().Where(x => x.ProjectId == source.Project);
+        if (withoutCoverage) Assert.Equal(0, await coverageMappings.CountAsync());
+        if (condition == "coverage-partial")
+        {
+            var mapping = await coverageMappings.SingleAsync();
+            Assert.Equal(1m, mapping.From);
+            Assert.Equal(2m, mapping.To);
+        }
         var policy = await db.Set<RepairPolicyRevision>().AsNoTracking().SingleAsync(x => x.ProjectId == source.Project);
         var segment = await db.RoadSegments.AsNoTracking().SingleAsync(x => x.SegmentSetId == source.Set);
-        var fromMeters = condition == "coverage-missing" ? 2.2m : 1.2m;
+        var fromMeters = condition == "coverage-partial" ? 1.8m : 1.2m;
         var toMeters = fromMeters + .4m;
         var setId = Guid.NewGuid();
         using var published = await Post(pm, prefix + "/field-policy-sets", new
@@ -242,8 +274,8 @@ public sealed partial class FieldPolicyPointHttpTests
                 measurementScope = JsonSerializer.Serialize(measuredScope, Json),
                 assignedToUserId = source.Crew,
                 dueAt = DateTimeOffset.UtcNow.AddHours(2),
-                measurementExecutionMode = condition == "measure-only" ? FieldPolicyPointRules.MeasureOnly : FieldPolicyPointRules.ConditionalRepair,
-                policySetRevisionId = condition == "measure-only" ? (Guid?)null : setId
+                measurementExecutionMode = measureOnly ? FieldPolicyPointRules.MeasureOnly : FieldPolicyPointRules.ConditionalRepair,
+                policySetRevisionId = measureOnly ? (Guid?)null : setId
             });
             task = (await Body(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
         }
@@ -319,15 +351,6 @@ public sealed partial class FieldPolicyPointHttpTests
         }
         var assessment = await Body(assessed, HttpStatusCode.Created);
         var assessmentId = assessment.GetProperty("entryId").GetGuid();
-        if (condition == "coverage-missing")
-        {
-            using var denied = await Post(crew, path + "/starts", new FieldPointExecutionInput(Guid.NewGuid(), assessmentId), assessed.Headers.ETag!.Tag);
-            var error = await Body(denied, HttpStatusCode.Conflict);
-            Assert.Equal("point_admission_denied", error.GetProperty("code").GetString());
-            Assert.Contains(error.GetProperty("reasonCodes").EnumerateArray(), x => x.GetString() == "FIELD_COVERAGE_UNVERIFIED");
-            Assert.False(await db.Set<FieldPolicyPointEntry>().AnyAsync(x => x.PointId == point && x.Kind == "START"));
-            return;
-        }
         if (condition == "revoked")
         {
             using var revocation = await Post(pm, prefix + $"/field-policy-sets/{setId}/revocations",
@@ -346,7 +369,7 @@ public sealed partial class FieldPolicyPointHttpTests
             Assert.False(await db.Set<FieldPolicyPointEntry>().AnyAsync(x => x.PointId == point && x.Kind == "START"));
             return;
         }
-        if (condition is "over-threshold" or "measure-only")
+        if (condition == "over-threshold" || measureOnly)
         {
             using var deniedStart = await Post(crew, path + "/starts",
                 new FieldPointExecutionInput(Guid.NewGuid(), assessmentId), assessed.Headers.ETag!.Tag);
@@ -371,6 +394,14 @@ public sealed partial class FieldPolicyPointHttpTests
                     "Actual PM measurement acceptance without fake FIELD completion"), referred.Headers.ETag!.Tag);
             await Body(confirmed, HttpStatusCode.Created);
             Assert.Equal("ACCEPTED", (await db.Set<FieldPolicyNormalReferral>().AsNoTracking().SingleAsync(x => x.Id == measuredId)).State);
+            if (withoutCoverage)
+            {
+                Assert.False(await db.Set<FieldPolicyPointEntry>().AnyAsync(x => x.PointId == point && x.Kind == "START"));
+                Assert.Equal(0, await coverageMappings.CountAsync());
+                Assert.DoesNotContain(assessment.GetProperty("reasonCodes").EnumerateArray(),
+                    x => x.GetString() == "FIELD_COVERAGE_UNVERIFIED");
+                return;
+            }
             Assert.False(await db.FieldInspectionReviews.AnyAsync(x => x.TaskId == task));
             Assert.False(await db.Set<FieldDiscoveryGrant>().AnyAsync(x => x.ParentTaskId == task));
             using var overwrite = await Post(crew, path + "/assessments",
@@ -509,17 +540,43 @@ public sealed partial class FieldPolicyPointHttpTests
             }
             return;
         }
+        var startVersion = assessed.Headers.ETag!.Tag;
+        FieldPolicyPointEntry? historicalAssessment = null;
+        if (legacyCoverage)
+        {
+            // Seed an immutable pre-upgrade assessment without changing the entry from the current API.
+            var current = await db.Set<FieldPolicyPointEntry>().AsNoTracking().SingleAsync(x => x.Id == assessmentId);
+            var historicalPayload = JsonNode.Parse(current.PayloadJson)!.AsObject();
+            historicalPayload["admissionReasons"] = new JsonArray(JsonValue.Create("FIELD_COVERAGE_UNVERIFIED"));
+            var originId = Guid.NewGuid();
+            var command = new FieldPointCommand("assess", originId, new FieldPolicyPointAssessmentInput(originId, facts, photos.ToArray()));
+            var contentHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+                new { pointId = point, actor = source.Crew, command }, Json))).ToLowerInvariant();
+            historicalAssessment = FieldPolicyPointEntry.Create(Guid.NewGuid(), source.Project, point, source.Crew,
+                originId, "ASSESSMENT", historicalPayload.ToJsonString(), contentHash, current.RecordedAt);
+            db.Add(historicalAssessment);
+            await db.SaveChangesAsync();
+            var execution = await db.Set<FieldPolicyPointExecution>().SingleAsync(x => x.Id == point);
+            assessmentId = historicalAssessment.Id;
+            execution.Assess(assessmentId);
+            await db.SaveChangesAsync();
+            startVersion = Quote(Convert.ToBase64String(execution.RowVersion));
+        }
         var startInput = new FieldPointExecutionInput(Guid.NewGuid(), assessmentId);
         crew.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
-        using var noCsrf = await Post(crew, path + "/starts", startInput, assessed.Headers.ETag!.Tag);
+        using var noCsrf = await Post(crew, path + "/starts", startInput, startVersion);
         await Body(noCsrf, HttpStatusCode.Forbidden);
         await WebCookieTestClient.RefreshCsrf(crew);
         var startKey = Guid.NewGuid().ToString();
-        var startResponses = await Task.WhenAll(Post(crew, path + "/starts", startInput, assessed.Headers.ETag!.Tag, startKey),
-            Post(crew, path + "/starts", startInput, assessed.Headers.ETag!.Tag, startKey));
+        var startResponses = await Task.WhenAll(Post(crew, path + "/starts", startInput, startVersion, startKey),
+            Post(crew, path + "/starts", startInput, startVersion, startKey));
         using var started = startResponses[0]; using var repeatedStart = startResponses[1];
         var start = await Body(started, HttpStatusCode.Created);
         var replayedStart = await Body(repeatedStart, HttpStatusCode.Created);
+        Assert.DoesNotContain(assessment.GetProperty("reasonCodes").EnumerateArray(),
+            x => x.GetString() == "FIELD_COVERAGE_UNVERIFIED");
+        Assert.DoesNotContain(start.GetProperty("reasonCodes").EnumerateArray(),
+            x => x.GetString() == "FIELD_COVERAGE_UNVERIFIED");
         Assert.Equal(start.GetProperty("entryId").GetGuid(), replayedStart.GetProperty("entryId").GetGuid());
         Assert.Single(await db.Set<FieldPolicyPointEntry>().Where(x => x.PointId == point && x.Kind == "START").ToArrayAsync());
         Assert.Equal("IN_PROGRESS", start.GetProperty("point").GetProperty("state").GetString());
@@ -564,6 +621,23 @@ public sealed partial class FieldPolicyPointHttpTests
             new FieldPointFinalInput(Guid.NewGuid(), reviewed.GetProperty("entryId").GetGuid(), "Actual PM final"), review.Headers.ETag!.Tag);
         Assert.Equal("CONFIRMED", (await Body(final, HttpStatusCode.Created)).GetProperty("point").GetProperty("state").GetString());
         Assert.Equal(FieldInspectionTaskStatus.InProgress, (await db.FieldInspectionTasks.AsNoTracking().SingleAsync(x => x.Id == task)).Status);
+        if (withoutCoverage || condition == "coverage-partial")
+        {
+            using var historyResponse = await pm.GetAsync(path + "/history");
+            var history = await Body(historyResponse, HttpStatusCode.OK);
+            Assert.Equal("CONFIRMED", history.GetProperty("point").GetProperty("state").GetString());
+            var entries = history.GetProperty("entries").EnumerateArray().ToArray();
+            Assert.Single(entries, x => x.GetProperty("kind").GetString() == "START");
+            Assert.Single(entries, x => x.GetProperty("kind").GetString() == "CONFIRMED");
+            if (historicalAssessment is not null)
+            {
+                var historicalEntry = Assert.Single(entries, x => x.GetProperty("id").GetGuid() == historicalAssessment.Id);
+                Assert.Equal(historicalAssessment.ContentHash, historicalEntry.GetProperty("contentHash").GetString());
+                Assert.Equal("FIELD_COVERAGE_UNVERIFIED", Assert.Single(historicalEntry.GetProperty("payload")
+                    .GetProperty("admissionReasons").EnumerateArray()).GetString());
+            }
+            Assert.Equal(withoutCoverage ? 0 : 1, await coverageMappings.CountAsync());
+        }
     }
 
 

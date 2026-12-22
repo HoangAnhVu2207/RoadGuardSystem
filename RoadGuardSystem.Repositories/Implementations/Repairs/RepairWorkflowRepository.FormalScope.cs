@@ -59,7 +59,7 @@ public sealed partial class RepairWorkflowRepository
                     var defect = await FreshAnchor(project, defectId, token);
                     var scope = await RequestedScopeAsync(project, actor, defect, VersionOf(defect), requested, token);
                     await LockDiscoveryRoadAsync(db, project, scope.PhysicalRoadId, token);
-                    var pointConflict = await PointScopeConflictAsync(db, project, scope, defectId, null, token);
+                    var pointConflict = await FormalPointScopeConflictAsync(db, project, scope, defectId, token);
                     if (pointConflict is not null)
                     {
                         await tx.CommitAsync(token);

@@ -755,7 +755,7 @@ if (-not $compileMatch.Success) {
 }
 
 foreach ($spec in @(
-    @{ Job = 'api'; Matrix = 'api_lane'; Check = 'API tests'; Count = 9; Verifier = 'Verify-ApiLanes.ps1'; Prefix = 'api' },
+    @{ Job = 'api'; Matrix = 'api_lane'; Check = 'API tests'; Count = 10; Verifier = 'Verify-ApiLanes.ps1'; Prefix = 'api' },
     @{ Job = 'integration'; Matrix = 'integration_lane'; Check = 'SQL integration tests'; Count = 10; Verifier = 'Verify-SqlLanes.ps1'; Prefix = 'integration' }
 )) {
     $matrix = [regex]::Match($ciContent, "(?ms)^ {2}$($spec.Matrix):\s*\r?\n(?<body>.*?)(?=^ {2}\S|\z)").Groups['body'].Value

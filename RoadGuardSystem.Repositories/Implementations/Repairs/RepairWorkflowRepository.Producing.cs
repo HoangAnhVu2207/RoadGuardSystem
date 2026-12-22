@@ -514,7 +514,7 @@ public sealed partial class RepairWorkflowRepository : IRepairProducerRepository
                 .Where(row => row.DefectId == defect.Id && row.Kind == kind && (kind == RepairObligationKind.FormalRepair || row.EffectiveResolutionDecisionId == null && row.SafetyResolutionId == null)).ToArrayAsync(ct);
             if (kind == RepairObligationKind.FormalRepair)
             {
-                var pointConflict = await PointScopeConflictAsync(db, command.ProjectId, scope, defect.Id, null, ct);
+                var pointConflict = await FormalPointScopeConflictAsync(db, command.ProjectId, scope, defect.Id, ct);
                 if (pointConflict is not null) Deny(409, pointConflict);
                 var conflict = FormalRepairScopeAdmission.Evaluate(scope, existing.Concat(obligations));
                 if (conflict is not null) Deny(409, conflict.Code);

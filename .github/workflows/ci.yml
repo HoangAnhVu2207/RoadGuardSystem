@@ -78,14 +78,15 @@ jobs:
       - name: Build test assemblies and worker
         shell: bash
         run: |
+          # Clean once, then reuse the shared project outputs on this fresh runner.
           dotnet build tests/RoadGuardSystem.UnitTests/RoadGuardSystem.UnitTests.csproj --no-restore --no-incremental
-          dotnet build tests/RoadGuardSystem.ApiTests/RoadGuardSystem.ApiTests.csproj --no-restore --no-incremental
-          dotnet build tests/RoadGuardSystem.IntegrationTests/RoadGuardSystem.IntegrationTests.csproj --no-restore --no-incremental
-          dotnet build tools/RoadGuardSystem.ExportTestWorker/RoadGuardSystem.ExportTestWorker.csproj --no-restore --no-incremental
+          dotnet build tests/RoadGuardSystem.ApiTests/RoadGuardSystem.ApiTests.csproj --no-restore
+          dotnet build tests/RoadGuardSystem.IntegrationTests/RoadGuardSystem.IntegrationTests.csproj --no-restore
+          dotnet build tools/RoadGuardSystem.ExportTestWorker/RoadGuardSystem.ExportTestWorker.csproj --no-restore
       - name: Package compiled outputs
         shell: bash
         run: |
-          tar -czf dotnet-build-output.tar.gz \
+          tar -cf - \
             tests/RoadGuardSystem.UnitTests/bin/Debug/net8.0 \
             tests/RoadGuardSystem.UnitTests/obj \
             tests/RoadGuardSystem.ApiTests/bin/Debug/net8.0 \
@@ -95,10 +96,11 @@ jobs:
             tools/RoadGuardSystem.Seeder/bin/Debug/net8.0 \
             tools/RoadGuardSystem.Seeder/obj \
             tools/RoadGuardSystem.ExportTestWorker/bin/Debug/net8.0 \
-            tools/RoadGuardSystem.ExportTestWorker/obj
+            tools/RoadGuardSystem.ExportTestWorker/obj | gzip -1 > dotnet-build-output.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: dotnet-build-output
+          compression-level: 0
           path: dotnet-build-output.tar.gz
           if-no-files-found: error
 
@@ -153,8 +155,8 @@ jobs:
       matrix:
         include:
           - lane: 1
-            flow: "Startup, identity and notifications (1/3)"
-            minio: false
+            flow: "Startup, identity, notifications and offline claims"
+            minio: true
           - lane: 2
             flow: "Identity, notifications and sandbox concurrency"
             minio: false
@@ -165,8 +167,8 @@ jobs:
             flow: "Projects, surveys and files (1/2)"
             minio: true
           - lane: 5
-            flow: "Projects, surveys and files (2/2)"
-            minio: false
+            flow: "Projects, surveys, files and offline replay"
+            minio: true
           - lane: 6
             flow: "Processing, cases and reporter submissions"
             minio: false

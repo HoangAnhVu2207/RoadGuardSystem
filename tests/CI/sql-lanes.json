@@ -1,5 +1,5 @@
 {
-  "source": "GitHub Actions runs 45657296576, 45668352680 and 45672208599, with reviewed test consolidation and measured lane timings; SQL lane 4 rebalance from run 45675502819 TRX",
+  "source": "GitHub Actions runs 45657296576, 45668352680 and 45672208599, with reviewed test consolidation and measured lane timings; SQL lane 4 rebalance from run 45675502819 TRX; migration classes rebalanced from run 50980937748",
   "lanes": [
     {
       "lane": 1,
@@ -406,7 +406,8 @@
         "RoadGuardSystem.IntegrationTests.Persistence.P202MigrationLifecycleTests",
         "RoadGuardSystem.IntegrationTests.Projects.P220ProjectMembershipSchemaTests",
         "RoadGuardSystem.IntegrationTests.Repairs.NotificationSupervisorConcurrencySqlTests",
-        "RoadGuardSystem.IntegrationTests.Surveys.P223SurveyAssignmentSchemaTests"
+        "RoadGuardSystem.IntegrationTests.Surveys.P223SurveyAssignmentSchemaTests",
+        "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests"
       ],
       "methods": [
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoTelemetryRepositoryTests.ReadAllowsCurrentManagerAndSupervisorWhileWriteStaysOperatorOnly",
@@ -448,7 +449,11 @@
         "RoadGuardSystem.IntegrationTests.Repairs.NotificationSupervisorConcurrencySqlTests.AuditFailureRollsBackHeadGenerationReceiptAndDatabaseEnforcesImmutableHistory",
         "RoadGuardSystem.IntegrationTests.Repairs.NotificationSupervisorConcurrencySqlTests.ConcurrentCreatesSerializeAndRetainExactlyOneGeneration(sameKey: False)",
         "RoadGuardSystem.IntegrationTests.Repairs.NotificationSupervisorConcurrencySqlTests.ConcurrentCreatesSerializeAndRetainExactlyOneGeneration(sameKey: True)",
-        "RoadGuardSystem.IntegrationTests.Retention.Anh02RetentionPersistenceTests.Basis_revisions_and_evaluation_snapshots_drift_without_source_writes"
+        "RoadGuardSystem.IntegrationTests.Retention.Anh02RetentionPersistenceTests.Basis_revisions_and_evaluation_snapshots_drift_without_source_writes",
+        "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests.DefectVersion_FreshAndBaseline_PreservesNullableLegacyAndDetectsStaleWrites(baseline: False)",
+        "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests.DefectVersion_FreshAndBaseline_PreservesNullableLegacyAndDetectsStaleWrites(baseline: True)",
+        "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests.UpgradeFrom6769253_PreservesProjectAndDefect",
+        "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests.UpgradeFromNovemberServerSchema_PreservesProjectAndDefect"
       ]
     },
     {
@@ -467,7 +472,6 @@
         "RoadGuardSystem.IntegrationTests.Projects.P221RoadWarrantySchemaTests",
         "RoadGuardSystem.IntegrationTests.Repairs.H4CorrectionAuthorityTests",
         "RoadGuardSystem.IntegrationTests.Migrations.Inspections.FieldDiscoveryMigrationTests",
-        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests",
         "RoadGuardSystem.IntegrationTests.Retention.AiRealRetentionInventorySqlTests",
         "RoadGuardSystem.IntegrationTests.Retention.H0RetentionMigrationTests"
       ],
@@ -551,11 +555,6 @@
         "RoadGuardSystem.IntegrationTests.Repairs.H4CorrectionAuthorityTests.UnassignedCurrentCrewCannotRequestReviewForAnotherCrewItem",
         "RoadGuardSystem.IntegrationTests.Repairs.H4CorrectionAuthorityTests.UnresolvedMandatoryCorrectionInvalidatesResolvedDefectWithoutProjectCascade",
         "RoadGuardSystem.IntegrationTests.Migrations.Inspections.FieldDiscoveryMigrationTests.UpgradePreservesExistingTaskAndRefusesDowngradeWithObservations",
-        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.DecisionHeadsCorrectionRollbackImmutableHistoryAndPopulatedDowngrade",
-        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.FreshCoreGuardsAndEmptyDowngradeRetainPopulatedH3Project",
-        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.GlobalSupervisorReportIncludesCurrentRepairSourceWithoutMembership",
-        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.NullLegacyProjectCannotBecomeRepairScopeAuthority",
-        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.PublicationMustPinExactDraftMeasurementRules",
         "RoadGuardSystem.IntegrationTests.Retention.AiRealRetentionInventorySqlTests.ExternalSrtRequiresUniqueExactStoredFileEvidence(mapping: \"bytes\")",
         "RoadGuardSystem.IntegrationTests.Retention.AiRealRetentionInventorySqlTests.ExternalSrtRequiresUniqueExactStoredFileEvidence(mapping: \"case\")",
         "RoadGuardSystem.IntegrationTests.Retention.AiRealRetentionInventorySqlTests.ExternalSrtRequiresUniqueExactStoredFileEvidence(mapping: \"hash\")",
@@ -585,7 +584,8 @@
         "RoadGuardSystem.IntegrationTests.Projects.H2NativeAuthorityTests",
         "RoadGuardSystem.IntegrationTests.Projects.LD06LifecycleMigrationTests",
         "RoadGuardSystem.IntegrationTests.Repairs.H4RepairLifecycleSqlTests",
-        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairProducingAdmissionSqlTests"
+        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairProducingAdmissionSqlTests",
+        "RoadGuardSystem.IntegrationTests.Persistence.Anh02MigrationTests"
       ],
       "methods": [
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoTelemetryRepositoryTests.PairedTelemetryReadsVerifiedOffsetAndRejectsBrokenUploadScope",
@@ -685,7 +685,10 @@
         "RoadGuardSystem.IntegrationTests.Repairs.H4RepairProducingAdmissionSqlTests.StaleRepairItemVersionCannotCreateVerifiedDefectBinding",
         "RoadGuardSystem.IntegrationTests.Retention.Anh02RetentionPersistenceTests.Concurrent_same_key_creates_one_hold_and_one_history",
         "RoadGuardSystem.IntegrationTests.Retention.Anh02RetentionPersistenceTests.Fresh_hold_locks_current_authority_and_disabled_role_cannot_read_history",
-        "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.CancellationBeforeInsertLeavesPristineDatabaseAndNoMarker"
+        "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.CancellationBeforeInsertLeavesPristineDatabaseAndNoMarker",
+        "RoadGuardSystem.IntegrationTests.Persistence.Anh02MigrationTests.Fresh_schema_and_empty_down_up_preserve_existing_project",
+        "RoadGuardSystem.IntegrationTests.Persistence.Anh02MigrationTests.Retired_migration_target_is_rejected_without_removing_active_baseline",
+        "RoadGuardSystem.IntegrationTests.Persistence.Anh02MigrationTests.Upgrade_preserves_old_sources_and_snapshot_remains_immutable"
       ]
     },
     {
@@ -708,7 +711,6 @@
         "RoadGuardSystem.IntegrationTests.Repairs.LD06ResponsibilitySqlTests",
         "RoadGuardSystem.IntegrationTests.Repairs.LD07RoadCoverageSqlTests",
         "RoadGuardSystem.IntegrationTests.Reporting.ExportLeaseRecoverySqlTests",
-        "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests",
         "RoadGuardSystem.IntegrationTests.Surveys.P230SurveyDataValidationAdmissionTests",
         "RoadGuardSystem.IntegrationTests.Surveys.P2V2SurveyScopeConcurrencyTests"
       ],
@@ -849,10 +851,6 @@
         "RoadGuardSystem.IntegrationTests.Reporting.ExportLeaseRecoverySqlTests.OwnedMinioObjectSurvivesUnacknowledgedOrRolledBackCompletionAndConvergesOnce(sqlRolledBack: True)",
         "RoadGuardSystem.IntegrationTests.Reporting.ExportLeaseRecoverySqlTests.RolledBackFailureLeavesLeaseIntactThenTransientFailureHonorsBackoff",
         "RoadGuardSystem.IntegrationTests.Retention.Anh02RetentionPersistenceTests.Actual_inventory_missing_Huy_is_waiting_and_cannot_confirm_subset",
-        "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests.DefectVersion_FreshAndBaseline_PreservesNullableLegacyAndDetectsStaleWrites(baseline: False)",
-        "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests.DefectVersion_FreshAndBaseline_PreservesNullableLegacyAndDetectsStaleWrites(baseline: True)",
-        "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests.UpgradeFrom6769253_PreservesProjectAndDefect",
-        "RoadGuardSystem.IntegrationTests.Seeding.AnhHuyDependencySchemaTests.UpgradeFromNovemberServerSchema_PreservesProjectAndDefect",
         "V2-P1-063 upgrades baseline data without recreating unrelated tables",
         "RoadGuardSystem.IntegrationTests.Offline.ND01OriginalWindowSqlTests.LateClaimUpgradeIntegrityAtomicReceiptAndConcurrentDraftsPreserveFormalSources"
       ]
@@ -869,7 +867,6 @@
         "RoadGuardSystem.IntegrationTests.Notifications.H6ProtectedInboxSqlTests",
         "RoadGuardSystem.IntegrationTests.Notifications.H6RepairCorrectionSourceSqlTests",
         "RoadGuardSystem.IntegrationTests.Offline.H5FtPolicySnapshotSqlTests",
-        "RoadGuardSystem.IntegrationTests.Persistence.Anh02MigrationTests",
         "RoadGuardSystem.IntegrationTests.Persistence.SqlServerSpatialRoundTripTests",
         "RoadGuardSystem.IntegrationTests.Processing.P231ProcessingPersistenceTests",
         "RoadGuardSystem.IntegrationTests.Repairs.FastTrackReviewNotificationSqlTests",
@@ -951,9 +948,6 @@
         "RoadGuardSystem.IntegrationTests.Notifications.H6RepairCorrectionSourceSqlTests.EarlierActualCorrectionRemainsProvableAfterLaterHeadAdvances",
         "RoadGuardSystem.IntegrationTests.Notifications.H6RepairCorrectionSourceSqlTests.ExistingDecisionDoesNotProveForgedObligationOrCorrectedResult",
         "RoadGuardSystem.IntegrationTests.Offline.H5FtPolicySnapshotSqlTests.PublishedTestOnlyFtPolicyIsPinnedAndDownloadedForCurrentCrewWithoutExecution",
-        "RoadGuardSystem.IntegrationTests.Persistence.Anh02MigrationTests.Fresh_schema_and_empty_down_up_preserve_existing_project",
-        "RoadGuardSystem.IntegrationTests.Persistence.Anh02MigrationTests.Retired_migration_target_is_rejected_without_removing_active_baseline",
-        "RoadGuardSystem.IntegrationTests.Persistence.Anh02MigrationTests.Upgrade_preserves_old_sources_and_snapshot_remains_immutable",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoTelemetryRepositoryTests.AppendReplaysBeforeHeadCheckAndEnforcesImmutableSqlHistory(retry: False, external: False)",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoTelemetryRepositoryTests.AppendReplaysBeforeHeadCheckAndEnforcesImmutableSqlHistory(retry: False, external: True)",
         "RoadGuardSystem.IntegrationTests.Processing.AiVideoTelemetryRepositoryTests.AppendReplaysBeforeHeadCheckAndEnforcesImmutableSqlHistory(retry: True, external: False)",
@@ -1165,7 +1159,8 @@
         "RoadGuardSystem.IntegrationTests.Offline.H5OfflineRepairSqlTests",
         "RoadGuardSystem.IntegrationTests.Processing.WorkerLedgerPersistenceTests",
         "RoadGuardSystem.IntegrationTests.Repairs.H4RepairPolicySqlTests",
-        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairProducerSourceSqlTests"
+        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairProducerSourceSqlTests",
+        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests"
       ],
       "methods": [
         "RoadGuardSystem.IntegrationTests.Identity.RefreshAtomicityAcceptanceTests.ReplayRevocationCommitFaultPreservesFamilyOrCommitsOneAuditAndReceipt",
@@ -1210,7 +1205,12 @@
         "RoadGuardSystem.IntegrationTests.Identity.RefreshAtomicityAcceptanceTests.RotationCommitFaultRollsBackOrRetriesExactlyOneSuccessor(keyed: True, retry: True, bounded: False)",
         "RoadGuardSystem.IntegrationTests.Identity.RefreshAtomicityAcceptanceTests.RotationCommitFaultRollsBackOrRetriesExactlyOneSuccessor(keyed: True, retry: True, bounded: True)",
         "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.CanonicalBootstrapIsAcceptedWithoutChangingRolesOrConcurrencyStamps",
-        "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.NonCooperatingWriterCannotEnterBetweenPristineCheckAndCommit"
+        "RoadGuardSystem.IntegrationTests.Seeding.SandboxSyntheticSeedTests.NonCooperatingWriterCannotEnterBetweenPristineCheckAndCommit",
+        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.DecisionHeadsCorrectionRollbackImmutableHistoryAndPopulatedDowngrade",
+        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.FreshCoreGuardsAndEmptyDowngradeRetainPopulatedH3Project",
+        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.GlobalSupervisorReportIncludesCurrentRepairSourceWithoutMembership",
+        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.NullLegacyProjectCannotBecomeRepairScopeAuthority",
+        "RoadGuardSystem.IntegrationTests.Repairs.H4RepairCoreMigrationTests.PublicationMustPinExactDraftMeasurementRules"
       ]
     }
   ],
